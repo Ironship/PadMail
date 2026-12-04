@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- Added automatic profession detection per alt (`C_SkillInfo`, `GetProfessions`, `GetSkillLineInfo`) across WoW Forever, Classic, and Retail.
+- Added **Send by Profession** 4x2 quick-attach grid on Send Mail: colored tiles (with class dot) auto-address to the highest-skill alt and attach matching non-bound reagents & recipes; grey tiles indicate no alt detected; live banner & hover show target alt & skill.
+- Added **Settings** as the 3rd bottom tab (`Inbox | Send Mail | Settings`) sharing a single DRY dual-pane UI with `/pm`, including **Override profession mails** with per-profession alt dropdown + optional manual custom nick input.
+- Added **To:** combo input + Alts dropdown (showing class-colored alts with detected professions + manual typing option, `[Y]` shortcut on gamepad).
+- Added native icons to **Quick Attach** (`Trade`, `BoE Gear`, `Consumables`, `Clear`) and **Mode: Gold / Mode: C.O.D.** buttons.
+- Added full WoW Forever (`RegionalUniqueNamesEnabled`) two-word character name support (`First Surname`) and region/ruleset alt buckets (`EU-RP:Alliance`, etc.) with automatic cleanup of truncated legacy entries.
+- Fixed multi-return `UnitClass("player")` capture so alt class colors save accurately for every class.
+- Major performance & GC optimizations: partitioned `Panel:Refresh()` to the active tab with frame coalescing, eliminated per-frame refreshes while waiting for >50 mail `CheckInbox` cooldown, cached profession lookups, debounced `SKILL_LINES_CHANGED` outside combat, and reduced `Engine:Scan` & `Gamepad:SyncBridge` allocations.
+
 ## 0.1.0
 
 - Initial release of PadMail: unified gamepad-first World of Warcraft mailbox replacement with full mouse & keyboard support.

@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.0"
+ns.VERSION = "0.2.0"
 
 local DEFAULTS = {
   enabled = true,
@@ -22,6 +22,7 @@ local DEFAULTS = {
   lootInterval = 0.25,      -- 0.15..0.60 seconds between mail actions
   printSummary = true,      -- print collection summary to chat
   playSound = true,         -- play audio cue on finish / bag limit
+  overrideProfessionMails = false, -- when true, use custom per-profession recipients instead of highest-skill alt
 
   -- Gamepad
   autoFocus = true,         -- auto-focus PadMail on MAIL_SHOW in Gamepad Mode
@@ -36,9 +37,10 @@ local DEFAULTS = {
   -- Persistent state (preserved on ResetDefaults)
   window = nil,             -- settings window saved position
   panelPos = nil,           -- free dock saved position
-  alts = {},                -- [realmKey][charName] = { class, faction, lastSeen }
+  alts = {},                -- [realmKey][charName] = { class, lastSeen, profs = { [profKey] = rank } }
   recent = {},              -- [realmKey] = { name1, name2, ... }
   favorites = {},           -- [realmKey] = { [name] = true }
+  profOverrides = {},       -- [realmKey] = { [profKey] = "Recipient Name" }
 }
 
 ns.DEFAULTS = DEFAULTS
@@ -61,6 +63,8 @@ local function ensureDB()
   if type(PadMailDB.alts) ~= "table" then PadMailDB.alts = {} end
   if type(PadMailDB.recent) ~= "table" then PadMailDB.recent = {} end
   if type(PadMailDB.favorites) ~= "table" then PadMailDB.favorites = {} end
+  if type(PadMailDB.profOverrides) ~= "table" then PadMailDB.profOverrides = {} end
+  PadMailDB._padDiag = nil
   ns.db = PadMailDB
 end
 
@@ -71,28 +75,219 @@ function ns.Print(msg)
 end
 
 function ns.RealmKey()
-  local realm = (type(GetNormalizedRealmName) == "function" and GetNormalizedRealmName())
-    or (type(GetRealmName) == "function" and GetRealmName()) or "Default"
+  local realm = type(GetNormalizedRealmName) == "function" and GetNormalizedRealmName() or nil
+  if type(realm) ~= "string" or realm == "" then
+    realm = type(GetRealmName) == "function" and GetRealmName() or nil
+  end
+  if type(realm) ~= "string" or realm == "" then
+    if ns.Compat and ns.Compat.HasRegionalUniqueNames and ns.Compat.HasRegionalUniqueNames() then
+      local region = type(GetCurrentRegionName) == "function" and GetCurrentRegionName() or ""
+      local ruleset = ns.Compat.GetRegionalRuleset()
+      realm = (type(region) == "string" and region ~= "") and (region .. "-" .. ruleset) or ruleset
+    else
+      realm = "Default"
+    end
+  end
   local faction = (type(UnitFactionGroup) == "function" and UnitFactionGroup("player")) or "Neutral"
   return tostring(realm) .. ":" .. tostring(faction)
 end
 
+local function migrateLegacyContacts(key, fullName, firstName)
+  if not ns.db then return end
+  local faction = (type(UnitFactionGroup) == "function" and UnitFactionGroup("player")) or "Neutral"
+  local legacyKey = ":" .. tostring(faction)
+  local regional = ns.Compat and ns.Compat.HasRegionalUniqueNames and ns.Compat.HasRegionalUniqueNames() or false
+  local sep = ns.Compat and ns.Compat.NameSurnameSeparator and ns.Compat.NameSurnameSeparator() or " "
+
+  local function isValidMigratedName(n)
+    if type(n) ~= "string" or n == "" then return false end
+    -- On Forever (two-word names), drop old truncated single-word entries from the legacy empty-realm bucket.
+    if regional and not n:find(sep, 1, true) then return false end
+    return true
+  end
+
+  if legacyKey ~= key then
+    local oldAlts = ns.db.alts[legacyKey]
+    if type(oldAlts) == "table" then
+      ns.db.alts[key] = ns.db.alts[key] or {}
+      for altName, info in pairs(oldAlts) do
+        if isValidMigratedName(altName) and not ns.db.alts[key][altName] then
+          ns.db.alts[key][altName] = info
+        end
+      end
+      ns.db.alts[legacyKey] = nil
+    end
+    local oldRecent = ns.db.recent[legacyKey]
+    if type(oldRecent) == "table" then
+      ns.db.recent[key] = ns.db.recent[key] or {}
+      local existing = {}
+      for _, n in ipairs(ns.db.recent[key]) do existing[n:lower()] = true end
+      for _, n in ipairs(oldRecent) do
+        if isValidMigratedName(n) and not existing[n:lower()] then
+          existing[n:lower()] = true
+          ns.db.recent[key][#ns.db.recent[key] + 1] = n
+        end
+      end
+      ns.db.recent[legacyKey] = nil
+    end
+    local oldFavs = ns.db.favorites[legacyKey]
+    if type(oldFavs) == "table" then
+      ns.db.favorites[key] = ns.db.favorites[key] or {}
+      for favName, val in pairs(oldFavs) do
+        if val and isValidMigratedName(favName) then
+          ns.db.favorites[key][favName] = true
+        end
+      end
+      ns.db.favorites[legacyKey] = nil
+    end
+  end
+
+  -- Clean up any truncated single-word stub matching this character's first name.
+  if fullName and firstName and fullName ~= firstName then
+    if type(ns.db.alts[key]) == "table" and ns.db.alts[key][firstName] then
+      ns.db.alts[key][firstName] = nil
+    end
+    if type(ns.db.favorites[key]) == "table" and ns.db.favorites[key][firstName] then
+      ns.db.favorites[key][firstName] = nil
+      ns.db.favorites[key][fullName] = true
+    end
+    local rec = ns.db.recent[key]
+    if type(rec) == "table" then
+      local firstLow = firstName:lower()
+      for i = #rec, 1, -1 do
+        if type(rec[i]) == "string" and rec[i]:lower() == firstLow then
+          table.remove(rec, i)
+        end
+      end
+    end
+  end
+end
+
 function ns.RecordCurrentCharacter()
   if not ns.db then return end
-  local name = type(UnitName) == "function" and UnitName("player") or nil
+  local name, firstName = ns.Compat.GetPlayerName()
   if type(name) ~= "string" or name == "" then return end
-  local _, classToken = type(UnitClass) == "function" and UnitClass("player") or nil
+  local classToken
+  if type(UnitClass) == "function" then
+    local _, token = UnitClass("player")
+    if ns.Compat.IsReadable(token) and type(token) == "string" and token ~= "" then
+      classToken = token
+    end
+  end
   local key = ns.RealmKey()
+  if not ns._legacyMigrated then
+    ns._legacyMigrated = true
+    migrateLegacyContacts(key, name, firstName)
+  end
   ns.db.alts[key] = ns.db.alts[key] or {}
+  local existing = ns.db.alts[key][name]
+  local profs = ns.Compat.GetPlayerProfessions and ns.Compat.GetPlayerProfessions() or {}
+  -- Keep previously recorded professions if skill lines haven't loaded yet on early login tick.
+  if next(profs) == nil and type(existing) == "table" and type(existing.profs) == "table" and next(existing.profs) ~= nil then
+    profs = existing.profs
+  end
   ns.db.alts[key][name] = {
-    class = classToken or "PRIEST",
+    class = classToken or (type(existing) == "table" and existing.class) or "PRIEST",
     lastSeen = type(time) == "function" and time() or 0,
+    profs = profs,
   }
+end
+
+function ns.GetProfessionOverride(profKey)
+  if not ns.db or type(profKey) ~= "string" then return nil end
+  local map = ns.db.profOverrides and ns.db.profOverrides[ns.RealmKey()]
+  local val = type(map) == "table" and map[profKey] or nil
+  if type(val) == "string" then
+    val = val:match("^%s*(.-)%s*$"):gsub("%s+", " ")
+    if val ~= "" then return val end
+  end
+  return nil
+end
+
+function ns.SetProfessionOverride(profKey, recipient)
+  if not ns.db or type(profKey) ~= "string" then return end
+  local key = ns.RealmKey()
+  ns.db.profOverrides[key] = ns.db.profOverrides[key] or {}
+  local clean = type(recipient) == "string" and recipient:match("^%s*(.-)%s*$"):gsub("%s+", " ") or ""
+  if clean == "" then
+    ns.db.profOverrides[key][profKey] = nil
+  else
+    ns.db.profOverrides[key][profKey] = clean
+  end
+  if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+  if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+end
+
+-- Resolves who should receive mail for a given profession key.
+-- Returns { recipient, class, rank, isOverride, selfRank }.
+function ns.ResolveProfessionRecipient(profKey)
+  local result = { recipient = nil, class = nil, rank = nil, isOverride = false, selfRank = nil }
+  if not ns.db or type(profKey) ~= "string" then return result end
+  local key = ns.RealmKey()
+  local alts = ns.db.alts[key] or {}
+  local player, playerFirst = ns.Compat.GetPlayerName()
+  local playerLow = (player or ""):lower()
+  local playerFirstLow = (player and playerFirst and player ~= playerFirst) and playerFirst:lower() or nil
+
+  if player and type(alts[player]) == "table" and type(alts[player].profs) == "table" then
+    result.selfRank = tonumber(alts[player].profs[profKey])
+  end
+
+  if ns.db.overrideProfessionMails then
+    local ovr = ns.GetProfessionOverride(profKey)
+    if ovr then
+      result.recipient = ovr
+      result.isOverride = true
+      local ovrLow = ovr:lower()
+      for altName, info in pairs(alts) do
+        if altName:lower() == ovrLow and type(info) == "table" then
+          result.class = info.class
+          result.rank = type(info.profs) == "table" and tonumber(info.profs[profKey]) or nil
+          break
+        end
+      end
+      return result
+    end
+  end
+
+  local bestName, bestRank, bestClass, bestSeen = nil, -1, nil, -1
+  for altName, info in pairs(alts) do
+    local low = altName:lower()
+    local isSelf = (low == playerLow) or (playerFirstLow ~= nil and low == playerFirstLow)
+    if not isSelf and type(info) == "table" and type(info.profs) == "table" then
+      local r = tonumber(info.profs[profKey]) or 0
+      if r > 0 then
+        local seen = tonumber(info.lastSeen) or 0
+        if r > bestRank or (r == bestRank and (seen > bestSeen or (seen == bestSeen and altName:lower() < (bestName or ""):lower()))) then
+          bestName, bestRank, bestClass, bestSeen = altName, r, info.class, seen
+        end
+      end
+    end
+  end
+
+  if bestName then
+    result.recipient = bestName
+    result.rank = bestRank
+    result.class = bestClass
+  end
+  return result
+end
+
+function ns.FormatAltProfSummary(profs)
+  if type(profs) ~= "table" then return "" end
+  local parts = {}
+  for _, p in ipairs(ns.PROFESSIONS or {}) do
+    local r = tonumber(profs[p.key])
+    if r and r > 0 then
+      parts[#parts + 1] = ns.L(p.shortKey) .. " " .. tostring(r)
+    end
+  end
+  return table.concat(parts, ", ")
 end
 
 function ns.RecordRecentRecipient(name)
   if not ns.db or type(name) ~= "string" then return end
-  name = name:match("^%s*(.-)%s*$")
+  name = name:match("^%s*(.-)%s*$"):gsub("%s+", " ")
   if name == "" then return end
   local key = ns.RealmKey()
   local list = ns.db.recent[key]
@@ -131,8 +326,12 @@ end
 function ns.GetContacts()
   if not ns.db then return {} end
   local key = ns.RealmKey()
-  local player = type(UnitName) == "function" and UnitName("player") or ""
-  local playerLow = player:lower()
+  local player, playerFirst = ns.Compat.GetPlayerName()
+  local playerLow = (player or ""):lower()
+  local playerFirstLow = (player and playerFirst and player ~= playerFirst) and playerFirst:lower() or nil
+  local function isSelfName(low)
+    return low == playerLow or (playerFirstLow ~= nil and low == playerFirstLow)
+  end
   local seen = {}
   local out = {}
 
@@ -141,11 +340,13 @@ function ns.GetContacts()
   local recent = ns.db.recent[key] or {}
 
   for altName, info in pairs(alts) do
-    if altName:lower() ~= playerLow then
-      seen[altName:lower()] = true
+    local low = altName:lower()
+    if not isSelfName(low) then
+      seen[low] = true
       out[#out + 1] = {
         name = altName,
         class = type(info) == "table" and info.class or nil,
+        profs = type(info) == "table" and info.profs or nil,
         isAlt = true,
         isFavorite = favs[altName] == true,
       }
@@ -154,7 +355,7 @@ function ns.GetContacts()
 
   for _, recName in ipairs(recent) do
     local low = recName:lower()
-    if low ~= playerLow and not seen[low] then
+    if not isSelfName(low) and not seen[low] then
       seen[low] = true
       out[#out + 1] = {
         name = recName,
@@ -167,7 +368,7 @@ function ns.GetContacts()
 
   for favName in pairs(favs) do
     local low = favName:lower()
-    if low ~= playerLow and not seen[low] then
+    if not isSelfName(low) and not seen[low] then
       seen[low] = true
       out[#out + 1] = {
         name = favName,
@@ -215,14 +416,16 @@ function ns.ResetDefaults()
   local keepAlts = ns.db.alts
   local keepRecent = ns.db.recent
   local keepFavs = ns.db.favorites
+  local keepOvr = ns.db.profOverrides
   for k, v in pairs(DEFAULTS) do
-    if k ~= "alts" and k ~= "recent" and k ~= "favorites" then
+    if k ~= "alts" and k ~= "recent" and k ~= "favorites" and k ~= "profOverrides" then
       ns.db[k] = type(v) == "table" and copyTable(v) or v
     end
   end
   ns.db.alts = keepAlts
   ns.db.recent = keepRecent
   ns.db.favorites = keepFavs
+  ns.db.profOverrides = keepOvr
   ns.UpdateLanguage()
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
@@ -239,6 +442,9 @@ local events = CreateFrame("Frame")
 local registeredEvents = {
   "ADDON_LOADED",
   "PLAYER_LOGIN",
+  "PLAYER_ENTERING_WORLD",
+  "SKILL_LINES_CHANGED",
+  "TRADE_SKILL_SHOW",
   "MAIL_SHOW",
   "MAIL_CLOSED",
   "MAIL_INBOX_UPDATE",
@@ -272,10 +478,28 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     return
   end
 
-  if event == "PLAYER_LOGIN" then
+  if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
     ensureDB()
     ns.UpdateLanguage()
     ns.RecordCurrentCharacter()
+    return
+  end
+
+  if event == "SKILL_LINES_CHANGED" or event == "TRADE_SKILL_SHOW" then
+    if ns.Compat.InCombat() then return end
+    if ns._skillDebounce then return end
+    ns._skillDebounce = true
+    local function flushSkills()
+      ns._skillDebounce = nil
+      ns.RecordCurrentCharacter()
+      if ns.mailOpen and ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+      if ns.Settings and ns.Settings.window and ns.Settings.window:IsShown() then ns.Settings:Refresh() end
+    end
+    if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+      C_Timer.After(1.0, flushSkills)
+    else
+      flushSkills()
+    end
     return
   end
 
@@ -315,13 +539,13 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         ns.Print(ns.L("chatExpiringWarn", stats.expiring, ns.db.expiringDays or 3))
       end
     end
-    if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+    if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return
   end
 
   if event == "MAIL_SUCCESS" or event == "MAIL_FAILED" then
     if ns.Engine and ns.Engine.OnMailResult then ns.Engine:OnMailResult(event == "MAIL_SUCCESS") end
-    if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+    if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return
   end
 
@@ -332,14 +556,14 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "MAIL_SEND_INFO_UPDATE" then
-    if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+    if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return
   end
 
   if event == "BAG_UPDATE_DELAYED" then
     if ns.mailOpen then
-      if ns.Engine and ns.Engine.Scan then ns.Engine:Scan() end
-      if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+      if ns.Engine and ns.Engine.RefreshBagSlots then ns.Engine:RefreshBagSlots() end
+      if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     end
     return
   end

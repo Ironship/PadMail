@@ -95,7 +95,9 @@ end
 -- Mail inspection & eligibility
 ------------------------------------------------------------------------
 
-local function readMail(index)
+local scanScratch = {}
+
+local function readMail(index, target)
   if type(GetInboxHeaderInfo) ~= "function" then return nil end
   local _, _, sender, subject, money, cod, daysLeft, hasItem, wasRead, wasReturned, textCreated, canReply, isGM = GetInboxHeaderInfo(index)
   if sender == nil and subject == nil and money == nil and hasItem == nil then return nil end
@@ -104,22 +106,22 @@ local function readMail(index)
   daysLeft = tonumber(daysLeft) or 30
   hasItem = tonumber(hasItem) or 0
   local isAH, invType = isAHMail(index, sender, subject)
-  return {
-    index = index,
-    sender = sender or "",
-    subject = subject or "",
-    money = money,
-    cod = cod,
-    daysLeft = daysLeft,
-    hasItem = hasItem,
-    wasRead = wasRead and true or false,
-    wasReturned = wasReturned and true or false,
-    textCreated = textCreated and true or false,
-    canReply = canReply and true or false,
-    isGM = isGM and true or false,
-    isAH = isAH,
-    invType = invType,
-  }
+  local m = target or {}
+  m.index = index
+  m.sender = sender or ""
+  m.subject = subject or ""
+  m.money = money
+  m.cod = cod
+  m.daysLeft = daysLeft
+  m.hasItem = hasItem
+  m.wasRead = wasRead and true or false
+  m.wasReturned = wasReturned and true or false
+  m.textCreated = textCreated and true or false
+  m.canReply = canReply and true or false
+  m.isGM = isGM and true or false
+  m.isAH = isAH
+  m.invType = invType
+  return m
 end
 
 local function mailFingerprint(m, attachSlot)
@@ -156,6 +158,12 @@ local function matchesMode(m, mode)
   return false
 end
 
+function Engine:RefreshBagSlots()
+  if type(self.stats) == "table" then
+    self.stats.freeSlots = ns.Compat.CountFreeBagSlots()
+  end
+end
+
 function Engine:Scan()
   local numItems, totalItems = 0, 0
   if type(GetInboxNumItems) == "function" then
@@ -179,7 +187,7 @@ function Engine:Scan()
   local expLimit = (ns.db and tonumber(ns.db.expiringDays)) or 3
 
   for i = 1, numItems do
-    local m = readMail(i)
+    local m = readMail(i, scanScratch)
     if m then
       if m.cod > 0 then
         s.codCount = s.codCount + 1
@@ -293,7 +301,8 @@ function Engine:Finish(reason)
     end
   end
 
-  if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+  if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh()
+  elseif ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
 end
 
 function Engine:Stop(notify)
@@ -376,16 +385,20 @@ function Engine:Step()
   -- Waiting for server CheckInbox batch refresh?
   if self.waitingRefresh then
     local left = math.ceil(math.max(0, self.refreshUntil - now))
-    self.statusText = ns.L("statusWaitingRefresh", left)
     if now >= self.refreshUntil then
       self.waitingRefresh = false
+      self.lastWaitLeft = nil
       if type(CheckInbox) == "function" then
         self.lastRefreshCall = now
         pcall(CheckInbox)
       end
       self.stepPending = false
+      if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+    elseif left ~= self.lastWaitLeft then
+      self.lastWaitLeft = left
+      self.statusText = ns.L("statusWaitingRefresh", left)
+      if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
     end
-    if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
     return
   end
 
@@ -468,7 +481,8 @@ function Engine:Step()
     if type(AutoLootMailItem) == "function" then pcall(AutoLootMailItem, action.index) end
   end
 
-  if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+  if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh()
+  elseif ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
 end
 
 tickerFrame:SetScript("OnUpdate", function()

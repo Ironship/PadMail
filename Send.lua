@@ -188,7 +188,7 @@ function Send:ClearAttachments()
   return cleared
 end
 
-local function itemMatchesCategory(category, classID, quality, bindType)
+local function itemMatchesCategory(category, classID, subClassID, quality, bindType)
   if category == "trade" then
     return classID == 7 or classID == 5
   elseif category == "boe" then
@@ -202,7 +202,22 @@ local function itemMatchesCategory(category, classID, quality, bindType)
   return false
 end
 
-function Send:AttachCategory(category)
+local function itemMatchesProfession(prof, classID, subClassID)
+  if type(prof) ~= "table" then return false end
+  if classID == 7 and type(prof.tradeSub) == "table" and prof.tradeSub[subClassID] then
+    return true
+  end
+  if classID == 9 and prof.recipeSub and subClassID == prof.recipeSub then
+    return true
+  end
+  if type(prof.itemClasses) == "table" and prof.itemClasses[classID] then
+    return true
+  end
+  return false
+end
+
+-- Shared DRY bag scanner for both Quick Attach categories and Profession Auto-Mail.
+local function attachMatching(self, predicate, emptyMsg)
   if not ns.mailOpen then return 0, ns.L("chatNeedMailbox") end
   local used = self:CountAttachments()
   if used >= ATTACH_MAX then
@@ -220,9 +235,9 @@ function Send:AttachCategory(category)
       if used >= ATTACH_MAX then break end
       local itemID, link, _, locked, isBound, bagQuality = ns.Compat.GetBagItemInfo(bag, slot)
       if itemID and not locked then
-        local _, _, infoQuality, _, _, _, _, _, _, _, _, classID, _, bindType = ns.Compat.GetItemInfo(link or itemID)
+        local _, _, infoQuality, _, _, _, _, _, _, _, _, classID, subClassID, bindType = ns.Compat.GetItemInfo(link or itemID)
         local quality = infoQuality or bagQuality or 1
-        if itemMatchesCategory(category, classID, quality, bindType) and not isBagItemBound(bag, slot, isBound) then
+        if predicate(classID, subClassID or 0, quality, bindType) and not isBagItemBound(bag, slot, isBound) then
           ns.Compat.PickupBagItem(bag, slot)
           if type(CursorHasItem) ~= "function" or CursorHasItem() then
             if type(ClickSendMailItemButton) == "function" then
@@ -244,11 +259,26 @@ function Send:AttachCategory(category)
     ns.Compat.PlaySound("click")
     return added, ns.L("sendAttachedMsg", added)
   end
-  return 0, ns.L("sendNothingAttach")
+  return 0, emptyMsg or ns.L("sendNothingAttach")
+end
+
+function Send:AttachCategory(category)
+  return attachMatching(self, function(classID, subClassID, quality, bindType)
+    return itemMatchesCategory(category, classID, subClassID, quality, bindType)
+  end, ns.L("sendNothingAttach"))
+end
+
+function Send:AttachProfession(profKey)
+  local prof = ns.PROFESSION_BY_KEY and ns.PROFESSION_BY_KEY[profKey]
+  if not prof then return 0, ns.L("sendNothingAttach") end
+  local added, msg = attachMatching(self, function(classID, subClassID)
+    return itemMatchesProfession(prof, classID, subClassID)
+  end, ns.L("profNoItemsMsg", ns.L(prof.labelKey)))
+  return added, msg
 end
 
 function Send:Submit(recipient, subject, body)
-  recipient = tostring(recipient or ""):match("^%s*(.-)%s*$")
+  recipient = tostring(recipient or ""):match("^%s*(.-)%s*$"):gsub("%s+", " ")
   subject = tostring(subject or ""):match("^%s*(.-)%s*$")
   body = tostring(body or "")
 

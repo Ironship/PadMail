@@ -12,9 +12,10 @@ Gamepad-first World of Warcraft unified mailbox replacement addon with full mous
 - **Take AH Mail** — Collects Auction House sales, won auctions, outbid refunds, and expired/cancelled auctions while leaving personal/alt mail untouched.
 - **Clean Empty Mail** — Safely deletes read, empty text-only mail (double-press confirmation; protects unread letters, GM mail, C.O.D., and pending AH payouts).
 - **Free Bag Slot Reserve** — Stop looting items before your bags hit full while still allowing pure gold looting.
-- **Unified Send Mail** — Live compose fields (`To`, `Subject`, `Message`), 12 square attachment slots, Gold/C.O.D. toggle, auto-populated class-colored Alt & Recent address book with favorites, 1-press batch attach (**Trade**, **BoE Gear**, **Consumables**, **Clear**), and quick gold buttons (`+1g`, `+10g`, `+50g`, `0g`) with native WoW coin icons.
-- **Zero-Taint Gamepad & Mouse Support** — Full D-Pad / Left Stick 2D navigation, `LB`/`RB` tab switching, native controller button glyphs, automatic handoff to on-screen keyboard (`ClassicConsoleGamepadUI`) & ConsolePort, and full mouse click/hover/drag support.
-- **English & Polish (`enUS` / `plPL`)** — Live language switch and interactive `/pm` Settings window with Live Preview & animated Simulator.
+- **Unified Send Mail** — Live compose fields (`To:` combo input + Alts dropdown showing detected professions, `Subject`, `Message`), 12 square attachment slots, Gold/C.O.D. toggle with icons, 1-press batch attach (**Trade**, **BoE Gear**, **Consumables**, **Clear** with icons), **Send by Profession** 8-profession auto-routing tiles (colored for detected alts, grey if none; auto-targets highest-skill alt and attaches matching non-bound reagents & recipes), and quick gold buttons (`+1g`, `+10g`, `+50g`, `0g`) with native WoW coin icons.
+- **3rd Tab: Settings & Profession Overrides** — Accessible right next to `Send Mail` (`Inbox | Send Mail | Settings`, cycled with `LB`/`RB`) and via `/pm` away from a mailbox, including **Override profession mails** with per-profession alt dropdown + optional manual nick input.
+- **WoW Forever Two-Word Names & Zero-Taint Gamepad** — Full `RegionalUniqueNamesEnabled` (`First Surname`) alt & ruleset support, D-Pad / Left Stick 2D navigation, native controller button glyphs, automatic handoff to `ClassicConsoleGamepadUI` on-screen keyboard & ConsolePort, and full mouse support.
+- **English & Polish (`enUS` / `plPL`)** — Live language switch and zero-idle-cost performance profile.
 
 ## Commands
 

@@ -188,11 +188,12 @@ function Compat.FormatMoney(copper)
   local g = math.floor(copper / 10000)
   local s = math.floor((copper % 10000) / 100)
   local c = copper % 100
-  local parts = {}
-  if g > 0 then parts[#parts + 1] = string.format("|cffffffff%d|r%s", g, ICON_GOLD) end
-  if s > 0 or g > 0 then parts[#parts + 1] = string.format("|cffffffff%d|r%s", s, ICON_SILVER) end
-  parts[#parts + 1] = string.format("|cffffffff%d|r%s", c, ICON_COPPER)
-  return table.concat(parts, " ")
+  if g > 0 then
+    return string.format("|cffffffff%d|r%s |cffffffff%d|r%s |cffffffff%d|r%s", g, ICON_GOLD, s, ICON_SILVER, c, ICON_COPPER)
+  elseif s > 0 then
+    return string.format("|cffffffff%d|r%s |cffffffff%d|r%s", s, ICON_SILVER, c, ICON_COPPER)
+  end
+  return string.format("|cffffffff%d|r%s", c, ICON_COPPER)
 end
 
 function Compat.FormatMoneyCompact(copper)
@@ -233,4 +234,274 @@ function Compat.ClassColorHex(classToken)
     return string.format("%02x%02x%02x", math.floor(c.r * 255 + 0.5), math.floor(c.g * 255 + 0.5), math.floor(c.b * 255 + 0.5))
   end
   return "ffffff"
+end
+
+function Compat.ClassColorRGB(classToken)
+  local colors = RAID_CLASS_COLORS
+  local c = colors and classToken and colors[classToken]
+  if type(c) == "table" and c.r and c.g and c.b then
+    return c.r, c.g, c.b
+  end
+  return 0.95, 0.90, 0.78
+end
+
+function Compat.IconMarkup(path, size)
+  size = size or 14
+  return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", tostring(path), size, size)
+end
+
+------------------------------------------------------------------------
+-- Profession Registry & Cross-Client Detection (Forever, Classic, Retail)
+------------------------------------------------------------------------
+
+-- Single source of truth for profession icons, skillLineIDs, localized spell lookup, and item matching.
+ns.PROFESSIONS = {
+  {
+    key = "alchemy",
+    skillLineID = 171,
+    spellID = 2259,
+    english = "Alchemy",
+    labelKey = "profAlchemy",
+    shortKey = "profAlchemyShort",
+    icon = "Interface\\Icons\\Trade_Alchemy",
+    tradeSub = { [9] = true }, -- Herbs
+    recipeSub = 6,
+  },
+  {
+    key = "blacksmithing",
+    skillLineID = 164,
+    spellID = 2018,
+    english = "Blacksmithing",
+    labelKey = "profBlacksmithing",
+    shortKey = "profBlacksmithingShort",
+    icon = "Interface\\Icons\\Trade_BlackSmithing",
+    tradeSub = { [7] = true }, -- Metal & Stone
+    recipeSub = 4,
+  },
+  {
+    key = "enchanting",
+    skillLineID = 333,
+    spellID = 7411,
+    english = "Enchanting",
+    labelKey = "profEnchanting",
+    shortKey = "profEnchantingShort",
+    icon = "Interface\\Icons\\Trade_Engraving",
+    tradeSub = { [12] = true }, -- Enchanting mats
+    recipeSub = 8,
+  },
+  {
+    key = "engineering",
+    skillLineID = 202,
+    spellID = 4036,
+    english = "Engineering",
+    labelKey = "profEngineering",
+    shortKey = "profEngineeringShort",
+    icon = "Interface\\Icons\\Trade_Engineering",
+    tradeSub = { [1] = true, [2] = true, [3] = true, [7] = true }, -- Parts, Explosives, Devices, Metal & Stone
+    recipeSub = 3,
+  },
+  {
+    key = "leatherworking",
+    skillLineID = 165,
+    spellID = 2108,
+    english = "Leatherworking",
+    labelKey = "profLeatherworking",
+    shortKey = "profLeatherworkingShort",
+    icon = "Interface\\Icons\\Trade_LeatherWorking",
+    tradeSub = { [6] = true }, -- Leather
+    recipeSub = 1,
+  },
+  {
+    key = "tailoring",
+    skillLineID = 197,
+    spellID = 3908,
+    english = "Tailoring",
+    labelKey = "profTailoring",
+    shortKey = "profTailoringShort",
+    icon = "Interface\\Icons\\Trade_Tailoring",
+    tradeSub = { [5] = true }, -- Cloth
+    recipeSub = 2,
+  },
+  {
+    key = "cooking",
+    skillLineID = 185,
+    spellID = 2550,
+    english = "Cooking",
+    labelKey = "profCooking",
+    shortKey = "profCookingShort",
+    icon = "Interface\\Icons\\INV_Misc_Food_15",
+    tradeSub = { [8] = true }, -- Cooking / Meat
+    recipeSub = 5,
+  },
+  {
+    key = "jewelcrafting",
+    skillLineID = 755,
+    spellID = 25229,
+    english = "Jewelcrafting",
+    labelKey = "profJewelcrafting",
+    shortKey = "profJewelcraftingShort",
+    icon = "Interface\\Icons\\INV_Misc_Gem_01",
+    tradeSub = { [4] = true }, -- Jewelcrafting mats
+    itemClasses = { [3] = true }, -- Gems
+    recipeSub = 10,
+  },
+}
+
+ns.PROFESSION_BY_KEY = {}
+for _, p in ipairs(ns.PROFESSIONS) do
+  ns.PROFESSION_BY_KEY[p.key] = p
+end
+
+local function localizedSpellName(spellID)
+  if type(C_Spell) == "table" and type(C_Spell.GetSpellInfo) == "function" then
+    local ok, info = pcall(C_Spell.GetSpellInfo, spellID)
+    if ok and type(info) == "table" and Compat.IsReadable(info.name) and type(info.name) == "string" and info.name ~= "" then
+      return info.name
+    end
+  end
+  if type(GetSpellInfo) == "function" then
+    local ok, name = pcall(GetSpellInfo, spellID)
+    if ok and Compat.IsReadable(name) and type(name) == "string" and name ~= "" then
+      return name
+    end
+  end
+  return nil
+end
+
+local profByID, profByName
+local function ensureProfLookups()
+  if profByID then return profByID, profByName end
+  profByID, profByName = {}, {}
+  for _, p in ipairs(ns.PROFESSIONS) do
+    profByID[p.skillLineID] = p.key
+    profByName[p.english:lower()] = p.key
+    local loc = localizedSpellName(p.spellID)
+    if loc then profByName[loc:lower()] = p.key end
+  end
+  return profByID, profByName
+end
+
+function Compat.GetPlayerProfessions()
+  local found = {}
+  local byID, byName = ensureProfLookups()
+
+  local function record(key, rank)
+    rank = tonumber(rank) or 0
+    if key and rank > 0 and (not found[key] or rank > found[key]) then
+      found[key] = rank
+    end
+  end
+
+  -- 1. WoW Forever / modern Classic C_SkillInfo (fast O(8) direct lookup; falls through only if empty)
+  if type(C_SkillInfo) == "table" and type(C_SkillInfo.GetSkillLineInfoByID) == "function" then
+    for _, p in ipairs(ns.PROFESSIONS) do
+      local ok, info = pcall(C_SkillInfo.GetSkillLineInfoByID, p.skillLineID)
+      if ok and type(info) == "table" and Compat.IsReadable(info.rank) and type(info.rank) == "number" and info.rank > 0 then
+        record(p.key, info.rank)
+      end
+    end
+    if next(found) ~= nil then return found end
+  end
+
+  -- 2. Retail / Cata / MoP GetProfessions + GetProfessionInfo
+  if type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
+    local ok, p1, p2, p3, p4, p5 = pcall(GetProfessions)
+    if ok then
+      for _, idx in ipairs({ p1, p2, p3, p4, p5 }) do
+        if type(idx) == "number" then
+          local okI, name, _, skillLevel, _, _, _, skillLine = pcall(GetProfessionInfo, idx)
+          if okI then
+            local key = (Compat.IsReadable(skillLine) and byID[skillLine])
+              or (Compat.IsReadable(name) and type(name) == "string" and byName[name:lower()])
+            if key and Compat.IsReadable(skillLevel) then
+              record(key, skillLevel)
+            end
+          end
+        end
+      end
+    end
+    if next(found) ~= nil then return found end
+  end
+
+  -- 3. Classic Era / TBC global GetNumSkillLines + GetSkillLineInfo
+  if type(GetNumSkillLines) == "function" and type(GetSkillLineInfo) == "function" then
+    local okN, count = pcall(GetNumSkillLines)
+    count = okN and tonumber(count) or 0
+    for i = 1, count do
+      local ok, name, isHeader, _, rank = pcall(GetSkillLineInfo, i)
+      if ok and not isHeader and Compat.IsReadable(name) and type(name) == "string" then
+        local key = byName[name:lower()]
+        if key and Compat.IsReadable(rank) then
+          record(key, rank)
+        end
+      end
+    end
+  end
+
+  return found
+end
+
+------------------------------------------------------------------------
+-- Character Names & Realm / Ruleset Identity (WoW Forever two-word names)
+------------------------------------------------------------------------
+
+function Compat.HasRegionalUniqueNames()
+  return type(RegionalUniqueNamesEnabled) == "function" and RegionalUniqueNamesEnabled() == true
+end
+
+function Compat.NameSurnameSeparator()
+  local sep = type(Constants) == "table"
+    and type(Constants.CharacterNameSeparatorConsts) == "table"
+    and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR
+  return (type(sep) == "string" and sep ~= "") and sep or " "
+end
+
+function Compat.GetRegionalRuleset()
+  if type(C_GameRules) == "table" and type(C_GameRules.IsGameRuleActive) == "function"
+      and type(Enum) == "table" and type(Enum.GameRule) == "table" then
+    local gr = Enum.GameRule
+    if gr.PvPRuleset and C_GameRules.IsGameRuleActive(gr.PvPRuleset) then return "PvP" end
+    if gr.RPRuleset and C_GameRules.IsGameRuleActive(gr.RPRuleset) then return "RP" end
+    if gr.HardcoreRuleset and C_GameRules.IsGameRuleActive(gr.HardcoreRuleset) then return "HC" end
+  end
+  return "PvE"
+end
+
+-- Returns (fullName, firstName) for the logged-in character.
+-- On WoW Forever (RegionalUniqueNamesEnabled), UnitName("player") returns (firstName, surname) -> "First Last".
+-- On Classic/Retail, returns the single-word character name.
+function Compat.GetPlayerName()
+  local first, second
+  if type(UnitName) == "function" then
+    first, second = UnitName("player")
+  end
+  if (not Compat.IsReadable(first) or type(first) ~= "string" or first == "")
+      and type(UnitFullName) == "function" then
+    first, second = UnitFullName("player")
+  end
+  if not Compat.IsReadable(first) or type(first) ~= "string" or first == "" then
+    return nil, nil
+  end
+
+  local regional = Compat.HasRegionalUniqueNames()
+  if (not Compat.IsReadable(second) or type(second) ~= "string" or second == "")
+      and regional and type(UnitFullName) == "function" then
+    local _, s2 = UnitFullName("player")
+    if Compat.IsReadable(s2) and type(s2) == "string" and s2 ~= "" then
+      second = s2
+    end
+  end
+
+  if Compat.IsReadable(second) and type(second) == "string" and second ~= "" then
+    if regional then
+      return first .. Compat.NameSurnameSeparator() .. second, first
+    end
+    local realm = type(GetRealmName) == "function" and GetRealmName() or nil
+    local normRealm = type(GetNormalizedRealmName) == "function" and GetNormalizedRealmName() or nil
+    if second ~= realm and second ~= normRealm then
+      return first .. Compat.NameSurnameSeparator() .. second, first
+    end
+  end
+
+  return first, first
 end

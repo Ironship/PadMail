@@ -190,7 +190,6 @@ function Gamepad:DispatchKey(key, source)
   if frame and type(handler) == "function" then
     self.lastKey = canonical
     self.lastKeyTime = now
-    self:RecordDiag(source or "pad", canonical)
     return handler(frame, canonical) == true
   end
   return false
@@ -364,18 +363,21 @@ function Gamepad:EnsureBridge()
 
   self.bridge = pad
   self.bridgeBtn = btn
+  self.expectedActions = {}
+  local btnName = btn:GetName()
+  for key, token in pairs(KEY_TO_TOKEN) do
+    self.expectedActions[key] = "CLICK " .. btnName .. ":" .. token
+  end
   self:WatchInputBindingManager()
   return pad
 end
 
 function Gamepad:BindingsLost()
-  if not (type(GetBindingAction) == "function" and self.bridge and self.bridgeBtn) then return false end
-  local btnName = self.bridgeBtn:GetName()
-  for key, token in pairs(KEY_TO_TOKEN) do
-    if not (self.unreadable and self.unreadable[key]) then
-      local expected = "CLICK " .. btnName .. ":" .. token
-      local actual = GetBindingAction(key, true)
-      if actual ~= expected then return true end
+  if not (type(GetBindingAction) == "function" and self.bridge and self.expectedActions) then return false end
+  local unreadable = self.unreadable
+  for key, expected in pairs(self.expectedActions) do
+    if not (unreadable and unreadable[key]) then
+      if GetBindingAction(key, true) ~= expected then return true end
     end
   end
   return false
@@ -393,16 +395,14 @@ function Gamepad:RebindBridge()
   self.reboundAt = now
   self.rebindCount = (self.rebindCount or 0) + 1
   pcall(SecureHandlerExecute, self.bridge, PAD_BIND)
-  if type(GetBindingAction) == "function" and self.bridgeBtn then
-    local btnName = self.bridgeBtn:GetName()
-    for key, token in pairs(KEY_TO_TOKEN) do
-      if GetBindingAction(key, true) ~= ("CLICK " .. btnName .. ":" .. token) then
+  if type(GetBindingAction) == "function" and self.expectedActions then
+    for key, expected in pairs(self.expectedActions) do
+      if GetBindingAction(key, true) ~= expected then
         self.unreadable = self.unreadable or {}
         self.unreadable[key] = true
       end
     end
   end
-  self:RecordDiag("rebind", "ok")
 end
 
 function Gamepad:QueueReclaim()
@@ -480,7 +480,6 @@ function Gamepad:SyncBridge()
   elseif self.bridge and self.bridge:IsShown() then
     self.bridge:Hide()
   end
-  self:RecordDiag(nil, nil)
 end
 
 function Gamepad:DebugPrint()
@@ -612,6 +611,7 @@ function Gamepad:SelectNode(host, node)
 end
 
 function Gamepad:CollectNodes(host)
+  local root = (type(host) == "table" and type(host.pmPopup) == "table" and isVisible(host.pmPopup)) and host.pmPopup or host
   local list = {}
   local function visit(frame)
     if not isVisible(frame) then return end
@@ -634,7 +634,7 @@ function Gamepad:CollectNodes(host)
       end
     end
   end
-  visit(host)
+  visit(root)
   table.sort(list, function(a, b)
     local ax, ay = a:GetCenter()
     local bx, by = b:GetCenter()

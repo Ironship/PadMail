@@ -546,10 +546,26 @@ function Panel:HandleCleanClick()
   end
 end
 
+local TAB_ORDER = { "inbox", "send", "settings" }
+
+function Panel:CloseActivePopup()
+  if self.sendUI and self.sendUI.toMenu and self.sendUI.toMenu:IsShown() then
+    self:ToggleToDropdown(false)
+    return true
+  end
+  if self.settingsView and self.settingsView.picker and self.settingsView.picker:IsShown() then
+    self.settingsView:ClosePicker()
+    return true
+  end
+  return false
+end
+
 function Panel:SelectTab(tab)
-  if tab ~= "inbox" and tab ~= "send" then tab = "inbox" end
+  if tab ~= "inbox" and tab ~= "send" and tab ~= "settings" then tab = "inbox" end
+  self:CloseActivePopup()
   self.activeTab = tab
   self.cleanArmedUntil = 0
+  self.resetArmedUntil = 0
   if tab ~= "inbox" and ns.Reader and ns.Reader:IsOpen() then
     ns.Reader:Close()
   end
@@ -558,6 +574,8 @@ function Panel:SelectTab(tab)
   if self.inboxRight then self.inboxRight:SetShown(tab == "inbox") end
   if self.sendLeft then self.sendLeft:SetShown(tab == "send") end
   if self.sendRight then self.sendRight:SetShown(tab == "send") end
+  if self.settingsLeft then self.settingsLeft:SetShown(tab == "settings") end
+  if self.settingsRight then self.settingsRight:SetShown(tab == "settings") end
   if self.frame then
     ns.Gamepad:ClearSelection()
     if ns.Compat.IsGamepadMode() then
@@ -569,13 +587,24 @@ function Panel:SelectTab(tab)
   self:Refresh()
 end
 
+function Panel:StepTab(delta)
+  local idx = 1
+  for i, t in ipairs(TAB_ORDER) do
+    if t == self.activeTab then idx = i break end
+  end
+  idx = ((idx - 1 + delta) % #TAB_ORDER) + 1
+  self:SelectTab(TAB_ORDER[idx])
+end
+
 ------------------------------------------------------------------------
 -- Direct Gamepad Input Handler (Single Focus — Zero Switching!)
 ------------------------------------------------------------------------
 
 function Panel:OnPadButton(key)
   if key == "PAD2" then
-    if ns.Engine:IsRunning() then
+    if self:CloseActivePopup() then
+      ns.Compat.PlaySound("click")
+    elseif ns.Engine:IsRunning() then
       ns.Engine:Stop(true)
     elseif self.activeTab == "inbox" and ns.Reader and ns.Reader:IsOpen() then
       ns.Reader:Close()
@@ -583,8 +612,12 @@ function Panel:OnPadButton(key)
       self:CloseMailbox()
     end
     return true
-  elseif key == "PADLSHOULDER" or key == "PADRSHOULDER" then
-    self:SelectTab(self.activeTab == "inbox" and "send" or "inbox")
+  elseif key == "PADLSHOULDER" then
+    self:StepTab(-1)
+    ns.Compat.PlaySound("click")
+    return true
+  elseif key == "PADRSHOULDER" then
+    self:StepTab(1)
     ns.Compat.PlaySound("click")
     return true
   elseif key == "PADLTRIGGER" then
@@ -608,6 +641,7 @@ function Panel:OnPadButton(key)
       end
       return true
     elseif self.activeTab == "send" then
+      self:CloseActivePopup()
       self:SubmitSendMail()
       return true
     end
@@ -621,11 +655,15 @@ function Panel:OnPadButton(key)
       return true
     elseif self.activeTab == "send" then
       local sel = ns.Gamepad.selectedNode
-      if sel and sel.pmContactName then
+      if self.sendUI and self.sendUI.toMenu and self.sendUI.toMenu:IsShown() and sel and sel.pmContactName then
         ns.ToggleFavoriteRecipient(sel.pmContactName)
+        self:PopulateToDropdown()
         ns.Compat.PlaySound("click")
         return true
       end
+      self:ToggleToDropdown()
+      ns.Compat.PlaySound("click")
+      return true
     end
   end
   return ns.Gamepad:Navigate(self.frame, key)
@@ -693,8 +731,98 @@ local function buildInboxPanes(leftPane, rightPane)
   end
 end
 
+local function updateProfBanner(profKey)
+  local sr = Panel.sendRight
+  if not sr or not sr.profBanner then return end
+  local prof = profKey and ns.PROFESSION_BY_KEY[profKey] or nil
+  if not prof then
+    -- Pick first active profession as default summary, else Alchemy
+    for _, p in ipairs(ns.PROFESSIONS) do
+      local r = ns.ResolveProfessionRecipient(p.key)
+      if r.recipient then prof = p break end
+    end
+    prof = prof or ns.PROFESSIONS[1]
+  end
+  local profName = ns.L(prof.labelKey)
+  local route = ns.ResolveProfessionRecipient(prof.key)
+  if route.recipient then
+    local hex = route.class and ns.Compat.ClassColorHex(route.class) or "f4ead5"
+    local suffix = ""
+    if route.isOverride then
+      suffix = " |cffffd200(" .. ns.L("profOverrideTag") .. ")|r"
+    elseif route.rank then
+      suffix = " |cff5ceb6b(" .. tostring(route.rank) .. ")|r"
+    end
+    sr.profBanner.head:SetText("|cffffd966" .. profName .. "|r  ->  |cff" .. hex .. route.recipient .. "|r" .. suffix)
+    sr.profBanner.sub:SetText(ns.L("profBannerHint", profName))
+  elseif route.selfRank then
+    sr.profBanner.head:SetText("|cffd9b066" .. ns.L("profBannerSelfOnly", profName, route.selfRank) .. "|r")
+    sr.profBanner.sub:SetText(ns.L("profBannerNoAltSub", profName))
+  else
+    sr.profBanner.head:SetText("|cffb0a48e" .. ns.L("profBannerNoAlt", profName) .. "|r")
+    sr.profBanner.sub:SetText(ns.L("profBannerNoAltSub", profName))
+  end
+end
+
+function Panel:PopulateToDropdown()
+  local ui = self.sendUI
+  if not ui or not ui.toMenu then return end
+  local menu = ui.toMenu
+  local contacts = ns.GetContacts()
+  local shown = 0
+  for i = 1, #menu.rows do
+    local row = menu.rows[i]
+    local c = contacts[i]
+    if c then
+      shown = shown + 1
+      local hex = c.class and ns.Compat.ClassColorHex(c.class) or "f4ead5"
+      local star = c.isFavorite and "|cffffd200* |r" or ""
+      row.nameText:SetText(star .. "|cff" .. hex .. c.name .. "|r")
+      local profStr = ns.FormatAltProfSummary(c.profs)
+      if profStr ~= "" then
+        row.tag:SetText(profStr)
+      else
+        row.tag:SetText(c.isAlt and "Alt" or "")
+      end
+      row.pmContactName = c.name
+      row:Show()
+    else
+      row.pmContactName = nil
+      row:Hide()
+    end
+  end
+  menu.emptyText:SetText(ns.L("toDropdownEmpty"))
+  menu.emptyText:SetShown(shown == 0)
+  menu.manualBtn.label:SetText(ns.L("toDropdownManual"))
+  local rowsH = shown > 0 and (shown * 25 + 6) or 34
+  menu:SetHeight(rowsH + 30)
+end
+
+function Panel:ToggleToDropdown(forceState)
+  local ui = self.sendUI
+  if not ui or not ui.toMenu then return end
+  local want = forceState
+  if want == nil then want = not ui.toMenu:IsShown() end
+  if want then
+    self:PopulateToDropdown()
+    ui.toMenu:Show()
+    self.frame.pmPopup = ui.toMenu
+    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+      local nodes = ns.Gamepad:CollectNodes(self.frame)
+      if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+    end
+  else
+    ui.toMenu:Hide()
+    if self.frame.pmPopup == ui.toMenu then self.frame.pmPopup = nil end
+    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+      local nodes = ns.Gamepad:CollectNodes(self.frame)
+      if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+    end
+  end
+end
+
 local function buildSendPanes(leftPane, rightPane)
-  -- LEFT: Compose (To:, Subject:, Message:, 12 live Attachment slots, Gold/C.O.D. + Send Mail button)
+  -- LEFT: Compose (To: combo + dropdown, Subject:, Message:, 12 live Attachment slots, Gold/C.O.D. + Send Mail)
   local ui = {}
   Panel.sendUI = ui
 
@@ -710,10 +838,75 @@ local function buildSendPanes(leftPane, rightPane)
   postageText:SetTextColor(unpack(COLOR.ink))
   ui.postageText = postageText
 
+  local toDropBtn = makeWoWButton(leftPane, 24, 24, "v", function()
+    Panel:ToggleToDropdown()
+    ns.Compat.PlaySound("click")
+  end)
+  toDropBtn:SetPoint("RIGHT", postageText, "LEFT", -6, 0)
+  toDropBtn.pmTip = ns.L("sendFavTip")
+  ui.toDropBtn = toDropBtn
+
   local toBox, toEdit = makeEditBox(leftPane, 24, false)
   toBox:SetPoint("TOPLEFT", toLbl, "TOPRIGHT", 6, 4)
-  toBox:SetPoint("RIGHT", postageText, "LEFT", -8, 0)
+  toBox:SetPoint("RIGHT", toDropBtn, "LEFT", -2, 0)
   ui.toEdit = toEdit
+
+  -- Floating To: Alts & Contacts Dropdown (supports D-Pad, [A] select, [Y] favorite, manual typing)
+  local okM, menu = pcall(CreateFrame, "Frame", nil, Panel.frame, "BackdropTemplate")
+  if not okM or type(menu) ~= "table" then menu = CreateFrame("Frame", nil, Panel.frame) end
+  menu:SetFrameStrata("DIALOG")
+  menu:SetFrameLevel((Panel.frame:GetFrameLevel() or 45) + 40)
+  menu:SetWidth(252)
+  menu:SetHeight(160)
+  menu:SetPoint("TOPLEFT", toBox, "BOTTOMLEFT", 0, -2)
+  menu:EnableMouse(true)
+  if type(menu.SetBackdrop) == "function" then
+    menu:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+    menu:SetBackdropColor(0.09, 0.07, 0.05, 0.98)
+    menu:SetBackdropBorderColor(0.84, 0.66, 0.28, 1)
+  end
+  menu:Hide()
+  menu.rows = {}
+  for i = 1, 6 do
+    local r = makeAltRow(menu, function(selfBtn, mouseBtn)
+      if not selfBtn.pmContactName then return end
+      if mouseBtn == "RightButton" then
+        ns.ToggleFavoriteRecipient(selfBtn.pmContactName)
+        Panel:PopulateToDropdown()
+        ns.Compat.PlaySound("click")
+      else
+        ui.toEdit:SetText(selfBtn.pmContactName)
+        ns.Compat.PlaySound("click")
+        Panel.sendFeedback = ns.L("sendRecipientSet", selfBtn.pmContactName)
+        Panel:ToggleToDropdown(false)
+        Panel:UpdateTrayText()
+      end
+    end)
+    r:SetHeight(23)
+    r:SetPoint("TOPLEFT", 5, -(5 + (i - 1) * 25))
+    r:SetPoint("TOPRIGHT", -5, -(5 + (i - 1) * 25))
+    menu.rows[i] = r
+  end
+  menu.emptyText = setShadow(ns.Fonts:String(menu, "OVERLAY", "HighlightSmall"))
+  menu.emptyText:SetPoint("TOPLEFT", 8, -8)
+  menu.emptyText:SetPoint("TOPRIGHT", -8, -8)
+  menu.emptyText:SetWordWrap(true)
+  menu.emptyText:SetTextColor(unpack(COLOR.muted))
+  menu.emptyText:Hide()
+
+  local manualBtn = makeAltRow(menu, function()
+    Panel:ToggleToDropdown(false)
+    ui.toEdit:SetFocus()
+    ns.Gamepad:SyncBridge()
+  end)
+  manualBtn:SetHeight(22)
+  manualBtn:SetPoint("BOTTOMLEFT", 5, 5)
+  manualBtn:SetPoint("BOTTOMRIGHT", -5, 5)
+  manualBtn.label = setShadow(ns.Fonts:String(manualBtn, "OVERLAY", "HighlightSmall"))
+  manualBtn.label:SetPoint("LEFT", 7, 0)
+  manualBtn.label:SetTextColor(unpack(COLOR.gold))
+  menu.manualBtn = manualBtn
+  ui.toMenu = menu
 
   local subjLbl = ns.Fonts:String(leftPane, "OVERLAY", "NormalSmall")
   subjLbl:SetPoint("TOPLEFT", 2, -35)
@@ -772,7 +965,7 @@ local function buildSendPanes(leftPane, rightPane)
     ui.attSlots[i] = s
   end
 
-  -- Bottom Send Footer Bar (Gold/COD readout + Mode toggle + Send Mail button)
+  -- Bottom Send Footer Bar (Gold/COD readout + Mode toggle with icon + Send Mail button)
   local okFoot, foot = pcall(CreateFrame, "Frame", nil, leftPane, "BackdropTemplate")
   if not okFoot or type(foot) ~= "table" then foot = CreateFrame("Frame", nil, leftPane) end
   foot:SetHeight(32)
@@ -787,7 +980,7 @@ local function buildSendPanes(leftPane, rightPane)
   ui.sendBtn = makeWoWButton(foot, 108, 24, ns.L("sendSubmit"), function() Panel:SubmitSendMail() end)
   ui.sendBtn:SetPoint("RIGHT", -5, 0)
 
-  ui.modeBtn = makeWoWButton(foot, 92, 24, ns.L("sendModeGold"), function()
+  ui.modeBtn = makeWoWButton(foot, 108, 24, ns.L("sendModeGold"), function()
     ns.Send:ToggleCODMode()
     Panel:Refresh()
   end)
@@ -798,31 +991,139 @@ local function buildSendPanes(leftPane, rightPane)
   ui.goldDisplay:SetPoint("RIGHT", ui.modeBtn, "LEFT", -6, 0)
   ui.goldDisplay:SetJustifyH("LEFT")
 
-  -- RIGHT: Alts & Contacts + Quick Attach + Quick Gold
-  rightPane.altsHead = makeSection(rightPane, ns.L("sendAltsHeader"))
-  rightPane.altsHead:SetPoint("TOPLEFT", 0, 0)
-  rightPane.altsHead:SetPoint("TOPRIGHT", 0, 0)
-
-  rightPane.contactButtons = {}
-  for i = 1, 5 do
-    rightPane.contactButtons[i] = makeAltRow(rightPane, function(selfBtn, mouseBtn)
-      if not selfBtn.pmContactName then return end
-      if mouseBtn == "RightButton" then
-        ns.ToggleFavoriteRecipient(selfBtn.pmContactName)
-        ns.Compat.PlaySound("click")
-      else
-        ui.toEdit:SetText(selfBtn.pmContactName)
-        ns.Compat.PlaySound("click")
-        Panel.sendFeedback = ns.L("sendRecipientSet", selfBtn.pmContactName)
-        Panel:UpdateTrayText()
-      end
-    end)
+  -- RIGHT: Quick Attach (with icons) + Send by Profession (8 auto-routed tiles + live banner) + Quick Gold
+  rightPane.attachHead = makeSection(rightPane, ns.L("sendAttachHeader"))
+  local function runQuickAttach(cat)
+    local _, m = ns.Send:AttachCategory(cat)
+    if ui.subjEdit:GetText() == "" then
+      local first = ns.Send:FirstAttachmentName()
+      if first then ui.subjEdit:SetText(first) end
+    end
+    Panel.sendFeedback = m
+    Panel:Refresh()
+  end
+  local attachDefs = {
+    { labelKey = "sendAttachTrade",  tipKey = "sendAttachTradeTip",  icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", fn = function() runQuickAttach("trade") end },
+    { labelKey = "sendAttachBoE",    tipKey = "sendAttachBoETip",    icon = "Interface\\Icons\\INV_Chest_Chain_05",   fn = function() runQuickAttach("boe") end },
+    { labelKey = "sendAttachConsum", tipKey = "sendAttachConsumTip", icon = "Interface\\Icons\\INV_Potion_54",        fn = function() runQuickAttach("consumable") end },
+    { labelKey = "sendAttachClear",  tipKey = "sendAttachClearTip",  icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up",
+      fn = function()
+        ns.Send:ClearAttachments()
+        Panel.sendFeedback = ns.L("sendClearedMsg")
+        Panel:Refresh()
+      end },
+  }
+  rightPane.attachBtns = {}
+  for i, d in ipairs(attachDefs) do
+    local b = makeWoWButton(rightPane, 126, 26, ns.L(d.labelKey), d.fn)
+    b.pmLabelKey = d.labelKey
+    b.pmTipKey = d.tipKey
+    b.pmIconPath = d.icon
+    rightPane.attachBtns[i] = b
   end
 
-  rightPane.emptyText = setShadow(ns.Fonts:String(rightPane, "OVERLAY", "HighlightSmall"))
-  rightPane.emptyText:SetJustifyH("CENTER")
-  rightPane.emptyText:SetWordWrap(true)
-  rightPane.emptyText:Hide()
+  rightPane.profHead = makeSection(rightPane, ns.L("secSendByProf"))
+  rightPane.profTiles = {}
+  for i, prof in ipairs(ns.PROFESSIONS) do
+    local okT, tile = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
+    if not okT or type(tile) ~= "table" then tile = CreateFrame("Button", nil, rightPane) end
+    tile:SetSize(58, 52)
+    if type(tile.SetBackdrop) == "function" then
+      tile:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+      tile:SetBackdropColor(unpack(COLOR.rowBg))
+      tile:SetBackdropBorderColor(unpack(COLOR.rowBd))
+    end
+    tile.ico = tile:CreateTexture(nil, "ARTWORK")
+    tile.ico:SetSize(26, 26)
+    tile.ico:SetPoint("TOP", 0, -6)
+    tile.ico:SetTexture(prof.icon)
+    tile.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+
+    tile.dot = tile:CreateTexture(nil, "OVERLAY")
+    tile.dot:SetSize(7, 7)
+    tile.dot:SetPoint("TOPRIGHT", -4, -4)
+    tile.dot:SetColorTexture(1, 1, 1, 1)
+    tile.dot:Hide()
+
+    tile.lbl = setShadow(ns.Fonts:String(tile, "OVERLAY", "HighlightSmall"))
+    tile.lbl:SetPoint("BOTTOMLEFT", 2, 4)
+    tile.lbl:SetPoint("BOTTOMRIGHT", -2, 4)
+    tile.lbl:SetJustifyH("CENTER")
+    tile.lbl:SetTextColor(unpack(COLOR.cream))
+
+    tile.pmProfKey = prof.key
+    tile.pmHideFocusGlyph = true
+
+    tile:SetScript("OnEnter", function(selfBtn)
+      Panel.hoveredProf = selfBtn.pmProfKey
+      updateProfBanner(selfBtn.pmProfKey)
+      local route = ns.ResolveProfessionRecipient(selfBtn.pmProfKey)
+      local pName = ns.L(prof.labelKey)
+      if route.recipient then
+        Panel.hoverTip = pName .. " -> " .. route.recipient .. (route.rank and (" (" .. route.rank .. ")") or "")
+      else
+        Panel.hoverTip = ns.L("profNoAltMsg", pName)
+      end
+      Panel:UpdateTrayText()
+      if type(selfBtn.SetBackdropBorderColor) == "function" then
+        selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+      end
+    end)
+    tile:SetScript("OnLeave", function(selfBtn)
+      if Panel.hoveredProf == selfBtn.pmProfKey then Panel.hoveredProf = nil end
+      Panel.hoverTip = nil
+      Panel:UpdateTrayText()
+      if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pmBaseBd then
+        selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd))
+      end
+    end)
+    tile:SetScript("OnClick", function(selfBtn)
+      local route = ns.ResolveProfessionRecipient(selfBtn.pmProfKey)
+      local pName = ns.L(prof.labelKey)
+      if not route.recipient then
+        ns.Compat.PlaySound("warn")
+        Panel.sendFeedback = ns.L("profNoAltMsg", pName)
+        updateProfBanner(selfBtn.pmProfKey)
+        Panel:UpdateTrayText()
+        return
+      end
+      ui.toEdit:SetText(route.recipient)
+      local added = ns.Send:AttachProfession(selfBtn.pmProfKey)
+      if ui.subjEdit:GetText() == "" then
+        local first = ns.Send:FirstAttachmentName()
+        if first then ui.subjEdit:SetText(first) end
+      end
+      if added > 0 then
+        Panel.sendFeedback = ns.L("profAttachedMsg", added, pName, route.recipient)
+      else
+        ns.Compat.PlaySound("click")
+        Panel.sendFeedback = ns.L("profNoItemsToAlt", route.recipient, pName)
+      end
+      updateProfBanner(selfBtn.pmProfKey)
+      Panel:Refresh()
+    end)
+    rightPane.profTiles[i] = tile
+  end
+
+  local okB, banner = pcall(CreateFrame, "Frame", nil, rightPane, "BackdropTemplate")
+  if not okB or type(banner) ~= "table" then banner = CreateFrame("Frame", nil, rightPane) end
+  banner:SetHeight(44)
+  if type(banner.SetBackdrop) == "function" then
+    banner:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    banner:SetBackdropColor(0.12, 0.09, 0.06, 0.96)
+    banner:SetBackdropBorderColor(0.46, 0.36, 0.20, 1)
+  end
+  banner.head = setShadow(ns.Fonts:String(banner, "OVERLAY", "HighlightSmall"))
+  banner.head:SetPoint("TOPLEFT", 7, -5)
+  banner.head:SetPoint("TOPRIGHT", -7, -5)
+  banner.head:SetJustifyH("LEFT")
+  banner.sub = setShadow(ns.Fonts:String(banner, "OVERLAY", "HighlightSmall"))
+  banner.sub:SetPoint("BOTTOMLEFT", 7, 5)
+  banner.sub:SetPoint("BOTTOMRIGHT", -7, 5)
+  banner.sub:SetJustifyH("LEFT")
+  banner.sub:SetWordWrap(true)
+  banner.sub:SetTextColor(unpack(COLOR.muted))
+  rightPane.profBanner = banner
 
   rightPane.goldHead = makeSection(rightPane, ns.L("sendGoldHeader"))
   rightPane.goldBtns = {}
@@ -838,53 +1139,6 @@ local function buildSendPanes(leftPane, rightPane)
       ns.Send:AddGold(d.delta)
       Panel:Refresh()
     end)
-  end
-
-  rightPane.attachHead = makeSection(rightPane, ns.L("sendAttachHeader"))
-  local attachDefs = {
-    { labelKey = "sendAttachTrade",  tipKey = "sendAttachTradeTip",
-      fn = function()
-        local _, m = ns.Send:AttachCategory("trade")
-        if ui.subjEdit:GetText() == "" then
-          local first = ns.Send:FirstAttachmentName()
-          if first then ui.subjEdit:SetText(first) end
-        end
-        Panel.sendFeedback = m
-        Panel:Refresh()
-      end },
-    { labelKey = "sendAttachBoE",    tipKey = "sendAttachBoETip",
-      fn = function()
-        local _, m = ns.Send:AttachCategory("boe")
-        if ui.subjEdit:GetText() == "" then
-          local first = ns.Send:FirstAttachmentName()
-          if first then ui.subjEdit:SetText(first) end
-        end
-        Panel.sendFeedback = m
-        Panel:Refresh()
-      end },
-    { labelKey = "sendAttachConsum", tipKey = "sendAttachConsumTip",
-      fn = function()
-        local _, m = ns.Send:AttachCategory("consumable")
-        if ui.subjEdit:GetText() == "" then
-          local first = ns.Send:FirstAttachmentName()
-          if first then ui.subjEdit:SetText(first) end
-        end
-        Panel.sendFeedback = m
-        Panel:Refresh()
-      end },
-    { labelKey = "sendAttachClear",  tipKey = "sendAttachClearTip",
-      fn = function()
-        ns.Send:ClearAttachments()
-        Panel.sendFeedback = ns.L("sendClearedMsg")
-        Panel:Refresh()
-      end },
-  }
-  rightPane.attachBtns = {}
-  for i, d in ipairs(attachDefs) do
-    local b = makeWoWButton(rightPane, 126, 26, ns.L(d.labelKey), d.fn)
-    b.pmLabelKey = d.labelKey
-    b.pmTipKey = d.tipKey
-    rightPane.attachBtns[i] = b
   end
 end
 
@@ -939,49 +1193,57 @@ function Panel:LayoutPanes()
     end
   end
 
-  -- 4. Send Right: symmetrical Quick Gold, Quick Attach, and 5 Alt slots
+  -- 4. Send Right: Quick Attach (top) -> Send by Profession 4x2 + Banner (middle) -> Quick Gold (bottom)
   local rw = tonumber(self.sendRight:GetWidth()) or (RIGHT_PANE_W - 14)
   local sr = self.sendRight
-  local gGap = 5
-  local qW = math.floor((rw - gGap * 3) / 4)
-  local qRem = rw - (qW * 4 + gGap * 3)
-  for i, b in ipairs(sr.goldBtns) do
-    b:ClearAllPoints()
-    b:SetSize(qW + (i == 4 and qRem or 0), 24)
-    b:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", (i - 1) * (qW + gGap), 0)
-  end
-  sr.goldHead:ClearAllPoints()
-  sr.goldHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 29)
-  sr.goldHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, 29)
+
+  sr.attachHead:ClearAllPoints()
+  sr.attachHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, 0)
+  sr.attachHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, 0)
 
   local aGapX, aGapY = 6, 5
   local hW = math.floor((rw - aGapX) / 2)
   local hRem = rw - (hW * 2 + aGapX)
-  local attBaseY = 51
   for i, b in ipairs(sr.attachBtns) do
     local col = (i - 1) % 2
     local row = math.floor((i - 1) / 2)
     b:ClearAllPoints()
     b:SetSize(hW + (col == 1 and hRem or 0), 26)
-    b:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", col * (hW + aGapX), attBaseY + (1 - row) * (26 + aGapY))
+    b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", col * (hW + aGapX), -(4 + row * (26 + aGapY)))
   end
-  sr.attachHead:ClearAllPoints()
-  sr.attachHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, attBaseY + 52 + aGapY + 5)
-  sr.attachHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, attBaseY + 52 + aGapY + 5)
 
-  local availAlt = math.max(120, rh - (attBaseY + 52 + aGapY + 30) - 20)
-  local altGap = 4
-  local altH = math.max(22, math.min(30, math.floor((availAlt - altGap * 4) / 5)))
-  for i = 1, 5 do
-    local r = sr.contactButtons[i]
-    r:ClearAllPoints()
-    r:SetHeight(altH)
-    r:SetPoint("TOPLEFT", sr.altsHead, "BOTTOMLEFT", 0, -(4 + (i - 1) * (altH + altGap)))
-    r:SetPoint("TOPRIGHT", sr.altsHead, "BOTTOMRIGHT", 0, -(4 + (i - 1) * (altH + altGap)))
+  local profTopY = -(16 + 4 + 52 + aGapY + 8)
+  sr.profHead:ClearAllPoints()
+  sr.profHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, profTopY)
+  sr.profHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, profTopY)
+
+  local pGap = 5
+  local pW = math.floor((rw - pGap * 3) / 4)
+  local pRem = rw - (pW * 4 + pGap * 3)
+  local pH = 52
+  for i, tile in ipairs(sr.profTiles) do
+    local col = (i - 1) % 4
+    local row = math.floor((i - 1) / 4)
+    tile:ClearAllPoints()
+    tile:SetSize(pW + (col == 3 and pRem or 0), pH)
+    tile:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", col * (pW + pGap), -(4 + row * (pH + pGap)))
   end
-  sr.emptyText:ClearAllPoints()
-  sr.emptyText:SetPoint("TOPLEFT", sr.altsHead, "BOTTOMLEFT", 8, -16)
-  sr.emptyText:SetPoint("TOPRIGHT", sr.altsHead, "BOTTOMRIGHT", -8, -16)
+
+  sr.profBanner:ClearAllPoints()
+  sr.profBanner:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", 0, -(4 + pH * 2 + pGap + 6))
+  sr.profBanner:SetPoint("TOPRIGHT", sr.profHead, "BOTTOMRIGHT", 0, -(4 + pH * 2 + pGap + 6))
+
+  local gGap = 5
+  local qW = math.floor((rw - gGap * 3) / 4)
+  local qRem = rw - (qW * 4 + gGap * 3)
+  for i, b in ipairs(sr.goldBtns) do
+    b:ClearAllPoints()
+    b:SetSize(qW + (i == 4 and qRem or 0), 25)
+    b:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", (i - 1) * (qW + gGap), 0)
+  end
+  sr.goldHead:ClearAllPoints()
+  sr.goldHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 29)
+  sr.goldHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, 29)
 end
 
 ------------------------------------------------------------------------
@@ -1103,8 +1365,23 @@ function Panel:Create()
   sendRight:Hide()
   self.sendRight = sendRight
 
+  local settingsLeft = CreateFrame("Frame", nil, leftOuter)
+  settingsLeft:SetPoint("TOPLEFT", 7, -7)
+  settingsLeft:SetPoint("BOTTOMRIGHT", -7, 7)
+  settingsLeft:Hide()
+  self.settingsLeft = settingsLeft
+
+  local settingsRight = CreateFrame("Frame", nil, rightOuter)
+  settingsRight:SetPoint("TOPLEFT", 7, -7)
+  settingsRight:SetPoint("BOTTOMRIGHT", -7, 7)
+  settingsRight:Hide()
+  self.settingsRight = settingsRight
+
   buildInboxPanes(inboxLeft, inboxRight)
   buildSendPanes(sendLeft, sendRight)
+  if ns.Settings and ns.Settings.BuildView then
+    self.settingsView = ns.Settings:BuildView(settingsLeft, settingsRight, f)
+  end
 
   -- Bottom dark leather status / progress tray
   local okTray, tray = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
@@ -1119,16 +1396,25 @@ function Panel:Create()
   end
   self.tray = tray
 
-  tray.settingsBtn = makeWoWButton(tray, 82, 22, ns.L("actSettings"), function()
-    if ns.Settings and ns.Settings.Toggle then ns.Settings:Toggle() end
-  end)
-  tray.settingsBtn:SetPoint("RIGHT", -5, 0)
-  tray.settingsBtn.pmTip = ns.L("openSettingsTip")
-
   tray.blizzBtn = makeWoWButton(tray, 88, 22, ns.L("btnBlizzardUI"), function()
     Panel:SwitchToBlizzardUI()
   end)
-  tray.blizzBtn:SetPoint("RIGHT", tray.settingsBtn, "LEFT", -6, 0)
+  tray.blizzBtn:SetPoint("RIGHT", -5, 0)
+
+  tray.resetBtn = makeWoWButton(tray, 110, 22, ns.L("btnReset"), function()
+    local now = GetTime()
+    if Panel.resetArmedUntil and now < Panel.resetArmedUntil then
+      Panel.resetArmedUntil = 0
+      ns.ResetDefaults()
+      ns.Compat.PlaySound("done")
+    else
+      Panel.resetArmedUntil = now + 5
+      ns.Compat.PlaySound("warn")
+      Panel:UpdateTrayText()
+    end
+  end)
+  tray.resetBtn:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -6, 0)
+  tray.resetBtn:Hide()
 
   tray.status = setShadow(ns.Fonts:String(tray, "OVERLAY", "HighlightSmall"))
   tray.status:SetPoint("LEFT", 10, 0)
@@ -1154,7 +1440,7 @@ function Panel:Create()
   tray.stopBtn:SetPoint("RIGHT", -5, 0)
   tray.stopBtn:Hide()
 
-  -- Bottom native tabs with BIG 26px LB/RB glyphs
+  -- Bottom native tabs: Inbox | Send Mail | Settings with BIG 26px LB/RB glyphs
   local lbGlyph = setShadow(ns.Fonts:String(f, "OVERLAY", "Normal"))
   lbGlyph:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 6, -2)
   self.lbGlyph = lbGlyph
@@ -1163,12 +1449,16 @@ function Panel:Create()
   tabInbox:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 36, 1)
   self.tabInbox = tabInbox
 
-  local tabSend = makeBottomTab(f, ns.L("tabSend"), 106, function() Panel:SelectTab("send") end)
+  local tabSend = makeBottomTab(f, ns.L("tabSend"), 104, function() Panel:SelectTab("send") end)
   tabSend:SetPoint("LEFT", tabInbox, "RIGHT", 4, 0)
   self.tabSend = tabSend
 
+  local tabSettings = makeBottomTab(f, ns.L("tabSettings"), 100, function() Panel:SelectTab("settings") end)
+  tabSettings:SetPoint("LEFT", tabSend, "RIGHT", 4, 0)
+  self.tabSettings = tabSettings
+
   local rbGlyph = setShadow(ns.Fonts:String(f, "OVERLAY", "Normal"))
-  rbGlyph:SetPoint("LEFT", tabSend, "RIGHT", 5, 0)
+  rbGlyph:SetPoint("LEFT", tabSettings, "RIGHT", 5, 0)
   self.rbGlyph = rbGlyph
 
   -- Unified 36px floating gamepad prompt bar with BIG 24px native controller icons
@@ -1201,7 +1491,9 @@ function Panel:Create()
           return
         end
         if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-        if ns.Engine:IsRunning() then
+        if Panel:CloseActivePopup() then
+          ns.Compat.PlaySound("click")
+        elseif ns.Engine:IsRunning() then
           ns.Engine:Stop(true)
         elseif ns.Reader and ns.Reader:IsOpen() then
           ns.Reader:Close()
@@ -1218,7 +1510,7 @@ function Panel:Create()
   local watchAcc = 0
   f:SetScript("OnUpdate", function(_, elapsed)
     watchAcc = watchAcc + (elapsed or 0)
-    if watchAcc < 0.12 then return end
+    if watchAcc < 0.25 then return end
     watchAcc = 0
     local mail = _G.MailFrame
     if not ns.mailOpen or (type(mail) == "table" and not mail:IsShown()) then
@@ -1285,10 +1577,24 @@ function Panel:ApplySettings()
   self:UpdatePromptBar()
 end
 
+local function paintTab(btn, active)
+  if not btn or type(btn.SetBackdropColor) ~= "function" then return end
+  if active then
+    btn:SetBackdropColor(0.24, 0.19, 0.11, 0.98)
+    btn:SetBackdropBorderColor(0.92, 0.74, 0.30, 1)
+    btn.label:SetTextColor(1, 0.96, 0.86)
+  else
+    btn:SetBackdropColor(0.11, 0.09, 0.07, 0.95)
+    btn:SetBackdropBorderColor(0.42, 0.34, 0.22, 0.95)
+    btn.label:SetTextColor(0.86, 0.72, 0.40)
+  end
+end
+
 function Panel:UpdateChrome()
   if not self.frame then return end
   local showPad = ns.Compat.ShouldShowGamepadHints()
-  local titleStr = self.activeTab == "send" and ns.L("titleSend") or ns.L("titleInbox")
+  local titleStr = self.activeTab == "send" and ns.L("titleSend")
+    or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleInbox"))
   if type(self.frame.SetTitle) == "function" then self.frame:SetTitle(titleStr)
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
 
@@ -1313,31 +1619,25 @@ function Panel:UpdateChrome()
     end
   end
 
-  local function paintTab(btn, active)
-    if not btn or type(btn.SetBackdropColor) ~= "function" then return end
-    if active then
-      btn:SetBackdropColor(0.24, 0.19, 0.11, 0.98)
-      btn:SetBackdropBorderColor(0.92, 0.74, 0.30, 1)
-      btn.label:SetTextColor(1, 0.96, 0.86)
-    else
-      btn:SetBackdropColor(0.11, 0.09, 0.07, 0.95)
-      btn:SetBackdropBorderColor(0.42, 0.34, 0.22, 0.95)
-      btn.label:SetTextColor(0.86, 0.72, 0.40)
-    end
-  end
   paintTab(self.tabInbox, self.activeTab == "inbox")
   paintTab(self.tabSend, self.activeTab == "send")
+  paintTab(self.tabSettings, self.activeTab == "settings")
 end
 
 function Panel:UpdateTrayText()
   if not self.tray then return end
   local eng = ns.Engine
   local running = eng:IsRunning()
+  local isSet = self.activeTab == "settings"
   self.tray.bar:SetShown(running)
   self.tray.stopBtn:SetShown(running)
   self.tray.status:SetShown(not running)
-  self.tray.settingsBtn:SetShown(not running)
   self.tray.blizzBtn:SetShown(not running)
+  self.tray.resetBtn:SetShown((not running) and isSet)
+
+  self.tray.status:ClearAllPoints()
+  self.tray.status:SetPoint("LEFT", 10, 0)
+  self.tray.status:SetPoint("RIGHT", isSet and self.tray.resetBtn or self.tray.blizzBtn, "LEFT", -8, 0)
 
   if running then
     local pct = eng:GetProgress()
@@ -1347,9 +1647,18 @@ function Panel:UpdateTrayText()
     return
   end
 
-  self.tray.settingsBtn:SetText(ns.L("actSettings"))
+  local resetArmed = self.resetArmedUntil and GetTime() < self.resetArmedUntil
+  self.tray.resetBtn:SetText(resetArmed and ns.L("resetArmedBtn") or ns.L("btnReset"))
   self.tray.blizzBtn:SetText(ns.L("btnBlizzardUI"))
-  if self.hoverTip then
+  if isSet then
+    if resetArmed then
+      self.tray.status:SetText(ns.L("resetArmedMsg"))
+      self.tray.status:SetTextColor(unpack(COLOR.red))
+    else
+      self.tray.status:SetText(ns.L("settingsTrayHint"))
+      self.tray.status:SetTextColor(0.90, 0.85, 0.74)
+    end
+  elseif self.hoverTip then
     self.tray.status:SetText(self.hoverTip)
     self.tray.status:SetTextColor(0.92, 0.88, 0.78)
   elseif self.activeTab == "send" then
@@ -1381,20 +1690,74 @@ function Panel:UpdatePromptBar()
   if self.activeTab == "inbox" and ns.Reader and ns.Reader:IsOpen() then
     self.promptBar.text:SetText(ns.L("hintUnifiedReader", G("PAD1", 24), G("PAD3", 24), G("PAD4", 24), G("PAD2", 24)))
   elseif self.activeTab == "send" then
-    self.promptBar.text:SetText(ns.L("hintUnifiedSend", G("PAD1", 24), G("PAD3", 24), G("PAD4", 24), G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), G("PAD2", 24)))
+    self.promptBar.text:SetText(string.format("%s %s    %s %s    %s %s    %s/%s %s    %s %s",
+      G("PAD1", 24), ns.L("hintFocus"), G("PAD3", 24), ns.L("sendSubmit"),
+      G("PAD4", 24), ns.L("promptAltsList"),
+      G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), "Tab",
+      G("PAD2", 24), ns.L("hintBack")))
+  elseif self.activeTab == "settings" then
+    self.promptBar.text:SetText(string.format("%s %s    %s/%s %s    %s/%s %s    %s %s",
+      G("PAD1", 24), ns.L("promptTogglePick"),
+      G("PADDLEFT", 20), G("PADDRIGHT", 20), ns.L("promptAdjust"),
+      G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), "Tab",
+      G("PAD2", 24), ns.L("hintBack")))
   else
     self.promptBar.text:SetText(ns.L("hintUnifiedInbox", G("PAD1", 24), G("PAD3", 24), G("PAD4", 24), G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), G("PAD2", 24)))
   end
 end
 
+local function updateQuickActionTile(tiles, showPad, key, title, sub, tip, valText, valColor, hot)
+  local t = tiles[key]
+  if not t then return end
+  t.pmEmpty = false
+  t.title:SetText(title)
+  t.sub:SetText(sub)
+  t.pmTip = tip
+  t.topRight:SetText(valText)
+  t.topRight:SetTextColor(unpack(valColor))
+  t.botRight:SetText((showPad and t.pmShortcutKey) and ns.Compat.KeyGlyph(t.pmShortcutKey, 22) or "")
+  local runningThis = ns.Engine:IsRunning() and ns.Engine.mode == key
+  if runningThis then
+    t.pmBaseBg, t.pmBaseBd = COLOR.rowHov, COLOR.gold
+  elseif hot then
+    t.pmBaseBg, t.pmBaseBd = COLOR.hotBg, COLOR.hotBd
+  else
+    t.pmBaseBg, t.pmBaseBd = COLOR.rowBg, COLOR.rowBd
+  end
+  if type(t.SetBackdropColor) == "function" then
+    t:SetBackdropColor(unpack(t.pmBaseBg))
+    t:SetBackdropBorderColor(unpack(t.pmBaseBd))
+  end
+  t:SetAlpha(1.0)
+end
+
+function Panel:RequestRefresh()
+  if not (self.frame and self.frame:IsShown()) then return end
+  if self._refreshQueued then return end
+  if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+    self._refreshQueued = true
+    C_Timer.After(0, function()
+      Panel._refreshQueued = false
+      if Panel.frame and Panel.frame:IsShown() then
+        Panel:Refresh()
+      end
+    end)
+  else
+    self:Refresh()
+  end
+end
+
 function Panel:Refresh()
   if not self.frame then return end
+  self._refreshQueued = false
+  local tab = self.activeTab or "inbox"
   local s = ns.Engine.stats or {}
   local expDays = (ns.db and tonumber(ns.db.expiringDays)) or 3
   local showPad = ns.Compat.ShouldShowGamepadHints()
 
   self.tabInbox.label:SetText(ns.L("tabInbox"))
   self.tabSend.label:SetText(ns.L("tabSend"))
+  if self.tabSettings then self.tabSettings.label:SetText(ns.L("tabSettings")) end
 
   -- Top summary strip
   local free = s.freeSlots or 0
@@ -1403,7 +1766,20 @@ function Panel:Refresh()
   self.sumBar.right:SetText(free == 0 and ns.L("statusBagsFull") or ("Bags: " .. ns.L("statusBagsFree", free)))
   self.sumBar.right:SetTextColor(unpack(bagColor))
 
-  if self.activeTab == "send" then
+  if tab == "settings" then
+    local contacts = ns.GetContacts()
+    local altN = 0
+    for _, c in ipairs(contacts) do if c.isAlt then altN = altN + 1 end end
+    self.sumBar.left:SetText(string.format("|cffffd200PadMail|r v%s    |cffc8bca6%s|r    |cff5ceb6b%s|r",
+      ns.VERSION, ns.RealmKey(), ns.L("settingsAltsCount", altN)))
+    if self.settingsView then
+      self.settingsView:Refresh()
+    end
+    self:UpdateChrome()
+    self:UpdateTrayText()
+    self:UpdatePromptBar()
+    return
+  elseif tab == "send" then
     local attCount = ns.Send:CountAttachments()
     local postage = ns.Compat.FormatMoney(ns.Send:GetPostage())
     local ownGold = ns.Compat.FormatMoneyCompact((type(GetMoney) == "function" and GetMoney()) or 0)
@@ -1429,7 +1805,9 @@ function Panel:Refresh()
     self.sumBar.left:SetText(table.concat(parts, "    "))
   end
 
-  -- Inbox Left: Incoming Mail list + Pager
+  -- Only refresh the visible tab's widgets (zero wasted work on hidden tabs!)
+  if tab == "inbox" then
+    -- Inbox Left: Incoming Mail list + Pager
   local num = s.numItems or 0
   local maxPage = math.max(1, math.ceil(num / MAILS_PER_PAGE))
   if self.inboxPageNum > maxPage then self.inboxPageNum = maxPage end
@@ -1534,47 +1912,22 @@ function Panel:Refresh()
   -- Inbox Right: 5 solid opaque Quick Collect rows
   self.inboxRight.head.label:SetText(ns.L("secQuickCollect"))
   local tiles = self.inboxRight.tiles
-  local function setAction(key, title, sub, tip, valText, valColor, hot)
-    local t = tiles[key]
-    if not t then return end
-    t.pmEmpty = false
-    t.title:SetText(title)
-    t.sub:SetText(sub)
-    t.pmTip = tip
-    t.topRight:SetText(valText)
-    t.topRight:SetTextColor(unpack(valColor))
-    t.botRight:SetText((showPad and t.pmShortcutKey) and ns.Compat.KeyGlyph(t.pmShortcutKey, 22) or "")
-    local runningThis = ns.Engine:IsRunning() and ns.Engine.mode == key
-    if runningThis then
-      t.pmBaseBg, t.pmBaseBd = COLOR.rowHov, COLOR.gold
-    elseif hot then
-      t.pmBaseBg, t.pmBaseBd = COLOR.hotBg, COLOR.hotBd
-    else
-      t.pmBaseBg, t.pmBaseBd = COLOR.rowBg, COLOR.rowBd
-    end
-    if type(t.SetBackdropColor) == "function" then
-      t:SetBackdropColor(unpack(t.pmBaseBg))
-      t:SetBackdropBorderColor(unpack(t.pmBaseBd))
-    end
-    t:SetAlpha(1.0)
-  end
-
-  setAction("all", ns.L("actTakeAll"), ns.L("actTakeAllSub"), ns.L("actTakeAllTip"),
+  updateQuickActionTile(tiles, showPad, "all", ns.L("actTakeAll"), ns.L("actTakeAllSub"), ns.L("actTakeAllTip"),
     tostring(s.allEligible or 0), (s.allEligible or 0) > 0 and COLOR.green or COLOR.muted, false)
-  setAction("money", ns.L("actTakeMoney"), ns.L("actTakeMoneySub"), ns.L("actTakeMoneyTip"),
+  updateQuickActionTile(tiles, showPad, "money", ns.L("actTakeMoney"), ns.L("actTakeMoneySub"), ns.L("actTakeMoneyTip"),
     ns.Compat.FormatMoneyCompact(s.totalMoney or 0), (s.totalMoney or 0) > 0 and COLOR.gold or COLOR.muted, false)
-  setAction("expiring", ns.L("actTakeExpiring", expDays), ns.L("actTakeExpiringSub", expDays), ns.L("actTakeExpiringTip", expDays),
+  updateQuickActionTile(tiles, showPad, "expiring", ns.L("actTakeExpiring", expDays), ns.L("actTakeExpiringSub", expDays), ns.L("actTakeExpiringTip", expDays),
     tostring(s.expiring or 0), (s.expiring or 0) > 0 and COLOR.amber or COLOR.muted, (s.expiring or 0) > 0)
-  setAction("ah", ns.L("actTakeAH"), ns.L("actTakeAHSub"), ns.L("actTakeAHTip"),
+  updateQuickActionTile(tiles, showPad, "ah", ns.L("actTakeAH"), ns.L("actTakeAHSub"), ns.L("actTakeAHTip"),
     tostring(s.ahEligible or 0), (s.ahEligible or 0) > 0 and COLOR.green or COLOR.muted, false)
   local armed = self.cleanArmedUntil and GetTime() < self.cleanArmedUntil
-  setAction("clean",
+  updateQuickActionTile(tiles, showPad, "clean",
     armed and ns.L("actConfirmClean", s.cleanEligible or 0) or ns.L("actCleanEmpty"),
     armed and ns.L("actConfirmCleanSub") or ns.L("actCleanEmptySub"),
     ns.L("actCleanEmptyTip"),
     tostring(s.cleanEligible or 0),
     armed and COLOR.red or ((s.cleanEligible or 0) > 0 and COLOR.cream or COLOR.muted), armed)
-
+  elseif tab == "send" then
   -- Send Mail Left: Compose + 12 Live Attachment Slots
   local ui = self.sendUI
   ui.toLbl:SetText(ns.L("sendToLabel"))
@@ -1611,55 +1964,62 @@ function Panel:Refresh()
 
   local goldLbl = ns.Send.codMode and ns.L("sendCodLabel") or ns.L("sendGoldLabel")
   ui.goldDisplay:SetText("|cffe2be68" .. goldLbl .. "|r " .. ns.Compat.FormatMoney(ns.Send.moneyCopper or 0))
-  ui.modeBtn:SetText(ns.Send.codMode and ns.L("sendModeCod") or ns.L("sendModeGold"))
+  local modeIcon = ns.Send.codMode
+    and ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_17", 14)
+    or "|TInterface\\MoneyFrame\\UI-GoldIcon:13:13:0:0|t"
+  ui.modeBtn:SetText(modeIcon .. " " .. (ns.Send.codMode and ns.L("sendModeCod") or ns.L("sendModeGold")))
   local sendPrefix = showPad and (ns.Compat.KeyGlyph("PAD3", 18) .. " ") or ""
   ui.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
 
-  -- Send Mail Right: Alts & Quick Attach
+  -- Send Mail Right: Quick Attach (with icons), Send by Profession (8 tiles + banner), Quick Gold
   local sr = self.sendRight
-  sr.altsHead.label:SetText(ns.L("sendAltsHeader"))
   sr.attachHead.label:SetText(ns.L("sendAttachHeader"))
+  sr.profHead.label:SetText(ns.L("secSendByProf"))
   sr.goldHead.label:SetText(ns.L("sendGoldHeader"))
-  sr.emptyText:SetText(ns.L("sendNoContacts"))
-
-  local contacts = ns.GetContacts()
-  sr.emptyText:SetShown(#contacts == 0)
-  for i = 1, #sr.contactButtons do
-    local row = sr.contactButtons[i]
-    local c = contacts[i]
-    if c then
-      local hex = c.class and ns.Compat.ClassColorHex(c.class) or "f4ead5"
-      local star = c.isFavorite and "|cffffd200* |r" or ""
-      row.nameText:SetText(star .. "|cff" .. hex .. c.name .. "|r")
-      row.tag:SetText(c.isAlt and "Alt" or "")
-      row.pmContactName = c.name
-      row.pmTip = ns.L("sendFavTip")
-      row.pmPadFocus = true
-      row:EnableMouse(true)
-      if type(row.SetBackdropColor) == "function" then
-        row:SetBackdropColor(unpack(COLOR.rowBg))
-        row:SetBackdropBorderColor(unpack(COLOR.rowBd))
-      end
-      row:Show()
-    else
-      row.nameText:SetText("")
-      row.tag:SetText("")
-      row.pmContactName = nil
-      row.pmTip = nil
-      row.pmPadFocus = false
-      row:EnableMouse(false)
-      if type(row.SetBackdropColor) == "function" then
-        row:SetBackdropColor(unpack(COLOR.emptyBg))
-        row:SetBackdropBorderColor(unpack(COLOR.emptyBd))
-      end
-      row:SetShown(#contacts > 0)
-    end
-  end
 
   for _, b in ipairs(sr.attachBtns) do
-    b:SetText(ns.L(b.pmLabelKey))
+    local ico = b.pmIconPath and (ns.Compat.IconMarkup(b.pmIconPath, 14) .. " ") or ""
+    b:SetText(ico .. ns.L(b.pmLabelKey))
     b.pmTip = ns.L(b.pmTipKey)
   end
+
+  for _, tile in ipairs(sr.profTiles) do
+    local prof = ns.PROFESSION_BY_KEY[tile.pmProfKey]
+    if prof then
+      tile.lbl:SetText(ns.L(prof.shortKey))
+      local route = ns.ResolveProfessionRecipient(prof.key)
+      local active = route.recipient ~= nil
+      if type(tile.ico.SetDesaturated) == "function" then
+        tile.ico:SetDesaturated(not active)
+      end
+      tile.ico:SetVertexColor(active and 1 or 0.55, active and 1 or 0.55, active and 1 or 0.55, active and 1 or 0.72)
+      if active then
+        tile.pmBaseBg = COLOR.rowBg
+        tile.pmBaseBd = { 0.72, 0.56, 0.26, 1 }
+        tile.lbl:SetTextColor(unpack(COLOR.cream))
+        local r, g, b = ns.Compat.ClassColorRGB(route.class)
+        tile.dot:SetColorTexture(r, g, b, 1)
+        tile.dot:Show()
+        tile:SetAlpha(1.0)
+      else
+        tile.pmBaseBg = { 0.14, 0.11, 0.08, 0.72 }
+        tile.pmBaseBd = { 0.34, 0.27, 0.18, 0.70 }
+        tile.lbl:SetTextColor(unpack(COLOR.muted))
+        tile.dot:Hide()
+        tile:SetAlpha(0.75)
+      end
+      if type(tile.SetBackdropColor) == "function" then
+        tile:SetBackdropColor(unpack(tile.pmBaseBg))
+        tile:SetBackdropBorderColor(unpack(tile.pmBaseBd))
+      end
+    end
+  end
+  updateProfBanner(self.hoveredProf)
+
+  if ui.toMenu and ui.toMenu:IsShown() then
+    self:PopulateToDropdown()
+  end
+  end -- if tab == "inbox" / "send"
 
   self:UpdateChrome()
   self:UpdateTrayText()
@@ -1668,9 +2028,6 @@ end
 
 function Panel:Relocalize()
   if not self.frame then return end
-  if self.tray and self.tray.settingsBtn then
-    self.tray.settingsBtn.pmTip = ns.L("openSettingsTip")
-  end
   self:Refresh()
 end
 
@@ -1750,6 +2107,8 @@ end
 
 function Panel:Hide()
   self.cleanArmedUntil = 0
+  self.resetArmedUntil = 0
+  self:CloseActivePopup()
   if self.frame and self.frame:IsShown() then self.frame:Hide() end
 end
 
