@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.2.0"
+ns.VERSION = "0.2.1"
 
 local DEFAULTS = {
   enabled = true,
@@ -550,8 +550,11 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "MAIL_SEND_SUCCESS" then
+    if ns._handlingSendSuccess then return end
+    ns._handlingSendSuccess = true
     if ns.Send and ns.Send.ResetState then ns.Send:ResetState() end
     if ns.Panel and ns.Panel.OnSendSuccess then ns.Panel:OnSendSuccess() end
+    ns._handlingSendSuccess = false
     return
   end
 

@@ -307,10 +307,11 @@ function Send:Submit(recipient, subject, body)
   return true, ns.L("sendSending", recipient)
 end
 
+-- Note: never call ClearSendMail() from MAIL_SEND_SUCCESS! In WoW, ClearSendMail() fires
+-- MAIL_SEND_SUCCESS synchronously and would recurse infinitely into a C stack overflow.
 function Send:ResetState()
   self.moneyCopper = 0
   self.codMode = false
-  if type(ClearSendMail) == "function" then pcall(ClearSendMail) end
 end
 
 function Send:InstallHooks()

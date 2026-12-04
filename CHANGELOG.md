@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Fixed `C stack overflow` after sending mail: removed `ClearSendMail()` from `Send:ResetState()` (WoW fires `MAIL_SEND_SUCCESS` synchronously inside `ClearSendMail()`) and added a re-entrancy guard on `MAIL_SEND_SUCCESS`.
+
 ## 0.2.0
 
 - Added automatic profession detection per alt (`C_SkillInfo`, `GetProfessions`, `GetSkillLineInfo`) across WoW Forever, Classic, and Retail.
