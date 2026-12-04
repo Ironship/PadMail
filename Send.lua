@@ -1,0 +1,296 @@
+-- PadMail: Send Mail engine — direct WoW C Mail APIs for recipient, 12 live attachments,
+-- gold/C.O.D. mode, batch category attach (non-bound only), and taint-free SendMail hook.
+local _, ns = ...
+
+local Send = {
+  codMode = false, -- false = Send Money, true = C.O.D.
+  moneyCopper = 0,
+}
+ns.Send = Send
+
+local ATTACH_MAX = ATTACHMENTS_MAX_SEND or 12
+
+-- Hidden scanner tooltip for Classic/Forever soulbound detection (never touches GameTooltip).
+local scanTip
+local function ensureScanTip()
+  if scanTip then return scanTip end
+  scanTip = CreateFrame("GameTooltip", "PadMailScanTooltip", nil, "GameTooltipTemplate")
+  scanTip:SetOwner(WorldFrame, "ANCHOR_NONE")
+  return scanTip
+end
+
+local BOUND_STRINGS = {}
+local function initBoundStrings()
+  if next(BOUND_STRINGS) then return end
+  for _, g in ipairs({
+    "ITEM_SOULBOUND",
+    "ITEM_BIND_ON_PICKUP",
+    "ITEM_BIND_QUEST",
+    "ITEM_ACCOUNTBOUND",
+    "ITEM_BNETACCOUNTBOUND",
+    "ITEM_BIND_TO_ACCOUNT",
+    "ITEM_BIND_TO_BNETACCOUNT",
+  }) do
+    local s = _G[g]
+    if type(s) == "string" and s ~= "" then
+      BOUND_STRINGS[s] = true
+    end
+  end
+end
+
+local function isBagItemBound(bag, slot, isBoundFlag)
+  if isBoundFlag == true then return true end
+  if type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function"
+      and type(C_Item) == "table" and type(C_Item.IsBound) == "function" then
+    local okLoc, loc = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+    if okLoc and loc then
+      local okB, bound = pcall(C_Item.IsBound, loc)
+      if okB and bound == true then return true end
+    end
+  end
+  initBoundStrings()
+  local tip = ensureScanTip()
+  tip:ClearLines()
+  local ok = pcall(tip.SetBagItem, tip, bag, slot)
+  if not ok then return false end
+  local lines = tip:NumLines() or 0
+  for i = 2, math.min(lines, 8) do
+    local left = _G["PadMailScanTooltipTextLeft" .. i]
+    local text = left and left:GetText()
+    if type(text) == "string" and BOUND_STRINGS[text] then
+      return true
+    end
+  end
+  return false
+end
+
+function Send:GetAttachment(slot)
+  if type(GetSendMailItem) ~= "function" then return nil end
+  local name, itemID, texture, count, quality = GetSendMailItem(slot)
+  local hasName = type(name) == "string" and name ~= ""
+  local hasID = type(itemID) == "number" and itemID > 0
+  local hasTex = (type(texture) == "number" and texture > 0) or (type(texture) == "string" and texture ~= "")
+  if not (hasName or hasID or hasTex) then return nil end
+  return {
+    slot = slot,
+    name = name or "",
+    itemID = itemID,
+    texture = texture,
+    count = tonumber(count) or 1,
+    quality = tonumber(quality) or 1,
+  }
+end
+
+function Send:CountAttachments()
+  local used = 0
+  for i = 1, ATTACH_MAX do
+    if self:GetAttachment(i) then used = used + 1 end
+  end
+  return used
+end
+
+function Send:FirstAttachmentName()
+  for i = 1, ATTACH_MAX do
+    local a = self:GetAttachment(i)
+    if a and a.name ~= "" then
+      return a.count > 1 and (a.name .. " (" .. a.count .. ")") or a.name
+    end
+  end
+  return nil
+end
+
+function Send:GetPostage()
+  if type(GetSendMailPrice) == "function" then
+    return tonumber(GetSendMailPrice()) or 30
+  end
+  return 30
+end
+
+-- Ensures Blizzard's hidden SendMailFrame is shown in the background when on our Send tab
+-- so right-clicking items in bags automatically attaches them to the 12 send slots.
+function Send:SyncHiddenSendFrame(active)
+  if not (_G.MailFrame and _G.MailFrame:IsShown()) then return end
+  if active then
+    if _G.InboxFrame and _G.InboxFrame:IsShown() then _G.InboxFrame:Hide() end
+    if _G.OpenMailFrame and _G.OpenMailFrame:IsShown() then _G.OpenMailFrame:Hide() end
+    if _G.SendMailFrame and not _G.SendMailFrame:IsShown() then _G.SendMailFrame:Show() end
+    -- Clear Blizzard's hidden SendMailNameEditBox focus immediately so it never steals keyboard/pad focus!
+    local hiddenTo = _G.SendMailNameEditBox
+    if type(hiddenTo) == "table" and type(hiddenTo.HasFocus) == "function" and hiddenTo:HasFocus() then
+      pcall(hiddenTo.ClearFocus, hiddenTo)
+    end
+  else
+    if _G.SendMailFrame and _G.SendMailFrame:IsShown() then _G.SendMailFrame:Hide() end
+    if _G.InboxFrame and not _G.InboxFrame:IsShown() then _G.InboxFrame:Show() end
+  end
+end
+
+function Send:ApplyMoneyToAPI()
+  local amt = math.max(0, math.floor(tonumber(self.moneyCopper) or 0))
+  self.moneyCopper = amt
+  if self.codMode then
+    if type(SetSendMailMoney) == "function" then pcall(SetSendMailMoney, 0) end
+    if type(SetSendMailCOD) == "function" then pcall(SetSendMailCOD, amt) end
+  else
+    if type(SetSendMailCOD) == "function" then pcall(SetSendMailCOD, 0) end
+    if type(SetSendMailMoney) == "function" then pcall(SetSendMailMoney, amt) end
+  end
+end
+
+function Send:ToggleCODMode()
+  self.codMode = not self.codMode
+  self:ApplyMoneyToAPI()
+  ns.Compat.PlaySound("click")
+end
+
+function Send:AddGold(goldDelta)
+  if goldDelta == 0 then
+    self.moneyCopper = 0
+    self:ApplyMoneyToAPI()
+    ns.Compat.PlaySound("click")
+    return
+  end
+  local deltaCopper = goldDelta * 10000
+  local target = (self.moneyCopper or 0) + deltaCopper
+  if not self.codMode then
+    local playerMoney = (type(GetMoney) == "function" and GetMoney()) or 0
+    local maxSend = math.max(0, playerMoney - self:GetPostage())
+    target = math.min(maxSend, target)
+  end
+  self.moneyCopper = math.max(0, target)
+  self:ApplyMoneyToAPI()
+  ns.Compat.PlaySound("click")
+end
+
+function Send:ClickSlot(slot)
+  if type(ClickSendMailItemButton) ~= "function" then return end
+  local hasItem = self:GetAttachment(slot) ~= nil
+  if hasItem and not (type(CursorHasItem) == "function" and CursorHasItem()) then
+    pcall(ClickSendMailItemButton, slot, true)
+  else
+    pcall(ClickSendMailItemButton, slot)
+  end
+  ns.Compat.PlaySound("click")
+end
+
+function Send:ClearAttachments()
+  local cleared = 0
+  if type(ClickSendMailItemButton) == "function" then
+    for i = 1, ATTACH_MAX do
+      if self:GetAttachment(i) then
+        pcall(ClickSendMailItemButton, i, true)
+        cleared = cleared + 1
+      end
+    end
+  end
+  if type(ClearCursor) == "function" then pcall(ClearCursor) end
+  ns.Compat.PlaySound("click")
+  return cleared
+end
+
+local function itemMatchesCategory(category, classID, quality, bindType)
+  if category == "trade" then
+    return classID == 7 or classID == 5
+  elseif category == "boe" then
+    local isEquip = (classID == 2 or classID == 4)
+    local isGoodQuality = (tonumber(quality) or 0) >= 2
+    local isBoE = (bindType == 2)
+    return isEquip and isGoodQuality and isBoE
+  elseif category == "consumable" then
+    return classID == 0
+  end
+  return false
+end
+
+function Send:AttachCategory(category)
+  if not ns.mailOpen then return 0, ns.L("chatNeedMailbox") end
+  local used = self:CountAttachments()
+  if used >= ATTACH_MAX then
+    ns.Compat.PlaySound("warn")
+    return 0, ns.L("sendSlotsFull")
+  end
+
+  if type(ClearCursor) == "function" then pcall(ClearCursor) end
+
+  local added = 0
+  local maxBag = NUM_BAG_SLOTS or 4
+  for bag = 0, maxBag do
+    local numSlots = ns.Compat.GetBagNumSlots(bag)
+    for slot = 1, numSlots do
+      if used >= ATTACH_MAX then break end
+      local itemID, link, _, locked, isBound, bagQuality = ns.Compat.GetBagItemInfo(bag, slot)
+      if itemID and not locked then
+        local _, _, infoQuality, _, _, _, _, _, _, _, _, classID, _, bindType = ns.Compat.GetItemInfo(link or itemID)
+        local quality = infoQuality or bagQuality or 1
+        if itemMatchesCategory(category, classID, quality, bindType) and not isBagItemBound(bag, slot, isBound) then
+          ns.Compat.PickupBagItem(bag, slot)
+          if type(CursorHasItem) ~= "function" or CursorHasItem() then
+            if type(ClickSendMailItemButton) == "function" then
+              pcall(ClickSendMailItemButton)
+              added = added + 1
+              used = used + 1
+            end
+          end
+          if type(ClearCursor) == "function" and type(CursorHasItem) == "function" and CursorHasItem() then
+            pcall(ClearCursor)
+          end
+        end
+      end
+    end
+    if used >= ATTACH_MAX then break end
+  end
+
+  if added > 0 then
+    ns.Compat.PlaySound("click")
+    return added, ns.L("sendAttachedMsg", added)
+  end
+  return 0, ns.L("sendNothingAttach")
+end
+
+function Send:Submit(recipient, subject, body)
+  recipient = tostring(recipient or ""):match("^%s*(.-)%s*$")
+  subject = tostring(subject or ""):match("^%s*(.-)%s*$")
+  body = tostring(body or "")
+
+  if recipient == "" then
+    ns.Compat.PlaySound("warn")
+    return false, ns.L("sendNeedRecipient")
+  end
+
+  local attCount = self:CountAttachments()
+  if subject == "" then
+    local goldFallback = self.moneyCopper > 0 and string.format("%dg %ds %dc",
+      math.floor(self.moneyCopper / 10000), math.floor((self.moneyCopper % 10000) / 100), self.moneyCopper % 100) or nil
+    subject = self:FirstAttachmentName() or goldFallback or "Mail"
+  end
+
+  if self.codMode and attCount == 0 then
+    ns.Compat.PlaySound("warn")
+    return false, ns.L("sendCodNeedItem")
+  end
+
+  self:ApplyMoneyToAPI()
+  if type(SendMail) ~= "function" then return false, "SendMail API unavailable" end
+  pcall(SendMail, recipient, subject, body)
+  ns.RecordRecentRecipient(recipient)
+  ns.Compat.PlaySound("click")
+  return true, ns.L("sendSending", recipient)
+end
+
+function Send:ResetState()
+  self.moneyCopper = 0
+  self.codMode = false
+  if type(ClearSendMail) == "function" then pcall(ClearSendMail) end
+end
+
+function Send:InstallHooks()
+  if self.hooked then return end
+  self.hooked = true
+  if type(hooksecurefunc) == "function" and type(SendMail) == "function" then
+    hooksecurefunc("SendMail", function(target)
+      if type(target) == "string" and target ~= "" then
+        ns.RecordRecentRecipient(target)
+      end
+    end)
+  end
+end

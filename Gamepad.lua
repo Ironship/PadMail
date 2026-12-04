@@ -1,0 +1,813 @@
+-- PadMail: 100% taint-free dual-layer gamepad capture & rectangle-edge 2D navigation for WoW Forever (16001)+.
+--   Layer 1a: PadMailPadCatcher (TOOLTIP strata, EnableGamePadButton) intercepts D-Pad, Stick-buttons,
+--             Face, Shoulder & Trigger presses BEFORE Blizzard's SmartNavigation.
+--   Layer 1b: PadMailStickBlocker (TOOLTIP strata, EnableGamePadStick, permanent SetPropagateKeyboardInput(false))
+--             blocks Left Stick movement from reaching Blizzard's hidden MailFrame SmartNavigation and turns
+--             Left Stick deflections into snappy PadMail 2D navigation.
+--   Layer 2:  PadMailPadBridge (SecureHandlerShowHideTemplate priority SetBindingClick) overrides Blizzard's
+--             InputBindingManager bindings and reclaims them after InputBindingManager / RefreshFrameFocus.
+-- Yields cleanly to combat, PadMail's own EditBoxes (never Blizzard's hidden SendMailNameEditBox!),
+-- ClassicConsoleGamepadUIKeyboard, and ConsolePort.
+local _, ns = ...
+
+local Gamepad = {
+  frames = {},
+  consolePortReg = {},
+  selectedNode = nil,
+  selectedHost = nil,
+  catcher = nil,
+  stickBlocker = nil,
+  bridge = nil,
+  bridgeBtn = nil,
+  watchingIMB = false,
+  reboundAt = 0,
+  rebindQueued = false,
+  kbHooked = false,
+  lastKey = nil,
+  lastKeyTime = 0,
+  stickNextAt = 0,
+}
+ns.Gamepad = Gamepad
+
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local REBIND_GAP = 0.08
+local STICK_REPEAT = 0.22
+
+local TOKEN_TO_KEY = {
+  up = "PADDUP",
+  down = "PADDDOWN",
+  left = "PADDLEFT",
+  right = "PADDRIGHT",
+  lup = "PADDUP",
+  ldown = "PADDDOWN",
+  lleft = "PADDLEFT",
+  lright = "PADDRIGHT",
+  a = "PAD1",
+  b = "PAD2",
+  x = "PAD3",
+  y = "PAD4",
+  lb = "PADLSHOULDER",
+  rb = "PADRSHOULDER",
+  lt = "PADLTRIGGER",
+  rt = "PADRTRIGGER",
+}
+
+local HANDLED_KEYS = {
+  PADDUP = "PADDUP",
+  PADDDOWN = "PADDDOWN",
+  PADDLEFT = "PADDLEFT",
+  PADDRIGHT = "PADDRIGHT",
+  PADLSTICKUP = "PADDUP",
+  PADLSTICKDOWN = "PADDDOWN",
+  PADLSTICKLEFT = "PADDLEFT",
+  PADLSTICKRIGHT = "PADDRIGHT",
+  PAD1 = "PAD1",
+  PAD2 = "PAD2",
+  PAD3 = "PAD3",
+  PAD4 = "PAD4",
+  PADLSHOULDER = "PADLSHOULDER",
+  PADRSHOULDER = "PADRSHOULDER",
+  PADLTRIGGER = "PADLTRIGGER",
+  PADRTRIGGER = "PADRTRIGGER",
+}
+
+local KEY_TO_TOKEN = {
+  [GAMEPAD_DPAD_TOP or "PADDUP"] = "up",
+  [GAMEPAD_DPAD_BOTTOM or "PADDDOWN"] = "down",
+  [GAMEPAD_DPAD_LEFT or "PADDLEFT"] = "left",
+  [GAMEPAD_DPAD_RIGHT or "PADDRIGHT"] = "right",
+  PADLSTICKUP = "lup",
+  PADLSTICKDOWN = "ldown",
+  PADLSTICKLEFT = "lleft",
+  PADLSTICKRIGHT = "lright",
+  [GAMEPAD_FACE_BOTTOM or "PAD1"] = "a",
+  [GAMEPAD_FACE_RIGHT or "PAD2"] = "b",
+  [GAMEPAD_FACE_LEFT or "PAD3"] = "x",
+  [GAMEPAD_FACE_TOP or "PAD4"] = "y",
+  [GAMEPAD_SHOULDER_LEFT or "PADLSHOULDER"] = "lb",
+  [GAMEPAD_SHOULDER_RIGHT or "PADRSHOULDER"] = "rb",
+  [GAMEPAD_TRIGGER_LEFT or "PADLTRIGGER"] = "lt",
+  [GAMEPAD_TRIGGER_RIGHT or "PADRTRIGGER"] = "rt",
+}
+
+local PAD_BIND = [[
+  self:ClearBindings()
+  for i = 1, self:GetAttribute("keycount") do
+    self:SetBindingClick(true, self:GetAttribute("key" .. i), self:GetAttribute("button"), self:GetAttribute("token" .. i))
+  end
+]]
+
+local PAD_CLICK = [[
+  self:SetAttribute("type", nil)
+  if not down or control:GetAttribute("state-combat") == "1" then return false end
+  control:SetAttribute("padtoken", button)
+  control:SetAttribute("padcount", (control:GetAttribute("padcount") or 0) + 1)
+  return false
+]]
+
+local function isVisible(frame)
+  return type(frame) == "table" and ((frame.IsVisible and frame:IsVisible()) or (not frame.IsVisible and frame:IsShown())) == true
+end
+
+local function isDescendantOf(frame, ancestor)
+  if type(frame) ~= "table" or type(ancestor) ~= "table" then return false end
+  local cur = frame
+  while cur do
+    if cur == ancestor then return true end
+    cur = type(cur.GetParent) == "function" and cur:GetParent() or nil
+  end
+  return false
+end
+
+-- Never let Blizzard's hidden SendMailNameEditBox steal keyboard focus and disable PadMail's controller!
+local function hasRealKeyboardFocus()
+  if type(GetCurrentKeyBoardFocus) ~= "function" then return false end
+  local focus = GetCurrentKeyBoardFocus()
+  if not focus then return false end
+  if ns.Panel and ns.Panel.blizzardSuppressed and isDescendantOf(focus, _G.MailFrame) then
+    if type(focus.ClearFocus) == "function" then pcall(focus.ClearFocus, focus) end
+    return false
+  end
+  return true
+end
+
+local function shouldYieldPad()
+  if ns.Compat.InCombat() then return true end
+  if ns.Compat.ConsolePortActive() then return true end
+  if ns.Compat.OnScreenKeyboardOpen() then return true end
+  if hasRealKeyboardFocus() then return true end
+  return false
+end
+
+function Gamepad:RecordDiag(source, key)
+  if not ns.db then return end
+  local d = ns.db._padDiag
+  if type(d) ~= "table" then d = { log = {} }; ns.db._padDiag = d end
+  local kbf = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() or nil
+  d.gamepad = ns.Compat.IsGamepadMode()
+  d.catcher = self.catcher and self.catcher:IsShown() or false
+  d.stick = self.stickBlocker and self.stickBlocker:IsShown() or false
+  d.bridge = self.bridge and self.bridge:IsShown() or false
+  d.kbf = kbf and (kbf.GetName and kbf:GetName() or "anon") or "none"
+  d.rebinds = self.rebindCount or 0
+  if type(GetBindingAction) == "function" then
+    d.bindUp = tostring(GetBindingAction("PADDUP", true))
+    d.bindDown = tostring(GetBindingAction("PADDDOWN", true))
+    d.bindLUp = tostring(GetBindingAction("PADLSTICKUP", true))
+    d.bindA = tostring(GetBindingAction("PAD1", true))
+  end
+  if source then
+    local log = d.log or {}
+    log[#log + 1] = string.format("%.2f %s:%s", GetTime(), tostring(source), tostring(key))
+    while #log > 15 do table.remove(log, 1) end
+    d.log = log
+  end
+end
+
+function Gamepad:ActiveTarget()
+  if ns.Settings and ns.Settings.window and isVisible(ns.Settings.window) and ns.Settings.window.pmPadActive then
+    return ns.Settings.window, self.frames[ns.Settings.window]
+  end
+  if ns.Panel and ns.Panel.frame and isVisible(ns.Panel.frame) and ns.Panel.frame.pmPadActive then
+    return ns.Panel.frame, self.frames[ns.Panel.frame]
+  end
+  for frame, handler in pairs(self.frames) do
+    if isVisible(frame) and frame.pmPadActive then
+      return frame, handler
+    end
+  end
+  return nil, nil
+end
+
+function Gamepad:DispatchKey(key, source)
+  if shouldYieldPad() then return false end
+  local canonical = HANDLED_KEYS[key] or key
+  local now = GetTime()
+  if self.lastKey == canonical and (now - (self.lastKeyTime or 0)) < 0.03 then
+    return true
+  end
+  local frame, handler = self:ActiveTarget()
+  if frame and type(handler) == "function" then
+    self.lastKey = canonical
+    self.lastKeyTime = now
+    self:RecordDiag(source or "pad", canonical)
+    return handler(frame, canonical) == true
+  end
+  return false
+end
+
+------------------------------------------------------------------------
+-- Layer 1a: Button Catcher (TOOLTIP strata, EnableGamePadButton)
+-- Layer 1b: Stick Blocker (TOOLTIP strata, permanent SetPropagateKeyboardInput(false))
+------------------------------------------------------------------------
+
+function Gamepad:EnsureCatcher()
+  if not self.catcher then
+    local c = CreateFrame("Frame", "PadMailPadCatcher", UIParent)
+    c:SetSize(1, 1)
+    c:SetPoint("CENTER")
+    c:SetFrameStrata("TOOLTIP")
+    c:SetFrameLevel(9998)
+    c:EnableMouse(false)
+    c:Hide()
+
+    if type(c.EnableGamePadButton) == "function" then
+      c:SetScript("OnGamePadButtonDown", function(selfFrame, key)
+        if ns.Compat.InCombat() then return end
+        local handled = false
+        if not shouldYieldPad() and HANDLED_KEYS[key] then
+          handled = Gamepad:DispatchKey(key, "catcher") or true
+        end
+        if type(selfFrame.SetPropagateKeyboardInput) == "function" then
+          pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, not handled)
+        end
+      end)
+      c:SetScript("OnGamePadButtonUp", function(selfFrame, key)
+        if ns.Compat.InCombat() then return end
+        local swallow = (not shouldYieldPad()) and (HANDLED_KEYS[key] ~= nil)
+        if type(selfFrame.SetPropagateKeyboardInput) == "function" then
+          pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, not swallow)
+        end
+      end)
+    end
+    self.catcher = c
+  end
+
+  if not self.stickBlocker then
+    local sb = CreateFrame("Frame", "PadMailStickBlocker", UIParent)
+    sb:SetSize(1, 1)
+    sb:SetPoint("CENTER")
+    sb:SetFrameStrata("TOOLTIP")
+    sb:SetFrameLevel(9999)
+    sb:EnableMouse(false)
+    sb:Hide()
+    if type(sb.SetPropagateKeyboardInput) == "function" and not ns.Compat.InCombat() then
+      pcall(sb.SetPropagateKeyboardInput, sb, false)
+    end
+    if type(sb.EnableGamePadStick) == "function" then
+      sb:SetScript("OnGamePadStick", function(_, stick, x, y, len)
+        if ns.Compat.InCombat() or shouldYieldPad() then return end
+        if stick ~= "Left" and stick ~= "Movement" then return end
+        len = tonumber(len) or 0
+        if len < 0.30 then
+          Gamepad.stickNextAt = 0
+          return
+        end
+        if len < 0.62 then return end
+        local now = GetTime()
+        if now < (Gamepad.stickNextAt or 0) then return end
+        Gamepad.stickNextAt = now + STICK_REPEAT
+        x, y = tonumber(x) or 0, tonumber(y) or 0
+        if math.abs(x) > math.abs(y) then
+          Gamepad:DispatchKey(x > 0 and "PADDRIGHT" or "PADDLEFT", "stick")
+        else
+          Gamepad:DispatchKey(y > 0 and "PADDUP" or "PADDDOWN", "stick")
+        end
+      end)
+    end
+    self.stickBlocker = sb
+  end
+
+  return self.catcher
+end
+
+function Gamepad:SyncCatcher(wanted)
+  if ns.Compat.InCombat() then
+    if self.catcher then
+      if type(self.catcher.EnableGamePadButton) == "function" then pcall(self.catcher.EnableGamePadButton, self.catcher, false) end
+      self.catcher:Hide()
+    end
+    if self.stickBlocker then
+      if type(self.stickBlocker.EnableGamePadStick) == "function" then pcall(self.stickBlocker.EnableGamePadStick, self.stickBlocker, false) end
+      self.stickBlocker:Hide()
+    end
+    return
+  end
+
+  if wanted then
+    self:EnsureCatcher()
+    if not self.catcher:IsShown() then
+      self.catcher:Show()
+      if type(self.catcher.EnableGamePadButton) == "function" then pcall(self.catcher.EnableGamePadButton, self.catcher, true) end
+      if type(self.catcher.SetPropagateKeyboardInput) == "function" then pcall(self.catcher.SetPropagateKeyboardInput, self.catcher, true) end
+    end
+    if not self.stickBlocker:IsShown() then
+      if type(self.stickBlocker.SetPropagateKeyboardInput) == "function" then pcall(self.stickBlocker.SetPropagateKeyboardInput, self.stickBlocker, false) end
+      self.stickBlocker:Show()
+      if type(self.stickBlocker.EnableGamePadStick) == "function" then pcall(self.stickBlocker.EnableGamePadStick, self.stickBlocker, true) end
+    end
+  else
+    if self.catcher and self.catcher:IsShown() then
+      if type(self.catcher.EnableGamePadButton) == "function" then pcall(self.catcher.EnableGamePadButton, self.catcher, false) end
+      self.catcher:Hide()
+    end
+    if self.stickBlocker and self.stickBlocker:IsShown() then
+      if type(self.stickBlocker.EnableGamePadStick) == "function" then pcall(self.stickBlocker.EnableGamePadStick, self.stickBlocker, false) end
+      self.stickBlocker:Hide()
+    end
+  end
+end
+
+------------------------------------------------------------------------
+-- Layer 2: Secure Override-Binding Bridge (beats InputBindingManager)
+------------------------------------------------------------------------
+
+function Gamepad:EnsureBridge()
+  if self.bridge or self.bridgeUnsupported then return self.bridge end
+  if type(SecureHandlerWrapScript) ~= "function" or type(RegisterStateDriver) ~= "function" then
+    self.bridgeUnsupported = true
+    return nil
+  end
+  local ok, pad = pcall(CreateFrame, "Frame", "PadMailPadBridge", UIParent,
+    "SecureHandlerShowHideTemplate,SecureHandlerStateTemplate")
+  if not ok or type(pad) ~= "table" then
+    self.bridgeUnsupported = true
+    return nil
+  end
+  pad:Hide()
+  pad:SetAttribute("_onshow", PAD_BIND)
+  pad:SetAttribute("_onhide", "self:ClearBindings()")
+  pad:SetAttribute("_onstate-combat", [[if newstate == "1" then self:Hide() end]])
+  RegisterStateDriver(pad, "combat", "[combat]1;0")
+
+  local okBtn, btn = pcall(CreateFrame, "Button", "PadMailPadBridgeButton", pad, "SecureActionButtonTemplate")
+  if not okBtn or type(btn) ~= "table" then
+    self.bridgeUnsupported = true
+    return nil
+  end
+  btn:SetSize(1, 1)
+  btn:SetPoint("CENTER")
+  btn:EnableMouse(false)
+  btn:RegisterForClicks("AnyDown", "AnyUp")
+  btn:SetAttribute("useOnKeyDown", true)
+  SecureHandlerWrapScript(btn, "OnClick", pad, PAD_CLICK)
+
+  local count = 0
+  for key, token in pairs(KEY_TO_TOKEN) do
+    for _, prefix in ipairs({ "", "SHIFT-", "CTRL-", "CTRL-SHIFT-" }) do
+      count = count + 1
+      pad:SetAttribute("key" .. count, prefix .. key)
+      pad:SetAttribute("token" .. count, prefix == "" and token or "none")
+    end
+  end
+  pad:SetAttribute("keycount", count)
+  pad:SetAttribute("button", btn:GetName())
+  pad:HookScript("OnAttributeChanged", function(_, attr)
+    if attr == "padcount" then
+      local tok = pad:GetAttribute("padtoken")
+      local mappedKey = TOKEN_TO_KEY[tok]
+      if mappedKey then
+        Gamepad:DispatchKey(mappedKey, "bridge")
+      end
+    end
+  end)
+
+  self.bridge = pad
+  self.bridgeBtn = btn
+  self:WatchInputBindingManager()
+  return pad
+end
+
+function Gamepad:BindingsLost()
+  if not (type(GetBindingAction) == "function" and self.bridge and self.bridgeBtn) then return false end
+  local btnName = self.bridgeBtn:GetName()
+  for key, token in pairs(KEY_TO_TOKEN) do
+    if not (self.unreadable and self.unreadable[key]) then
+      local expected = "CLICK " .. btnName .. ":" .. token
+      local actual = GetBindingAction(key, true)
+      if actual ~= expected then return true end
+    end
+  end
+  return false
+end
+
+function Gamepad:RebindBridge()
+  if not (self.bridge and self.bridge:IsShown()) or ns.Compat.InCombat() or type(SecureHandlerExecute) ~= "function" then return end
+  if shouldYieldPad() then
+    self.bridge:Hide()
+    return
+  end
+  local now = GetTime()
+  if self.reboundAt and (now - self.reboundAt) < REBIND_GAP then return end
+  if not self:BindingsLost() then return end
+  self.reboundAt = now
+  self.rebindCount = (self.rebindCount or 0) + 1
+  pcall(SecureHandlerExecute, self.bridge, PAD_BIND)
+  if type(GetBindingAction) == "function" and self.bridgeBtn then
+    local btnName = self.bridgeBtn:GetName()
+    for key, token in pairs(KEY_TO_TOKEN) do
+      if GetBindingAction(key, true) ~= ("CLICK " .. btnName .. ":" .. token) then
+        self.unreadable = self.unreadable or {}
+        self.unreadable[key] = true
+      end
+    end
+  end
+  self:RecordDiag("rebind", "ok")
+end
+
+function Gamepad:QueueReclaim()
+  if self.rebindQueued or not (self.bridge and self.bridge:IsShown()) then return end
+  if type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" then
+    self:RebindBridge()
+    return
+  end
+  local now = GetTime()
+  local delay = (self.reboundAt and (now - self.reboundAt) < REBIND_GAP) and REBIND_GAP or 0
+  self.rebindQueued = true
+  C_Timer.After(delay, function()
+    Gamepad.rebindQueued = false
+    Gamepad:RebindBridge()
+  end)
+end
+
+function Gamepad:WatchInputBindingManager()
+  if self.watchingIMB then return end
+  self.watchingIMB = true
+  local shared = _G.GamepadSharedUtility
+  local mgr = type(shared) == "table" and shared.InputBindingManager or nil
+  if type(mgr) == "table" and type(hooksecurefunc) == "function" then
+    for _, method in ipairs({ "AddBindingSet", "RemoveSet", "ClearBindings" }) do
+      if type(mgr[method]) == "function" then
+        hooksecurefunc(mgr, method, function()
+          Gamepad:QueueReclaim()
+        end)
+      end
+    end
+  end
+  if type(EventRegistry) == "table" and type(EventRegistry.RegisterCallback) == "function" then
+    pcall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", function()
+      Gamepad:QueueReclaim()
+    end, self)
+  end
+  if type(_G.SmartNavigation) == "table" and type(_G.SmartNavigation.SelectButton) == "function" and type(hooksecurefunc) == "function" then
+    hooksecurefunc(_G.SmartNavigation, "SelectButton", function()
+      Gamepad:QueueReclaim()
+    end)
+  end
+end
+
+function Gamepad:HookOnScreenKeyboard()
+  if self.kbHooked then return end
+  local kb = _G.ClassicConsoleGamepadUIKeyboard
+  if type(kb) == "table" and type(kb.HookScript) == "function" then
+    self.kbHooked = true
+    kb:HookScript("OnShow", function() Gamepad:SyncBridge() end)
+    kb:HookScript("OnHide", function()
+      if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+        C_Timer.After(0.05, function() Gamepad:SyncBridge() end)
+      else
+        Gamepad:SyncBridge()
+      end
+    end)
+  end
+end
+
+function Gamepad:SyncBridge()
+  self:HookOnScreenKeyboard()
+  if ns.Compat.InCombat() then return end
+  local target = self:ActiveTarget()
+  local wanted = (target ~= nil) and ns.Compat.IsGamepadMode() and (not shouldYieldPad())
+  self:SyncCatcher(wanted)
+  if wanted then
+    local pad = self:EnsureBridge()
+    if pad then
+      if not pad:IsShown() then
+        pad:Show()
+      elseif self:BindingsLost() then
+        self:QueueReclaim()
+      end
+    end
+  elseif self.bridge and self.bridge:IsShown() then
+    self.bridge:Hide()
+  end
+  self:RecordDiag(nil, nil)
+end
+
+function Gamepad:DebugPrint()
+  local target = self:ActiveTarget()
+  local kbf = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() or nil
+  ns.Print(string.format("gamepad=%s target=%s catcher=%s stick=%s bridge=%s kbf=%s osk=%s",
+    tostring(ns.Compat.IsGamepadMode()),
+    tostring(target and target:GetName() or "none"),
+    tostring(self.catcher and self.catcher:IsShown() or false),
+    tostring(self.stickBlocker and self.stickBlocker:IsShown() or false),
+    tostring(self.bridge and self.bridge:IsShown() or false),
+    tostring(kbf and kbf:GetName() or "none"),
+    tostring(ns.Compat.OnScreenKeyboardOpen())))
+  if type(GetBindingAction) == "function" then
+    for _, k in ipairs({ "PADDUP", "PADDDOWN", "PADLSTICKUP", "PAD1", "PAD2", "PAD3", "PAD4" }) do
+      ns.Print("  " .. k .. " -> " .. tostring(GetBindingAction(k, true)))
+    end
+  end
+end
+
+------------------------------------------------------------------------
+-- Native-style gold selection highlight + WoW yellow pointer arrow
+------------------------------------------------------------------------
+
+local mark
+
+local function ensureMark()
+  if mark then return mark end
+  local okTpl, f = pcall(CreateFrame, "Frame", nil, UIParent, "BackdropTemplate")
+  if not okTpl or type(f) ~= "table" then f = CreateFrame("Frame", nil, UIParent) end
+  f:EnableMouse(false)
+  if type(f.SetBackdrop) == "function" then
+    f:SetBackdrop({ edgeFile = WHITE, edgeSize = 2 })
+    f:SetBackdropBorderColor(1, 0.85, 0.28, 1)
+  end
+  f.glow = f:CreateTexture(nil, "BACKGROUND")
+  f.glow:SetAllPoints()
+  f.glow:SetColorTexture(1, 0.82, 0.20, 0.14)
+
+  f.arrow = f:CreateTexture(nil, "OVERLAY")
+  f.arrow:SetSize(20, 20)
+  f.arrow:SetPoint("LEFT", f, "LEFT", -8, 0)
+  if type(f.arrow.SetAtlas) == "function" then
+    local ok = pcall(f.arrow.SetAtlas, f.arrow, "common-icon-forwardarrow")
+    if not ok then
+      f.arrow:SetTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up")
+    end
+  else
+    f.arrow:SetTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up")
+  end
+  f.arrow:SetVertexColor(1, 0.88, 0.24, 1)
+
+  f.glyph = ns.Fonts:String(f, "OVERLAY", "NormalSmall")
+  f.glyph:SetPoint("RIGHT", f, "RIGHT", -6, 0)
+  f:Hide()
+  mark = f
+  return f
+end
+
+local function fireScript(node, name, ...)
+  if type(node) ~= "table" or type(node.GetScript) ~= "function" then return end
+  local fn = node:GetScript(name)
+  if type(fn) == "function" then pcall(fn, node, ...) end
+end
+
+function Gamepad:ClearSelection()
+  if self.selectedNode then
+    fireScript(self.selectedNode, "OnLeave")
+  end
+  self.selectedNode = nil
+  self.selectedHost = nil
+  if mark then mark:Hide() end
+end
+
+local function scrollIntoView(node, host)
+  if type(node.GetParent) ~= "function" then return end
+  local scroll = node:GetParent()
+  while scroll and scroll ~= host do
+    if type(scroll.IsObjectType) == "function" and scroll:IsObjectType("ScrollFrame") then
+      local top, bottom, high, low = node:GetTop(), node:GetBottom(), scroll:GetTop(), scroll:GetBottom()
+      if top and bottom and high and low then
+        local offset = (type(scroll.GetVerticalScroll) == "function" and scroll:GetVerticalScroll()) or 0
+        local nsScale = (node.GetEffectiveScale and node:GetEffectiveScale()) or 1
+        local scScale = (scroll.GetEffectiveScale and scroll:GetEffectiveScale()) or 1
+        local ratio = scScale > 0 and (nsScale / scScale) or 1
+        if top * ratio > high then
+          offset = offset - (top * ratio - high) - 6
+        elseif bottom * ratio < low then
+          offset = offset + (low - bottom * ratio) + 6
+        end
+        local maxRange = (type(scroll.GetVerticalScrollRange) == "function" and scroll:GetVerticalScrollRange()) or 0
+        if type(scroll.SetVerticalScroll) == "function" then
+          scroll:SetVerticalScroll(math.max(0, math.min(maxRange, offset)))
+        end
+        if type(scroll.pmSyncScroll) == "function" then scroll.pmSyncScroll() end
+      end
+    end
+    scroll = type(scroll.GetParent) == "function" and scroll:GetParent() or nil
+  end
+end
+
+function Gamepad:SelectNode(host, node)
+  self:ClearSelection()
+  if not host or not node or not isVisible(node) then return end
+  self.selectedHost = host
+  self.selectedNode = node
+
+  local m = ensureMark()
+  m:SetParent(node)
+  m:ClearAllPoints()
+  m:SetPoint("TOPLEFT", node, "TOPLEFT", -2, 2)
+  m:SetPoint("BOTTOMRIGHT", node, "BOTTOMRIGHT", 2, -2)
+  m:SetFrameLevel((node:GetFrameLevel() or 1) + 6)
+
+  m.arrow:SetShown(node.pmShowArrow == true)
+
+  local showGlyph = not node.pmHideFocusGlyph
+    and (type(node.IsObjectType) == "function" and node:IsObjectType("Button") == true)
+    and ((node:GetWidth() or 0) >= 88)
+  if showGlyph then
+    m.glyph:SetText(ns.Compat.KeyGlyph("PAD1", 18))
+    m.glyph:Show()
+  else
+    m.glyph:Hide()
+  end
+  m:Show()
+  scrollIntoView(node, host)
+  fireScript(node, "OnEnter")
+end
+
+function Gamepad:CollectNodes(host)
+  local list = {}
+  local function visit(frame)
+    if not isVisible(frame) then return end
+    if frame.pmSkipPad then return end
+    local enabled = (type(frame.IsEnabled) ~= "function") or frame:IsEnabled()
+    if frame.pmDimmed then enabled = false end
+    local isSlider = type(frame.IsObjectType) == "function"
+      and frame:IsObjectType("Slider") == true
+      and (type(frame.GetOrientation) ~= "function" or frame:GetOrientation() == "HORIZONTAL")
+    local isButton = type(frame.IsObjectType) == "function" and frame:IsObjectType("Button") == true
+    local isEdit = type(frame.IsObjectType) == "function" and frame:IsObjectType("EditBox") == true
+    local interactive = (isButton or isSlider or isEdit) and (frame.pmPadFocus ~= false)
+    if enabled and interactive and (frame:GetWidth() or 0) > 0 and (frame:GetHeight() or 0) > 0
+        and not (frame.IsProtected and frame:IsProtected()) then
+      list[#list + 1] = frame
+    end
+    if type(frame.GetChildren) == "function" then
+      for _, child in ipairs({ frame:GetChildren() }) do
+        visit(child)
+      end
+    end
+  end
+  visit(host)
+  table.sort(list, function(a, b)
+    local ax, ay = a:GetCenter()
+    local bx, by = b:GetCenter()
+    if not ay or not by then return false end
+    local rowA, rowB = math.floor(ay / 10), math.floor(by / 10)
+    if rowA ~= rowB then return rowA > rowB end
+    return (ax or 0) < (bx or 0)
+  end)
+  return list
+end
+
+local function nodeRect(frame)
+  local l = type(frame.GetLeft) == "function" and frame:GetLeft() or nil
+  local r = type(frame.GetRight) == "function" and frame:GetRight() or nil
+  local b = type(frame.GetBottom) == "function" and frame:GetBottom() or nil
+  local t = type(frame.GetTop) == "function" and frame:GetTop() or nil
+  if l and r and b and t then return l, r, b, t end
+  local cx, cy = frame:GetCenter()
+  if not cx or not cy then return nil end
+  local hw = (frame:GetWidth() or 20) * 0.5
+  local hh = (frame:GetHeight() or 20) * 0.5
+  return cx - hw, cx + hw, cy - hh, cy + hh
+end
+
+local function intervalGap(a1, a2, b1, b2)
+  if a2 < b1 then return b1 - a2 end
+  if b2 < a1 then return a1 - b2 end
+  return 0
+end
+
+local function findDirectional(nodes, current, key)
+  local cL, cR, cB, cT = nodeRect(current)
+  if not cL then return nil end
+  local cCx, cCy = (cL + cR) * 0.5, (cB + cT) * 0.5
+  local best, bestScore = nil, math.huge
+
+  for _, n in ipairs(nodes) do
+    if n ~= current then
+      local nL, nR, nB, nT = nodeRect(n)
+      if nL then
+        local nCx, nCy = (nL + nR) * 0.5, (nB + nT) * 0.5
+        local primary, perp, tie = nil, nil, 0
+        if key == "PADDUP" and nB >= cT - 4 then
+          primary = math.max(0, nB - cT)
+          perp = intervalGap(cL, cR, nL, nR)
+          tie = math.abs(nCx - cCx) * 0.05
+        elseif key == "PADDDOWN" and nT <= cB + 4 then
+          primary = math.max(0, cB - nT)
+          perp = intervalGap(cL, cR, nL, nR)
+          tie = math.abs(nCx - cCx) * 0.05
+        elseif key == "PADDRIGHT" and nL >= cR - 4 then
+          primary = math.max(0, nL - cR)
+          perp = intervalGap(cB, cT, nB, nT)
+          tie = math.abs(nCy - cCy) * 0.05
+        elseif key == "PADDLEFT" and nR <= cL + 4 then
+          primary = math.max(0, cL - nR)
+          perp = intervalGap(cB, cT, nB, nT)
+          tie = math.abs(nCy - cCy) * 0.05
+        end
+        if primary then
+          local nonOverlap = (perp > 0) and 2000 or 0
+          local score = nonOverlap + primary + perp * 3.0 + tie
+          if score < bestScore then
+            bestScore = score
+            best = n
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
+function Gamepad:Navigate(host, key)
+  if shouldYieldPad() then return false end
+  local isDir = (key == "PADDUP" or key == "PADDDOWN" or key == "PADDLEFT" or key == "PADDRIGHT")
+  if not isDir and key ~= "PAD1" then return false end
+
+  local nodes = self:CollectNodes(host)
+  if #nodes == 0 then return false end
+
+  local idx = nil
+  for i, n in ipairs(nodes) do
+    if n == self.selectedNode and self.selectedHost == host then
+      idx = i
+      break
+    end
+  end
+
+  if not idx then
+    self:SelectNode(host, nodes[1])
+    return true
+  end
+
+  local node = nodes[idx]
+  if isDir then
+    local dir = (key == "PADDLEFT" or key == "PADDUP") and -1 or 1
+    if type(node.pmStepChoice) == "function" and (key == "PADDLEFT" or key == "PADDRIGHT") then
+      node.pmStepChoice(dir)
+      return true
+    elseif type(node.IsObjectType) == "function" and node:IsObjectType("Slider")
+        and (key == "PADDLEFT" or key == "PADDRIGHT") then
+      local low, high = node:GetMinMaxValues()
+      local step = node:GetValueStep()
+      if not step or step <= 0 then step = (high - low) / 20 end
+      node:SetValue(math.max(low, math.min(high, (node:GetValue() or low) + dir * step)))
+      return true
+    end
+
+    local spatial = findDirectional(nodes, node, key)
+    if spatial then
+      self:SelectNode(host, spatial)
+      return true
+    end
+
+    if key == "PADDUP" or key == "PADDDOWN" then
+      local nextIdx = idx + (key == "PADDUP" and -1 or 1)
+      if nextIdx < 1 then nextIdx = #nodes elseif nextIdx > #nodes then nextIdx = 1 end
+      self:SelectNode(host, nodes[nextIdx])
+    end
+    return true
+  elseif key == "PAD1" then
+    if type(node.pmStepChoice) == "function" then
+      node.pmStepChoice(1)
+    elseif type(node.IsObjectType) == "function" and node:IsObjectType("EditBox") then
+      if node:HasFocus() then
+        node:ClearFocus()
+      else
+        node:SetFocus()
+        self:SyncBridge()
+      end
+    elseif type(node.IsObjectType) == "function" and node:IsObjectType("Slider") then
+      return true
+    elseif type(node.Click) == "function" then
+      pcall(node.Click, node, "LeftButton")
+    else
+      fireScript(node, "OnClick", "LeftButton")
+    end
+    if not isVisible(node) then self:ClearSelection() end
+    return true
+  end
+  return false
+end
+
+------------------------------------------------------------------------
+-- ConsolePort optional registration & frame lifecycle hooks
+------------------------------------------------------------------------
+
+function Gamepad:RegisterConsolePort(frame)
+  if self.consolePortReg[frame] or ns.Compat.InCombat() then return end
+  if ConsolePort and type(ConsolePort.AddInterfaceCursorFrame) == "function" then
+    local ok, res = pcall(ConsolePort.AddInterfaceCursorFrame, ConsolePort, frame)
+    if ok and res then self.consolePortReg[frame] = true end
+  end
+end
+
+function Gamepad:SyncFramePad()
+  self:SyncBridge()
+end
+
+function Gamepad:Attach(frame, handler)
+  self.frames[frame] = handler
+  self:RegisterConsolePort(frame)
+  frame:HookScript("OnHide", function(f)
+    if self.selectedHost == f then self:ClearSelection() end
+    self:SyncBridge()
+  end)
+  frame:HookScript("OnShow", function()
+    self:SyncBridge()
+  end)
+end
+
+function Gamepad:OnCombatChanged(inCombat)
+  if inCombat then self:ClearSelection() end
+  self:SyncBridge()
+end

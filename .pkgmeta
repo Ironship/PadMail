@@ -1,0 +1,14 @@
+package-as: PadMail
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - .git
+  - .github
+  - .gitignore
+  - .gitattributes
+  - dist
+  - tools
+  - README.md

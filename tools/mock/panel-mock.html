@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+    color: #f4ead5;
+    user-select: none;
+  }
+  .stage {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 6px 0 8px;
+  }
+  .caption {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #d6be86;
+    text-align: center;
+  }
+  .row-pair {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 14px;
+    padding-bottom: 76px;
+  }
+
+  /* Native WoW ButtonFrameTemplate matching MailFrame */
+  .wow-win {
+    position: relative;
+    width: 318px;
+    height: 432px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, #272018 0%, #1c1611 18%, #18130f 86%, #130f0c 100%);
+    border: 2px solid #755f3b;
+    box-shadow: inset 0 0 0 1px #36291a, 0 10px 26px rgba(0, 0, 0, 0.72);
+    flex-shrink: 0;
+  }
+  .wow-win.focused {
+    border-color: #e4ba4e;
+    box-shadow: inset 0 0 0 1px #5e471a, 0 0 14px rgba(242, 196, 72, 0.36), 0 10px 26px rgba(0, 0, 0, 0.72);
+  }
+  .portrait {
+    position: absolute;
+    top: -6px;
+    left: -6px;
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: #241b11;
+    border: 3px solid #9d8048;
+    box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.85), 0 2px 6px rgba(0, 0, 0, 0.75);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 4;
+  }
+  .portrait-inner {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 38% 34%, #efe0be 0%, #b48f55 56%, #593e1e 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+  }
+  .titlebar {
+    height: 24px;
+    margin: 2px 4px 0 42px;
+    border-radius: 4px 4px 2px 2px;
+    background: linear-gradient(180deg, #3a2e22 0%, #221b14 100%);
+    border-bottom: 1px solid #4c3d29;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .titlebar span {
+    font-size: 13px;
+    font-weight: 700;
+    color: #ffd54f;
+    text-shadow: 0 1px 2px #000;
+  }
+
+  /* Tighter, cleanly balanced dark-leather header info band */
+  .info-band {
+    margin: 5px 10px 0 58px;
+    height: 36px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+  }
+  .info-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    text-shadow: 0 1px 2px #000;
+  }
+  .lbl-gold { color: #e4c16a; }
+  .val-white { color: #f6efe0; font-weight: 700; }
+  .val-green { color: #4ce25c; font-weight: 700; }
+  .val-amber { color: #ffad2e; font-weight: 700; }
+  .coin-g { color: #ffd700; font-weight: 700; }
+  .coin-s { color: #d0d4dc; font-weight: 700; }
+
+  /* Recessed Inset with Warm WoW Parchment */
+  .inset {
+    position: absolute;
+    top: 70px;
+    left: 9px;
+    right: 9px;
+    bottom: 44px;
+    border-radius: 4px;
+    border: 1px solid #4b3a25;
+    box-shadow: inset 0 2px 8px rgba(34, 20, 6, 0.65);
+    background:
+      radial-gradient(ellipse at 25% 20%, rgba(235, 208, 150, 0.24), transparent 60%),
+      linear-gradient(180deg, #bd9c60 0%, #a9884c 52%, #97753e 100%);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .inset.send-inset {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  /* 100% OPAQUE crisp Inbox action rows evenly filling the Inset */
+  .mail-row {
+    position: relative;
+    height: 56px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #3b2d1c 0%, #2a1f13 100%);
+    border: 1px solid #634d2e;
+    box-shadow: inset 0 1px 0 rgba(255, 224, 150, 0.14), 0 1px 2px rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    padding: 0 8px 0 7px;
+    gap: 10px;
+  }
+  .mail-row.selected {
+    background: linear-gradient(180deg, #543e1b 0%, #3d2c11 100%);
+    border: 2px solid #ffd854;
+    box-shadow: inset 0 0 8px rgba(255, 218, 92, 0.22), 0 0 8px rgba(255, 204, 64, 0.45);
+  }
+  .mail-row.hot {
+    background: linear-gradient(180deg, #533116 0%, #3a1f0c 100%);
+    border-color: #df8924;
+  }
+
+  .pad-arrow {
+    position: absolute;
+    left: -5px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 0;
+    height: 0;
+    border-top: 8px solid transparent;
+    border-bottom: 8px solid transparent;
+    border-left: 11px solid #ffd93d;
+    filter: drop-shadow(0 1px 2px #000);
+    z-index: 3;
+  }
+
+  /* Crisp 100%-opaque square WoW item slot */
+  .slot {
+    width: 38px;
+    height: 38px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #2b1e10 0%, #150e07 100%);
+    border: 2px solid #8a7043;
+    box-shadow: inset 0 0 3px #000, 0 1px 2px rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+  }
+  .mail-row.selected .slot { border-color: #ffd854; }
+
+  .row-mid {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .row-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #ffe27a;
+    text-shadow: 0 1px 2px #000;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-sub {
+    font-size: 10.5px;
+    color: #efe6d4;
+    text-shadow: 0 1px 2px #000;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .row-val {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #5ee86c;
+    text-shadow: 0 1px 2px #000;
+  }
+  .row-val.gold { color: #ffd95e; }
+  .row-val.amber { color: #ffae2e; }
+  .row-val.zero { color: #9c8f78; }
+
+  /* BIG native-sized gamepad button glyphs (22-24px matching Blizzard's A/X/B/LB/RB) */
+  .pad-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    border-radius: 11px;
+    font-size: 12px;
+    font-weight: 800;
+    color: #fff;
+    background: #232120;
+    border: 2px solid #b5ab9c;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+    line-height: 1;
+  }
+  .pad-pill.sm { min-width: 20px; height: 20px; font-size: 11px; border-width: 1.5px; }
+  .pad-pill.a { border-color: #65c95d; color: #c4f7bf; }
+  .pad-pill.b { border-color: #df5b52; color: #ffc7c2; }
+  .pad-pill.x { border-color: #5b9be6; color: #c4e0ff; }
+  .pad-pill.y { border-color: #e6bf4d; color: #fff2ba; }
+  .pad-pill.sh {
+    border-radius: 5px;
+    min-width: 28px;
+    height: 22px;
+    font-size: 11px;
+    padding: 0 5px;
+    border-color: #c2b49a;
+    color: #f4ead5;
+  }
+
+  /* Bottom dark leather tray */
+  .bottom-tray {
+    position: absolute;
+    left: 9px;
+    right: 9px;
+    bottom: 8px;
+    height: 30px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #17120e 0%, #100c09 100%);
+    border: 1px solid #4d3d28;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 5px 0 8px;
+    gap: 6px;
+  }
+  .tray-status {
+    font-size: 11px;
+    color: #d8c8a8;
+    text-shadow: 0 1px 1px #000;
+  }
+
+  /* Native WoW Crimson Beveled Button (UIPanelButtonTemplate) */
+  .wow-btn {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #8b1e16 0%, #64110b 55%, #4a0a06 100%);
+    border: 1px solid #a17f4b;
+    box-shadow: inset 0 1px 0 rgba(255, 200, 150, 0.28), 0 1px 2px rgba(0, 0, 0, 0.75);
+    color: #ffd54f;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-shadow: 0 1px 2px #000;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Native bottom tabs matching MailFrame size & vertical alignment */
+  .tabs-bar {
+    position: absolute;
+    left: 8px;
+    bottom: -29px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .wow-tab {
+    height: 28px;
+    min-width: 84px;
+    padding: 0 12px;
+    border-radius: 0 0 5px 5px;
+    background: linear-gradient(180deg, #271f17 0%, #18130e 100%);
+    border: 1.5px solid #6b5636;
+    border-top: none;
+    color: #d7b76d;
+    font-size: 12px;
+    font-weight: 700;
+    text-shadow: 0 1px 2px #000;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wow-tab.active {
+    background: linear-gradient(180deg, #433421 0%, #291f14 100%);
+    border-color: #e4ba4e;
+    color: #fff6de;
+  }
+
+  /* Native-height 34px floating bottom prompt bar with big 22-24px button icons */
+  .prompt-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -70px;
+    height: 34px;
+    border-radius: 6px;
+    background: rgba(16, 13, 10, 0.90);
+    border: 1px solid #5e4b2e;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.68);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #f4ead5;
+  }
+  .prompt-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  /* Send Mail tab — perfectly symmetrical framed sections, zero dead void */
+  .sec-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sec-head span {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #3a220a;
+    text-shadow: 0 1px 0 rgba(255, 234, 184, 0.45);
+  }
+  .sec-head .line {
+    flex: 1;
+    height: 1px;
+    background: rgba(74, 48, 22, 0.50);
+  }
+  .alts-box {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+  }
+  .alt-row {
+    height: 27px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #352718 0%, #251b10 100%);
+    border: 1px solid #5c462a;
+    padding: 0 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    text-shadow: 0 1px 2px #000;
+  }
+  .alt-row.selected {
+    background: linear-gradient(180deg, #543e1b 0%, #3d2c11 100%);
+    border: 1.5px solid #ffd854;
+  }
+  .alt-row.empty {
+    background: rgba(48, 34, 17, 0.28);
+    border: 1px solid rgba(78, 54, 24, 0.38);
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="caption">Refined PadMail — Solid Opaque Rows, Large Gamepad Glyphs, Symmetrical Layout</div>
+  <div class="row-pair">
+
+    <!-- Inbox Tab -->
+    <div class="wow-win focused">
+      <div class="portrait"><div class="portrait-inner">&#128232;</div></div>
+      <div class="titlebar"><span>PadMail</span></div>
+      <div class="info-band">
+        <div class="info-line">
+          <span><span class="lbl-gold">Inbox:</span> <span class="val-white">12 / 50</span></span>
+          <span class="val-green">8 free</span>
+        </div>
+        <div class="info-line">
+          <span><span class="lbl-gold">Gold:</span> <span class="coin-g">14g</span> <span class="coin-s">32s</span></span>
+          <span class="val-amber">3 exp. (&le;3d)</span>
+        </div>
+      </div>
+
+      <div class="inset">
+        <div class="mail-row selected">
+          <div class="pad-arrow"></div>
+          <div class="slot">&#127890;</div>
+          <div class="row-mid">
+            <div class="row-title">Take All</div>
+            <div class="row-sub">All gold &amp; items (skips C.O.D.)</div>
+          </div>
+          <div class="row-right">
+            <div class="row-val">12</div>
+            <span class="pad-pill sm x">X</span>
+          </div>
+        </div>
+
+        <div class="mail-row">
+          <div class="slot">&#129689;</div>
+          <div class="row-mid">
+            <div class="row-title">Take Only Money</div>
+            <div class="row-sub">Gold only, keep items in mail</div>
+          </div>
+          <div class="row-right">
+            <div class="row-val gold">14g 32s</div>
+            <span class="pad-pill sm y">Y</span>
+          </div>
+        </div>
+
+        <div class="mail-row hot">
+          <div class="slot">&#8987;</div>
+          <div class="row-mid">
+            <div class="row-title">Take Expiring (&le; 3d)</div>
+            <div class="row-sub">Mail expiring within 3 day(s)</div>
+          </div>
+          <div class="row-right">
+            <div class="row-val amber">3</div>
+          </div>
+        </div>
+
+        <div class="mail-row">
+          <div class="slot">&#128296;</div>
+          <div class="row-mid">
+            <div class="row-title">Take AH Mail</div>
+            <div class="row-sub">Sales, won &amp; expired auctions</div>
+          </div>
+          <div class="row-right">
+            <div class="row-val">7</div>
+          </div>
+        </div>
+
+        <div class="mail-row">
+          <div class="slot">&#128220;</div>
+          <div class="row-mid">
+            <div class="row-title">Clean Empty Mail</div>
+            <div class="row-sub">Delete read empty letters</div>
+          </div>
+          <div class="row-right">
+            <div class="row-val zero">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-tray">
+        <span class="tray-status">Ready</span>
+        <div class="wow-btn" style="height:22px;">Settings</div>
+      </div>
+
+      <div class="tabs-bar">
+        <span class="pad-pill sh">LB</span>
+        <div class="wow-tab active">Inbox</div>
+        <div class="wow-tab">Send Mail</div>
+        <span class="pad-pill sh">RB</span>
+      </div>
+      <div class="prompt-bar">
+        <span class="prompt-item"><span class="pad-pill a">A</span> Run</span>
+        <span class="prompt-item"><span class="pad-pill x">X</span> All</span>
+        <span class="prompt-item"><span class="pad-pill y">Y</span> Money</span>
+        <span class="prompt-item"><span class="pad-pill b">B</span> Back</span>
+      </div>
+    </div>
+
+    <!-- Send Mail Tab (syncs Blizzard MailFrame to Send Mail too!) -->
+    <div class="wow-win focused">
+      <div class="portrait"><div class="portrait-inner">&#128232;</div></div>
+      <div class="titlebar"><span>PadMail</span></div>
+      <div class="info-band">
+        <div class="info-line">
+          <span><span class="lbl-gold">Inbox:</span> <span class="val-white">0 / 0</span></span>
+          <span class="val-green">8 free</span>
+        </div>
+        <div class="info-line">
+          <span><span class="lbl-gold">Gold:</span> <span class="val-white">0c</span></span>
+          <span style="color:#a99b82;">None expiring</span>
+        </div>
+      </div>
+
+      <div class="inset send-inset">
+        <div class="sec-head"><span>ALTS &amp; CONTACTS</span><div class="line"></div></div>
+        <div class="alts-box">
+          <div class="alt-row selected">
+            <span><span style="color:#ffd54f;">&#9733;</span> <span style="color:#f4ead5;">Elines</span></span>
+            <span style="font-size:10.5px;color:#d6c4a0;">Alt</span>
+          </div>
+          <div class="alt-row empty"></div>
+          <div class="alt-row empty"></div>
+          <div class="alt-row empty"></div>
+          <div class="alt-row empty"></div>
+        </div>
+
+        <div class="sec-head"><span>QUICK ATTACH</span><div class="line"></div></div>
+        <div class="grid-2">
+          <div class="wow-btn" style="height:26px;">Trade</div>
+          <div class="wow-btn" style="height:26px;">BoE Gear</div>
+          <div class="wow-btn" style="height:26px;">Consumables</div>
+          <div class="wow-btn" style="height:26px;">Clear</div>
+        </div>
+
+        <div class="sec-head"><span>QUICK GOLD</span><div class="line"></div></div>
+        <div class="grid-4">
+          <div class="wow-btn" style="height:24px;">+1g</div>
+          <div class="wow-btn" style="height:24px;">+10g</div>
+          <div class="wow-btn" style="height:24px;">+50g</div>
+          <div class="wow-btn" style="height:24px;">0g</div>
+        </div>
+      </div>
+
+      <div class="bottom-tray">
+        <span class="tray-status">Recipient: Elines</span>
+        <div class="wow-btn" style="height:22px;">Settings</div>
+      </div>
+
+      <div class="tabs-bar">
+        <span class="pad-pill sh">LB</span>
+        <div class="wow-tab">Inbox</div>
+        <div class="wow-tab active">Send Mail</div>
+        <span class="pad-pill sh">RB</span>
+      </div>
+      <div class="prompt-bar">
+        <span class="prompt-item"><span class="pad-pill a">A</span> Pick</span>
+        <span class="prompt-item"><span class="pad-pill y">Y</span> Pin</span>
+        <span class="prompt-item"><span class="pad-pill b">B</span> Back</span>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

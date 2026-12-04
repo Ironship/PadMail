@@ -1,0 +1,407 @@
+-- PadMail: Inline Mail Reader pane (replaces Blizzard's OpenMailFrame inside PadMail's left pane).
+-- Displays letter text, Auction House invoice breakdown, attached gold & up to 12 live item slots,
+-- plus Take Mail [X], Reply [Y], Delete/Return (double-confirm), and Back [B].
+local _, ns = ...
+
+local Reader = {
+  frame = nil,
+  mailIndex = nil,
+  confirmAction = nil,
+  confirmUntil = 0,
+}
+ns.Reader = Reader
+
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local ATTACH_MAX = ATTACHMENTS_MAX_RECEIVE or 12
+
+local function setShadow(fs)
+  if type(fs) == "table" and type(fs.SetShadowOffset) == "function" then
+    fs:SetShadowOffset(1, -1)
+    fs:SetShadowColor(0, 0, 0, 0.95)
+  end
+  return fs
+end
+
+local function makeBtn(parent, width, height, text, onClick)
+  local ok, btn = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
+  if not ok or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
+  btn:SetSize(width, height)
+  if type(btn.SetText) == "function" then btn:SetText(text or "") end
+  ns.Fonts:Button(btn, true)
+  btn.pmHideFocusGlyph = true
+  btn:SetScript("OnClick", onClick)
+  return btn
+end
+
+local function formatInvoice(index)
+  if type(GetInboxInvoiceInfo) ~= "function" then return nil end
+  local invType, itemName, playerName, bid, buyout, deposit, consignment, moneyDelay, etaHour, etaMin, count = GetInboxInvoiceInfo(index)
+  if type(invType) ~= "string" or invType == "" then return nil end
+  local fmt = ns.Compat.FormatMoney
+  local lines = {}
+  local qtyStr = (tonumber(count) and count > 1) and (" (" .. count .. ")") or ""
+  if invType == "seller" or invType == "seller_temp_invoice" then
+    lines[#lines + 1] = "|cff3a220aItem Sold:|r " .. tostring(itemName or "") .. qtyStr
+    if playerName and playerName ~= "" then
+      lines[#lines + 1] = "|cff3a220aPurchased By:|r " .. tostring(playerName)
+    end
+    lines[#lines + 1] = ""
+    if (tonumber(bid) or 0) > 0 then lines[#lines + 1] = "Sale Price: " .. fmt(bid) end
+    if (tonumber(deposit) or 0) > 0 then lines[#lines + 1] = "Deposit: + " .. fmt(deposit) end
+    if (tonumber(consignment) or 0) > 0 then lines[#lines + 1] = "AH Cut: - " .. fmt(consignment) end
+    local net = math.max(0, (tonumber(bid) or 0) + (tonumber(deposit) or 0) - (tonumber(consignment) or 0))
+    if invType == "seller_temp_invoice" then
+      lines[#lines + 1] = ""
+      lines[#lines + 1] = string.format("Payout pending (%02d:%02d)", tonumber(etaHour) or 0, tonumber(etaMin) or 0)
+    else
+      lines[#lines + 1] = "Amount Received: " .. fmt(net)
+    end
+  elseif invType == "buyer" then
+    lines[#lines + 1] = "|cff3a220aItem Won:|r " .. tostring(itemName or "") .. qtyStr
+    if playerName and playerName ~= "" then
+      lines[#lines + 1] = "|cff3a220aSold By:|r " .. tostring(playerName)
+    end
+    if (tonumber(bid) or 0) > 0 then lines[#lines + 1] = "Price Paid: " .. fmt(bid) end
+  end
+  return table.concat(lines, "\n")
+end
+
+local function qualityBorderColor(quality)
+  if type(GetItemQualityColor) == "function" and tonumber(quality) and quality >= 2 then
+    local r, g, b = GetItemQualityColor(quality)
+    if r and g and b then return r, g, b, 1 end
+  end
+  return 0.58, 0.46, 0.26, 1
+end
+
+function Reader:Create(parent)
+  if self.frame then return self.frame end
+
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetAllPoints(parent)
+  f:Hide()
+  self.frame = f
+
+  -- Top bar: Back button + From / Subject
+  local backBtn = makeBtn(f, 92, 22, ns.L("btnBackToList"), function() Reader:Close() end)
+  backBtn:SetPoint("TOPLEFT", 0, 0)
+  self.backBtn = backBtn
+
+  local daysText = setShadow(ns.Fonts:String(f, "OVERLAY", "HighlightSmall"))
+  daysText:SetPoint("TOPRIGHT", -2, -4)
+  self.daysText = daysText
+
+  local fromText = setShadow(ns.Fonts:String(f, "OVERLAY", "Normal"))
+  fromText:SetPoint("TOPLEFT", 2, -28)
+  fromText:SetPoint("TOPRIGHT", -2, -28)
+  fromText:SetJustifyH("LEFT")
+  self.fromText = fromText
+
+  local subjText = setShadow(ns.Fonts:String(f, "OVERLAY", "HighlightSmall"))
+  subjText:SetPoint("TOPLEFT", 2, -46)
+  subjText:SetPoint("TOPRIGHT", -2, -46)
+  subjText:SetJustifyH("LEFT")
+  self.subjText = subjText
+
+  -- Scrollable letter body box
+  local okBody, bodyBox = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
+  if not okBody or type(bodyBox) ~= "table" then bodyBox = CreateFrame("Frame", nil, f) end
+  bodyBox:SetPoint("TOPLEFT", 0, -66)
+  bodyBox:SetPoint("TOPRIGHT", 0, -66)
+  bodyBox:SetHeight(112)
+  if type(bodyBox.SetBackdrop) == "function" then
+    bodyBox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    bodyBox:SetBackdropColor(0.95, 0.89, 0.74, 0.42)
+    bodyBox:SetBackdropBorderColor(0.32, 0.21, 0.09, 0.70)
+  end
+
+  local scroll = CreateFrame("ScrollFrame", nil, bodyBox)
+  scroll:SetPoint("TOPLEFT", 7, -6)
+  scroll:SetPoint("BOTTOMRIGHT", -7, 6)
+  scroll:EnableMouseWheel(true)
+  local content = CreateFrame("Frame", nil, scroll)
+  content:SetSize(360, 100)
+  scroll:SetScrollChild(content)
+  local bodyText = ns.Fonts:String(content, "OVERLAY", "HighlightSmall")
+  bodyText:SetPoint("TOPLEFT", 0, 0)
+  bodyText:SetPoint("RIGHT", 0, 0)
+  bodyText:SetJustifyH("LEFT")
+  bodyText:SetJustifyV("TOP")
+  bodyText:SetWordWrap(true)
+  bodyText:SetTextColor(0.16, 0.09, 0.03)
+  scroll:SetScript("OnMouseWheel", function(s, delta)
+    local cur = s:GetVerticalScroll() or 0
+    local mx = math.max(0, (content:GetHeight() or 0) - (s:GetHeight() or 0))
+    s:SetVerticalScroll(math.max(0, math.min(mx, cur - (delta or 0) * 20)))
+  end)
+  self.scroll = scroll
+  self.scrollContent = content
+  self.bodyText = bodyText
+
+  -- COD warning / Money button row
+  local moneyBtn = makeBtn(f, 180, 24, "", function()
+    if Reader.mailIndex and type(TakeInboxMoney) == "function" then
+      pcall(TakeInboxMoney, Reader.mailIndex)
+      ns.Compat.PlaySound("click")
+    end
+  end)
+  moneyBtn:SetPoint("TOPLEFT", bodyBox, "BOTTOMLEFT", 0, -6)
+  moneyBtn:Hide()
+  self.moneyBtn = moneyBtn
+
+  local codBanner = setShadow(ns.Fonts:String(f, "OVERLAY", "HighlightSmall"))
+  codBanner:SetPoint("TOPLEFT", bodyBox, "BOTTOMLEFT", 2, -10)
+  codBanner:SetPoint("TOPRIGHT", bodyBox, "BOTTOMRIGHT", -2, -10)
+  codBanner:SetJustifyH("LEFT")
+  codBanner:SetTextColor(1, 0.35, 0.32)
+  codBanner:Hide()
+  self.codBanner = codBanner
+
+  -- Up to 12 live clickable item attachment slots (6 x 2)
+  self.slots = {}
+  for i = 1, ATTACH_MAX do
+    local okS, s = pcall(CreateFrame, "Button", nil, f, "BackdropTemplate")
+    if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, f) end
+    s:SetSize(40, 40)
+    if type(s.SetBackdrop) == "function" then
+      s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+      s:SetBackdropColor(0.10, 0.07, 0.04, 1)
+      s:SetBackdropBorderColor(0.58, 0.46, 0.26, 1)
+    end
+    s.icon = s:CreateTexture(nil, "ARTWORK")
+    s.icon:SetPoint("TOPLEFT", 2, -2)
+    s.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "HighlightSmall"))
+    s.count:SetPoint("BOTTOMRIGHT", -3, 2)
+    s.pmHideFocusGlyph = true
+    s.pmSlotIdx = i
+    s:SetScript("OnClick", function(selfBtn)
+      if Reader.mailIndex and selfBtn.pmAttachSlot and type(TakeInboxItem) == "function" then
+        pcall(TakeInboxItem, Reader.mailIndex, selfBtn.pmAttachSlot)
+        ns.Compat.PlaySound("click")
+      end
+    end)
+    s:SetScript("OnEnter", function(selfBtn)
+      if GameTooltip and Reader.mailIndex and selfBtn.pmAttachSlot then
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        pcall(GameTooltip.SetInboxItem, GameTooltip, Reader.mailIndex, selfBtn.pmAttachSlot)
+        GameTooltip:Show()
+      end
+    end)
+    s:SetScript("OnLeave", function()
+      if GameTooltip then GameTooltip:Hide() end
+    end)
+    s:Hide()
+    self.slots[i] = s
+  end
+
+  -- Bottom Reader Action Bar: Take Mail [X] | Reply [Y] | Delete / Return
+  local takeBtn = makeBtn(f, 120, 24, ns.L("readerTakeMail"), function() Reader:TakeCurrentMail() end)
+  takeBtn:SetPoint("BOTTOMLEFT", 0, 0)
+  self.takeBtn = takeBtn
+
+  local replyBtn = makeBtn(f, 100, 24, ns.L("readerReply"), function() Reader:ReplyCurrentMail() end)
+  replyBtn:SetPoint("LEFT", takeBtn, "RIGHT", 6, 0)
+  self.replyBtn = replyBtn
+
+  local delBtn = makeBtn(f, 100, 24, ns.L("readerDelete"), function() Reader:DeleteOrReturnCurrent() end)
+  delBtn:SetPoint("BOTTOMRIGHT", 0, 0)
+  self.delBtn = delBtn
+
+  return f
+end
+
+function Reader:IsOpen()
+  return self.frame ~= nil and self.frame:IsShown() == true and self.mailIndex ~= nil
+end
+
+function Reader:Open(index)
+  if not self.frame then return end
+  local num = (type(GetInboxNumItems) == "function" and GetInboxNumItems()) or 0
+  if not index or index < 1 or index > num then return end
+  self.mailIndex = index
+  self.confirmAction = nil
+  self.confirmUntil = 0
+  self.frame:Show()
+  self:Refresh()
+  if ns.Panel then
+    ns.Panel:OnReaderToggled(true)
+  end
+end
+
+function Reader:Close()
+  self.mailIndex = nil
+  self.confirmAction = nil
+  self.confirmUntil = 0
+  if self.frame then self.frame:Hide() end
+  if ns.Panel then
+    ns.Panel:OnReaderToggled(false)
+  end
+end
+
+function Reader:TakeCurrentMail()
+  if not self.mailIndex then return end
+  local _, _, _, _, money, cod, _, hasItem = GetInboxHeaderInfo(self.mailIndex)
+  if (tonumber(cod) or 0) > 0 then
+    ns.Compat.PlaySound("warn")
+    return
+  end
+  if (tonumber(hasItem) or 0) > 0 and type(AutoLootMailItem) == "function" then
+    pcall(AutoLootMailItem, self.mailIndex)
+    ns.Compat.PlaySound("click")
+  elseif (tonumber(money) or 0) > 0 and type(TakeInboxMoney) == "function" then
+    pcall(TakeInboxMoney, self.mailIndex)
+    ns.Compat.PlaySound("click")
+  end
+end
+
+function Reader:ReplyCurrentMail()
+  if not self.mailIndex then return end
+  local _, _, sender, subject, _, _, _, _, _, _, _, canReply = GetInboxHeaderInfo(self.mailIndex)
+  if not canReply or not sender or sender == "" then return end
+  local replySubj = tostring(subject or "")
+  if not replySubj:lower():match("^re:") then
+    replySubj = "Re: " .. replySubj
+  end
+  self:Close()
+  if ns.Panel and ns.Panel.OpenComposeWith then
+    ns.Panel:OpenComposeWith(sender, replySubj)
+  end
+end
+
+function Reader:DeleteOrReturnCurrent()
+  if not self.mailIndex then return end
+  local canDel = (type(InboxItemCanDelete) == "function" and InboxItemCanDelete(self.mailIndex)) and true or false
+  local action = canDel and "delete" or "return"
+  local now = GetTime()
+  if self.confirmAction == action and now < (self.confirmUntil or 0) then
+    self.confirmAction = nil
+    self.confirmUntil = 0
+    if canDel and type(DeleteInboxItem) == "function" then
+      pcall(DeleteInboxItem, self.mailIndex)
+    elseif not canDel and type(ReturnInboxItem) == "function" then
+      pcall(ReturnInboxItem, self.mailIndex)
+    end
+    ns.Compat.PlaySound("click")
+    self:Close()
+    return
+  end
+  self.confirmAction = action
+  self.confirmUntil = now + 4.0
+  ns.Compat.PlaySound("click")
+  self:Refresh()
+end
+
+function Reader:Refresh()
+  if not self:IsOpen() then return end
+  local num = (type(GetInboxNumItems) == "function" and GetInboxNumItems()) or 0
+  if self.mailIndex > num then
+    self:Close()
+    return
+  end
+
+  local _, _, sender, subject, money, cod, daysLeft, hasItem, _, _, _, canReply = GetInboxHeaderInfo(self.mailIndex)
+  if sender == nil and subject == nil then
+    self:Close()
+    return
+  end
+  money = tonumber(money) or 0
+  cod = tonumber(cod) or 0
+  hasItem = tonumber(hasItem) or 0
+  daysLeft = tonumber(daysLeft) or 30
+
+  self.backBtn:SetText(ns.L("btnBackToList"))
+  self.fromText:SetText("|cffffd200" .. ns.L("readerFrom") .. "|r " .. tostring(sender or ""))
+  self.subjText:SetText("|cffffd200" .. ns.L("readerSubject") .. "|r " .. tostring(subject or ""))
+
+  if daysLeft < 1 then
+    self.daysText:SetText(string.format("%dh", math.max(1, math.floor(daysLeft * 24))))
+    self.daysText:SetTextColor(1, 0.34, 0.32)
+  elseif daysLeft <= ((ns.db and ns.db.expiringDays) or 3) then
+    self.daysText:SetText(string.format("%dd", math.floor(daysLeft)))
+    self.daysText:SetTextColor(1, 0.68, 0.18)
+  else
+    self.daysText:SetText(string.format("%dd", math.floor(daysLeft)))
+    self.daysText:SetTextColor(0.36, 0.92, 0.42)
+  end
+
+  -- Body text or formatted AH invoice
+  local invoice = formatInvoice(self.mailIndex)
+  local body = nil
+  if not invoice and type(GetInboxText) == "function" then
+    local ok, text = pcall(GetInboxText, self.mailIndex)
+    if ok and type(text) == "string" and text ~= "" then body = text end
+  end
+  local displayBody = invoice or body or ns.L("readerNoBody")
+  local w = math.max(240, (self.scroll:GetWidth() or 360))
+  self.scrollContent:SetWidth(w)
+  self.bodyText:SetWidth(w)
+  self.bodyText:SetText(displayBody)
+  self.scrollContent:SetHeight(math.max(96, (self.bodyText:GetStringHeight() or 80) + 12))
+
+  -- Money or COD banner
+  if cod > 0 then
+    self.moneyBtn:Hide()
+    self.codBanner:SetText(ns.L("readerCodWarn", ns.Compat.FormatMoney(cod)))
+    self.codBanner:Show()
+  elseif money > 0 then
+    self.codBanner:Hide()
+    self.moneyBtn:SetText(ns.Compat.FormatMoney(money))
+    self.moneyBtn:Show()
+  else
+    self.codBanner:Hide()
+    self.moneyBtn:Hide()
+  end
+
+  -- Populate attached item slots (6 per row)
+  local shownIdx = 0
+  local topY = (money > 0 or cod > 0) and -212 or -184
+  for attachSlot = 1, ATTACH_MAX do
+    local name, itemID, texture, count, quality = nil, nil, nil, nil, nil
+    if type(GetInboxItem) == "function" then
+      name, itemID, texture, count, quality = GetInboxItem(self.mailIndex, attachSlot)
+    end
+    local has = (type(name) == "string" and name ~= "") or (type(itemID) == "number" and itemID > 0) or (texture ~= nil)
+    if has then
+      shownIdx = shownIdx + 1
+      local btn = self.slots[shownIdx]
+      if btn then
+        local col = (shownIdx - 1) % 6
+        local row = math.floor((shownIdx - 1) / 6)
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPLEFT", self.frame, "TOPLEFT", col * 46, topY - row * 46)
+        btn.icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
+        btn.count:SetText((tonumber(count) and count > 1) and tostring(count) or "")
+        if type(btn.SetBackdropBorderColor) == "function" then
+          btn:SetBackdropBorderColor(qualityBorderColor(quality))
+        end
+        btn.pmAttachSlot = attachSlot
+        btn:Show()
+      end
+    end
+  end
+  for i = shownIdx + 1, ATTACH_MAX do
+    if self.slots[i] then
+      self.slots[i].pmAttachSlot = nil
+      self.slots[i]:Hide()
+    end
+  end
+
+  -- Action buttons
+  local canTake = (cod == 0) and (money > 0 or hasItem > 0)
+  self.takeBtn:SetText(ns.L("readerTakeMail"))
+  self.takeBtn:SetEnabled(canTake)
+  self.replyBtn:SetText(ns.L("readerReply"))
+  self.replyBtn:SetEnabled(canReply == true)
+
+  local canDel = (type(InboxItemCanDelete) == "function" and InboxItemCanDelete(self.mailIndex)) and true or false
+  local canAct = (not canDel) or (money == 0 and hasItem == 0 and cod == 0)
+  local armed = self.confirmAction ~= nil and GetTime() < (self.confirmUntil or 0)
+  if armed then
+    self.delBtn:SetText(canDel and ns.L("readerConfirmDel") or ns.L("readerConfirmRet"))
+  else
+    self.delBtn:SetText(canDel and ns.L("readerDelete") or ns.L("readerReturn"))
+  end
+  self.delBtn:SetEnabled(canAct)
+end

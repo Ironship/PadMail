@@ -1,0 +1,22 @@
+## Interface: 11509, 16001, 20506, 38002, 40402, 50504, 120105, 120107
+## Title: PadMail
+## Notes: Gamepad-first mailbox companion with fast batch looting, money-only, expiring mail filter, AH filter, alt address book, and full mouse support. Type /pm for settings.
+## Author: Ironship
+## Version: 0.1.0
+## Category: Inventory
+## SavedVariables: PadMailDB
+## IconTexture: Interface\Icons\INV_Letter_15
+## AddonCompartmentFunc: PadMail_OnAddonCompartmentClick
+## X-Website: https://github.com/Ironship/PadMail
+## X-License: GPL-3.0
+
+Fonts.lua
+Locale.lua
+Compat.lua
+Core.lua
+Engine.lua
+Send.lua
+Gamepad.lua
+Reader.lua
+Panel.lua
+Settings.lua
