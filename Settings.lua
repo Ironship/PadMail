@@ -29,11 +29,7 @@ local COLOR = {
   inkRule = { 0.30, 0.19, 0.08, 0.55 },
 }
 
-local LANG_CHOICES = {
-  { value = "auto", labelKey = "langAuto" },
-  { value = "enUS", labelKey = "langEnglish" },
-  { value = "plPL", labelKey = "langPolish" },
-}
+-- Language choices come directly from ns.LOCALE_LIST (single source of truth in Locale.lua).
 
 local function setShadow(fs)
   if type(fs) == "table" and type(fs.SetShadowOffset) == "function" then
@@ -326,6 +322,9 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     { kind = "toggle", key = "setReplaceBlizzard",
       get = function() return ns.db and ns.db.replaceBlizzard ~= false end,
       set = function(v) ns.Set("replaceBlizzard", v) end },
+    { kind = "toggle", key = "setAutoOpenBags",
+      get = function() return ns.db and ns.db.autoOpenBags ~= false end,
+      set = function(v) ns.Set("autoOpenBags", v) end },
     { kind = "toggle", key = "setMoneyWhenFull",
       get = function() return ns.db and ns.db.moneyWhenFull ~= false end,
       set = function(v) ns.Set("moneyWhenFull", v) end },
@@ -334,36 +333,42 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       set = function(v) ns.Set("skipUnreadClean", v) end },
   }
 
-  local y = -19
+  local y = -18
   for _, d in ipairs(leftDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(leftPane, 27, d.key, d.step, d.fmt)
-      or makeToggleRow(leftPane, 27, false, d.key, d.get, d.set)
+      and makeStepperRow(leftPane, 25, d.key, d.step, d.fmt)
+      or makeToggleRow(leftPane, 25, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 31
+    y = y - 28
     view.rows[#view.rows + 1] = r
   end
 
-  y = y - 4
+  y = y - 3
   local secUI = makeSection(leftPane, ns.L("setSecAppearance"))
   secUI:SetPoint("TOPLEFT", 0, y)
   secUI:SetPoint("TOPRIGHT", 0, y)
   view.secUI = secUI
-  y = y - 19
+  y = y - 18
 
   local uiDefs = {
     { kind = "step", key = "setLanguage",
       step = function(d)
+        local list = ns.LOCALE_LIST or { { code = "auto" }, { code = "enUS", label = "English" } }
         local cur = ns.db and ns.db.language or "auto"
         local idx = 1
-        for i, c in ipairs(LANG_CHOICES) do if c.value == cur then idx = i break end end
-        idx = ((idx - 1 + d) % #LANG_CHOICES) + 1
-        ns.Set("language", LANG_CHOICES[idx].value)
+        for i, c in ipairs(list) do if c.code == cur then idx = i break end end
+        idx = ((idx - 1 + d) % #list) + 1
+        ns.Set("language", list[idx].code)
       end,
       fmt = function()
+        local list = ns.LOCALE_LIST or {}
         local cur = ns.db and ns.db.language or "auto"
-        for _, c in ipairs(LANG_CHOICES) do if c.value == cur then return ns.L(c.labelKey) end end
+        for _, c in ipairs(list) do
+          if c.code == cur then
+            return c.label or ns.L("langAuto")
+          end
+        end
         return ns.L("langAuto")
       end },
     { kind = "step", key = "setPanelScale",
@@ -376,11 +381,11 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
 
   for _, d in ipairs(uiDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(leftPane, 27, d.key, d.step, d.fmt)
-      or makeToggleRow(leftPane, 27, false, d.key, d.get, d.set)
+      and makeStepperRow(leftPane, 25, d.key, d.step, d.fmt)
+      or makeToggleRow(leftPane, 25, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 31
+    y = y - 28
     view.rows[#view.rows + 1] = r
   end
 

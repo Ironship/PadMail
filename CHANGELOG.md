@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Added **Auto-open bags at mailbox** (`autoOpenBags = true`, configurable in Settings), a **Bags** button in the bottom tray, and zero-taint gamepad **Bag Focus Mode** (`R3` / `RT` on Send Mail to browse Blizzard Bags or Baganator and return with `R3`/`LT`/click).
+- Added full localization for all World of Warcraft client locales: **English** (`enUS`/`enGB`), **Polski** (`plPL`), **Deutsch** (`deDE`), **Français** (`frFR`), **Español** (`esES`/`esMX`), **Português** (`ptBR`/`ptPT`), **Italiano** (`itIT`), **Русский** (`ruRU`), **한국어** (`koKR`), **简体中文** (`zhCN`), and **繁體中文** (`zhTW`), with live switching in Settings and localized Auction House sender matching.
+- Extended `Fonts.lua` to handle Central European (`plPL`), Cyrillic (`ruRU`), and CJK (`koKR`/`zhCN`/`zhTW`) script fallbacks cleanly.
+- Expanded `.toc` client support and Retail `C_Item.GetItemQualityColor` compatibility across Classic Era (`1.15.9`), WoW Forever (`1.60.1`), TBC (`2.5.6`), WotLK Classic (`3.4.5` & `3.80.2`), Cataclysm (`4.4.2`), MoP (`5.5.0`/`5.5.4`), and Retail Midnight (`12.1.x`–`12.2.0`).
+
 ## 0.2.1
 
 - Fixed `C stack overflow` after sending mail: removed `ClearSendMail()` from `Send:ResetState()` (WoW fires `MAIL_SEND_SUCCESS` synchronously inside `ClearSendMail()`) and added a re-entrancy guard on `MAIL_SEND_SUCCESS`.

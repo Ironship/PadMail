@@ -600,6 +600,83 @@ end
 -- Direct Gamepad Input Handler (Single Focus — Zero Switching!)
 ------------------------------------------------------------------------
 
+function Panel:EnsureBagReturnCatcher()
+  if self.bagReturnCatcher then return self.bagReturnCatcher end
+  local c = CreateFrame("Frame", "PadMailBagReturnCatcher", UIParent)
+  c:SetSize(1, 1)
+  c:SetPoint("CENTER")
+  c:SetFrameStrata("TOOLTIP")
+  c:SetFrameLevel(9997)
+  c:EnableMouse(false)
+  c:Hide()
+  if type(c.EnableGamePadButton) == "function" then
+    c:SetScript("OnGamePadButtonDown", function(selfFrame, key)
+      if ns.Compat.InCombat() then return end
+      local take = (key == "PADRSTICK" or key == "PADLTRIGGER")
+      if type(selfFrame.SetPropagateKeyboardInput) == "function" then
+        pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, not take)
+      end
+      if take then
+        Panel:SetBagFocus(false)
+        ns.Compat.PlaySound("click")
+      end
+    end)
+  end
+  self.bagReturnCatcher = c
+  return c
+end
+
+function Panel:SetBagFocus(on)
+  if not self.frame then return end
+  on = (on == true) and ns.Compat.IsGamepadMode() and (not ns.Compat.InCombat())
+  if on then
+    if not ns.Compat.IsAnyBagOpen() then
+      ns.Compat.OpenBags()
+    end
+    self.bagFocus = true
+    self.frame.pmPadActive = false
+    ns.Gamepad:ClearSelection()
+    ns.Gamepad:SyncBridge()
+    local c = self:EnsureBagReturnCatcher()
+    c:Show()
+    if type(c.EnableGamePadButton) == "function" then pcall(c.EnableGamePadButton, c, true) end
+    if type(c.SetPropagateKeyboardInput) == "function" then pcall(c.SetPropagateKeyboardInput, c, true) end
+  else
+    self.bagFocus = false
+    if self.bagReturnCatcher and self.bagReturnCatcher:IsShown() then
+      if not ns.Compat.InCombat() and type(self.bagReturnCatcher.EnableGamePadButton) == "function" then
+        pcall(self.bagReturnCatcher.EnableGamePadButton, self.bagReturnCatcher, false)
+      end
+      self.bagReturnCatcher:Hide()
+    end
+    if self.frame:IsShown() then
+      self.frame.pmPadActive = true
+      ns.Gamepad:SyncBridge()
+      if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+        local nodes = ns.Gamepad:CollectNodes(self.frame)
+        if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+      end
+    end
+  end
+  self:UpdateChrome()
+  self:UpdateTrayText()
+  self:UpdatePromptBar()
+end
+
+function Panel:HandleBagsClick()
+  if ns.Compat.IsGamepadMode() then
+    if not ns.Compat.IsAnyBagOpen() then
+      ns.Compat.OpenBags()
+      self:SetBagFocus(true)
+    else
+      self:SetBagFocus(not self.bagFocus)
+    end
+  else
+    ns.Compat.ToggleBags()
+  end
+  ns.Compat.PlaySound("click")
+end
+
 function Panel:OnPadButton(key)
   if key == "PAD2" then
     if self:CloseActivePopup() then
@@ -611,6 +688,9 @@ function Panel:OnPadButton(key)
     else
       self:CloseMailbox()
     end
+    return true
+  elseif key == "PADRSTICK" then
+    self:HandleBagsClick()
     return true
   elseif key == "PADLSHOULDER" then
     self:StepTab(-1)
@@ -628,6 +708,9 @@ function Panel:OnPadButton(key)
   elseif key == "PADRTRIGGER" then
     if self.activeTab == "inbox" and not (ns.Reader and ns.Reader:IsOpen()) then
       self:PageStep(1)
+      return true
+    elseif self.activeTab == "send" then
+      self:HandleBagsClick()
       return true
     end
   elseif key == "PAD3" then
@@ -1401,7 +1484,12 @@ function Panel:Create()
   end)
   tray.blizzBtn:SetPoint("RIGHT", -5, 0)
 
-  tray.resetBtn = makeWoWButton(tray, 110, 22, ns.L("btnReset"), function()
+  tray.bagsBtn = makeWoWButton(tray, 76, 22, ns.L("btnBags"), function()
+    Panel:HandleBagsClick()
+  end)
+  tray.bagsBtn:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -6, 0)
+
+  tray.resetBtn = makeWoWButton(tray, 102, 22, ns.L("btnReset"), function()
     local now = GetTime()
     if Panel.resetArmedUntil and now < Panel.resetArmedUntil then
       Panel.resetArmedUntil = 0
@@ -1413,12 +1501,12 @@ function Panel:Create()
       Panel:UpdateTrayText()
     end
   end)
-  tray.resetBtn:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -6, 0)
+  tray.resetBtn:SetPoint("RIGHT", tray.bagsBtn, "LEFT", -6, 0)
   tray.resetBtn:Hide()
 
   tray.status = setShadow(ns.Fonts:String(tray, "OVERLAY", "HighlightSmall"))
   tray.status:SetPoint("LEFT", 10, 0)
-  tray.status:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -8, 0)
+  tray.status:SetPoint("RIGHT", tray.bagsBtn, "LEFT", -8, 0)
   tray.status:SetJustifyH("LEFT")
 
   local bar = CreateFrame("StatusBar", nil, tray)
@@ -1506,6 +1594,10 @@ function Panel:Create()
     end)
   end
 
+  f:HookScript("OnMouseDown", function()
+    if Panel.bagFocus then Panel:SetBagFocus(false) end
+  end)
+
   -- Auto-hide watchdog + Secure Pad Bridge sync (reclaims after Blizzard InputBindingManager & yields to OSK)
   local watchAcc = 0
   f:SetScript("OnUpdate", function(_, elapsed)
@@ -1517,7 +1609,9 @@ function Panel:Create()
       Panel:OnMailClosed()
       return
     end
-    if ns.Gamepad and ns.Gamepad.SyncBridge then
+    if Panel.bagFocus and not ns.Compat.IsAnyBagOpen() then
+      Panel:SetBagFocus(false)
+    elseif ns.Gamepad and ns.Gamepad.SyncBridge then
       ns.Gamepad:SyncBridge()
     end
     if Panel.blizzardSuppressed then hideMailFrameTooltip() end
@@ -1598,7 +1692,7 @@ function Panel:UpdateChrome()
   if type(self.frame.SetTitle) == "function" then self.frame:SetTitle(titleStr)
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
 
-  if self.focusGlow then self.focusGlow:SetShown(showPad) end
+  if self.focusGlow then self.focusGlow:SetShown(showPad and not self.bagFocus) end
   if type(self.frame.CloseButton) == "table" then
     self.frame.CloseButton:SetShown(not ns.Compat.IsGamepadMode())
   end
@@ -1633,11 +1727,12 @@ function Panel:UpdateTrayText()
   self.tray.stopBtn:SetShown(running)
   self.tray.status:SetShown(not running)
   self.tray.blizzBtn:SetShown(not running)
+  self.tray.bagsBtn:SetShown(not running)
   self.tray.resetBtn:SetShown((not running) and isSet)
 
   self.tray.status:ClearAllPoints()
   self.tray.status:SetPoint("LEFT", 10, 0)
-  self.tray.status:SetPoint("RIGHT", isSet and self.tray.resetBtn or self.tray.blizzBtn, "LEFT", -8, 0)
+  self.tray.status:SetPoint("RIGHT", isSet and self.tray.resetBtn or self.tray.bagsBtn, "LEFT", -8, 0)
 
   if running then
     local pct = eng:GetProgress()
@@ -1649,6 +1744,7 @@ function Panel:UpdateTrayText()
 
   local resetArmed = self.resetArmedUntil and GetTime() < self.resetArmedUntil
   self.tray.resetBtn:SetText(resetArmed and ns.L("resetArmedBtn") or ns.L("btnReset"))
+  self.tray.bagsBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13) .. " " .. ns.L("btnBags"))
   self.tray.blizzBtn:SetText(ns.L("btnBlizzardUI"))
   if isSet then
     if resetArmed then
@@ -1687,13 +1783,16 @@ function Panel:UpdatePromptBar()
   end
   self.promptBar:Show()
   local G = ns.Compat.KeyGlyph
-  if self.activeTab == "inbox" and ns.Reader and ns.Reader:IsOpen() then
+  if self.bagFocus then
+    self.promptBar.text:SetText(ns.L("bagFocusBanner", G("PADRSTICK", 22), G("PADLTRIGGER", 22)))
+  elseif self.activeTab == "inbox" and ns.Reader and ns.Reader:IsOpen() then
     self.promptBar.text:SetText(ns.L("hintUnifiedReader", G("PAD1", 24), G("PAD3", 24), G("PAD4", 24), G("PAD2", 24)))
   elseif self.activeTab == "send" then
-    self.promptBar.text:SetText(string.format("%s %s    %s %s    %s %s    %s/%s %s    %s %s",
+    self.promptBar.text:SetText(string.format("%s %s   %s %s   %s %s   %s %s   %s/%s Tab   %s %s",
       G("PAD1", 24), ns.L("hintFocus"), G("PAD3", 24), ns.L("sendSubmit"),
       G("PAD4", 24), ns.L("promptAltsList"),
-      G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), "Tab",
+      G("PADRTRIGGER", 22), ns.L("btnBags"),
+      G("PADLSHOULDER", 24), G("PADRSHOULDER", 24),
       G("PAD2", 24), ns.L("hintBack")))
   elseif self.activeTab == "settings" then
     self.promptBar.text:SetText(string.format("%s %s    %s/%s %s    %s/%s %s    %s %s",
@@ -1944,8 +2043,8 @@ function Panel:Refresh()
       slotBtn.count:SetText(item.count > 1 and tostring(item.count) or "")
       if type(slotBtn.SetBackdropColor) == "function" then
         slotBtn:SetBackdropColor(unpack(COLOR.slotBg))
-        if type(GetItemQualityColor) == "function" and item.quality >= 2 then
-          local r, g, b = GetItemQualityColor(item.quality)
+        if item.quality >= 2 then
+          local r, g, b = ns.Compat.GetItemQualityColor(item.quality)
           slotBtn:SetBackdropBorderColor(r or 0.6, g or 0.5, b or 0.3, 1)
         else
           slotBtn:SetBackdropBorderColor(unpack(COLOR.slotBd))
@@ -2085,6 +2184,9 @@ function Panel:ShowForMailbox()
         if ns.db and ns.db.replaceBlizzard ~= false and not Panel.showingBlizzard then
           Panel:SuppressBlizzardMail(true)
         end
+        if ns.db and ns.db.autoOpenBags ~= false and not ns.Compat.IsAnyBagOpen() then
+          Panel.autoOpenedBags = ns.Compat.OpenBags()
+        end
         if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
           ns.Gamepad:SyncBridge()
           local nodes = ns.Gamepad:CollectNodes(Panel.frame)
@@ -2092,6 +2194,8 @@ function Panel:ShowForMailbox()
         end
       end
     end)
+  elseif ns.db and ns.db.autoOpenBags ~= false and not ns.Compat.IsAnyBagOpen() then
+    self.autoOpenedBags = ns.Compat.OpenBags()
   end
 end
 
@@ -2099,6 +2203,11 @@ function Panel:OnMailClosed()
   ns.mailOpen = false
   self.showingBlizzard = false
   showReturnButton(false)
+  if self.bagFocus then self:SetBagFocus(false) end
+  if self.autoOpenedBags then
+    self.autoOpenedBags = false
+    ns.Compat.CloseBags()
+  end
   if ns.Engine and ns.Engine:IsRunning() then ns.Engine:Stop(false) end
   if ns.Reader and ns.Reader:IsOpen() then ns.Reader:Close() end
   self:SuppressBlizzardMail(false)
@@ -2108,6 +2217,7 @@ end
 function Panel:Hide()
   self.cleanArmedUntil = 0
   self.resetArmedUntil = 0
+  if self.bagFocus then self:SetBagFocus(false) end
   self:CloseActivePopup()
   if self.frame and self.frame:IsShown() then self.frame:Hide() end
 end

@@ -162,6 +162,102 @@ function Compat.PickupBagItem(bag, slot)
   end
 end
 
+-- Universal bag open/close/toggle across Blizzard default bags, Baganator, Bagnon, ElvUI, etc.
+local cachedAddonBagFrames
+local function findAddonBagFrames()
+  if cachedAddonBagFrames and #cachedAddonBagFrames > 0 then return cachedAddonBagFrames end
+  local list = {}
+  for _, name in ipairs({
+    "ElvUI_ContainerFrame",
+    "BagnonInventory1",
+    "CombuctorFrameinventory",
+    "BetterBagsBagBackpack",
+  }) do
+    if type(_G[name]) == "table" then
+      list[#list + 1] = _G[name]
+    end
+  end
+  if type(_G.Baganator) == "table" then
+    for k, v in pairs(_G) do
+      if type(k) == "string" and k:match("^Baganator_.*BackpackViewFrame") and type(v) == "table" then
+        list[#list + 1] = v
+      end
+    end
+  end
+  if #list > 0 then cachedAddonBagFrames = list end
+  return list
+end
+
+local function isFrameVisible(f)
+  return type(f) == "table" and ((f.IsVisible and f:IsVisible()) or (not f.IsVisible and f.IsShown and f:IsShown())) == true
+end
+
+function Compat.IsAnyBagOpen()
+  -- Baganator reparents Blizzard's ContainerFrameCombinedBags into a hidden parent, so
+  -- IsBagOpen(0) and ContainerFrameCombinedBags:IsShown() stay true even when Baganator is closed!
+  if type(_G.Baganator) == "table" then
+    for _, f in ipairs(findAddonBagFrames()) do
+      if isFrameVisible(f) then return true end
+    end
+    return false
+  end
+
+  if isFrameVisible(_G.ContainerFrameCombinedBags) or isFrameVisible(_G.ContainerFrame1) then
+    return true
+  end
+  for _, f in ipairs(findAddonBagFrames()) do
+    if isFrameVisible(f) then return true end
+  end
+  if type(IsBagOpen) == "function" then
+    local ok, open = pcall(IsBagOpen, 0)
+    if ok and open then return true end
+  end
+  return false
+end
+
+function Compat.OpenBags()
+  if Compat.InCombat() or Compat.IsAnyBagOpen() then return false end
+  if type(_G.Baganator) == "table" and type(ToggleAllBags) == "function" then
+    pcall(ToggleAllBags)
+    return Compat.IsAnyBagOpen()
+  end
+  if type(OpenAllBags) == "function" then
+    pcall(OpenAllBags)
+    if Compat.IsAnyBagOpen() then return true end
+  end
+  if type(ToggleAllBags) == "function" then
+    pcall(ToggleAllBags)
+    return Compat.IsAnyBagOpen()
+  end
+  return false
+end
+
+function Compat.CloseBags()
+  if Compat.InCombat() or not Compat.IsAnyBagOpen() then return end
+  if type(_G.Baganator) == "table" and type(ToggleAllBags) == "function" then
+    pcall(ToggleAllBags)
+    return
+  end
+  if type(CloseAllBags) == "function" then
+    pcall(CloseAllBags)
+    return
+  end
+  if type(ToggleAllBags) == "function" then
+    pcall(ToggleAllBags)
+  end
+end
+
+function Compat.ToggleBags()
+  if Compat.InCombat() then return end
+  if type(ToggleAllBags) == "function" then
+    pcall(ToggleAllBags)
+  elseif Compat.IsAnyBagOpen() then
+    Compat.CloseBags()
+  else
+    Compat.OpenBags()
+  end
+end
+
 function Compat.GetItemInfo(item)
   if type(C_Item) == "table" and type(C_Item.GetItemInfo) == "function" then
     return C_Item.GetItemInfo(item)
@@ -170,6 +266,18 @@ function Compat.GetItemInfo(item)
     return GetItemInfo(item)
   end
   return nil
+end
+
+function Compat.GetItemQualityColor(quality)
+  if type(C_Item) == "table" and type(C_Item.GetItemQualityColor) == "function" then
+    return C_Item.GetItemQualityColor(quality)
+  end
+  if type(GetItemQualityColor) == "function" then
+    return GetItemQualityColor(quality)
+  end
+  local q = type(ITEM_QUALITY_COLORS) == "table" and ITEM_QUALITY_COLORS[quality]
+  if type(q) == "table" then return q.r, q.g, q.b end
+  return 0.6, 0.5, 0.3
 end
 
 ------------------------------------------------------------------------

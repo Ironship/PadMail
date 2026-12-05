@@ -1,8 +1,8 @@
-## Interface: 11509, 16001, 20506, 38002, 40402, 50504, 120105, 120107
+## Interface: 11509, 16001, 20506, 30405, 38002, 40402, 50500, 50504, 120105, 120107, 120200
 ## Title: PadMail
 ## Notes: Gamepad-first mailbox companion with fast batch looting, money-only, expiring mail filter, AH filter, alt address book, and full mouse support. Type /pm for settings.
 ## Author: Ironship
-## Version: 0.2.1
+## Version: 0.3.0
 ## Category: Inventory
 ## SavedVariables: PadMailDB
 ## IconTexture: Interface\Icons\INV_Letter_15

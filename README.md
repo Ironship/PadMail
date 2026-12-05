@@ -1,6 +1,6 @@
 # PadMail
 
-Gamepad-first World of Warcraft unified mailbox replacement addon with full mouse & keyboard support (WoW Forever `16001`, Classic Era, TBC Anniversary, and Retail).
+Gamepad-first World of Warcraft unified mailbox replacement addon with full mouse & keyboard support (WoW Forever `16001`, Classic Era, TBC Anniversary, WotLK Classic `3.4.5`/`3.80.2`, Cataclysm `4.4.2`, MoP `5.5.x`, and Retail `12.1`–`12.2`).
 
 ## Features
 
@@ -15,7 +15,8 @@ Gamepad-first World of Warcraft unified mailbox replacement addon with full mous
 - **Unified Send Mail** — Live compose fields (`To:` combo input + Alts dropdown showing detected professions, `Subject`, `Message`), 12 square attachment slots, Gold/C.O.D. toggle with icons, 1-press batch attach (**Trade**, **BoE Gear**, **Consumables**, **Clear** with icons), **Send by Profession** 8-profession auto-routing tiles (colored for detected alts, grey if none; auto-targets highest-skill alt and attaches matching non-bound reagents & recipes), and quick gold buttons (`+1g`, `+10g`, `+50g`, `0g`) with native WoW coin icons.
 - **3rd Tab: Settings & Profession Overrides** — Accessible right next to `Send Mail` (`Inbox | Send Mail | Settings`, cycled with `LB`/`RB`) and via `/pm` away from a mailbox, including **Override profession mails** with per-profession alt dropdown + optional manual nick input.
 - **WoW Forever Two-Word Names & Zero-Taint Gamepad** — Full `RegionalUniqueNamesEnabled` (`First Surname`) alt & ruleset support, D-Pad / Left Stick 2D navigation, native controller button glyphs, automatic handoff to `ClassicConsoleGamepadUI` on-screen keyboard & ConsolePort, and full mouse support.
-- **English & Polish (`enUS` / `plPL`)** — Live language switch and zero-idle-cost performance profile.
+- **Auto-Open Bags & Gamepad Bag Focus** — Automatically opens your bags when visiting a mailbox (works with Blizzard default bags, Baganator, Bagnon, ElvUI, BetterBags; toggleable in Settings), includes a **Bags** button in the bottom tray, and lets you switch gamepad focus to Bags (`R3` / `RT` on Send Mail) and return (`R3` / `LT` / click) with zero taint.
+- **All 12 WoW Locales** — Full translations for English (`enUS`/`enGB`), Polish (`plPL`), German (`deDE`), French (`frFR`), Spanish (`esES`/`esMX`), Portuguese (`ptBR`/`ptPT`), Italian (`itIT`), Russian (`ruRU`), Korean (`koKR`), Simplified Chinese (`zhCN`), and Traditional Chinese (`zhTW`) with live language switching and zero-idle-cost performance.
 
 ## Commands
 

@@ -67,8 +67,8 @@ local function formatInvoice(index)
 end
 
 local function qualityBorderColor(quality)
-  if type(GetItemQualityColor) == "function" and tonumber(quality) and quality >= 2 then
-    local r, g, b = GetItemQualityColor(quality)
+  if tonumber(quality) and quality >= 2 then
+    local r, g, b = ns.Compat.GetItemQualityColor(quality)
     if r and g and b then return r, g, b, 1 end
   end
   return 0.58, 0.46, 0.26, 1

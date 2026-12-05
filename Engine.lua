@@ -84,7 +84,10 @@ local function isAHMail(index, sender, subject)
     local low = sender:lower()
     if low:find("auction house", 1, true) or low:find("auktionshaus", 1, true)
         or low:find("dom aukcyjny", 1, true) or low:find("hôtel des ventes", 1, true)
-        or low:find("casa de subastas", 1, true) then
+        or low:find("casa de subastas", 1, true) or low:find("casa de leilões", 1, true)
+        or low:find("casa d'aste", 1, true) or low:find("аукционный дом", 1, true)
+        or low:find("경매장", 1, true) or low:find("拍卖行", 1, true)
+        or low:find("拍賣場", 1, true) then
       return true, nil
     end
   end

@@ -2,13 +2,14 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.2.1"
+ns.VERSION = "0.3.0"
 
 local DEFAULTS = {
   enabled = true,
   replaceBlizzard = true,   -- single unified PadMail window replacing Blizzard's MailFrame (taint-free)
-  language = "auto",        -- "auto" | "enUS" | "plPL"
+  language = "auto",        -- "auto" | "enUS" | "plPL" | ...
   autoOpen = true,          -- show mailbox window on MAIL_SHOW
+  autoOpenBags = true,      -- automatically open bags when opening mailbox
   dockSide = "auto",        -- kept for backwards compatibility / free drag
 
   -- Collection & safety
