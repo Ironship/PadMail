@@ -205,6 +205,21 @@ TABLES.enUS = {
   chatExpiringWarn = "%d mail(s) expiring within %d day(s)!",
   chatHelp = "Commands: /pm (settings), /pm take, /pm money, /pm expiring, /pm ah, /pm clean, /pm stop, /pm show",
   chatNeedMailbox = "Open a mailbox first.",
+  profInscription = "Inscription",
+  profInscriptionShort = "Insc",
+  profBannerSelfOvr = "Override points to current character (%s).",
+  readerCodConfirmItem = "Press again to pay C.O.D. (%s) for this item.",
+  readerCodConfirmPay = "Pay C.O.D. (%s)?",
+  statusMoreSkipped = "Paused: %d skipped mails fill the inbox (%d more behind).",
+  sendConfirmGold = "Confirm (%s)",
+  sendConfirmCod = "C.O.D. (%s)?",
+  sendConfirmSub = "Press Send again within 4s to confirm %s.",
+  sendError = "Send failed: %s",
+  sendSelfError = "You cannot send mail to yourself.",
+  toDropdownRemoveTip = "Remove from recent recipients",
+  setPlaySound = "Play completion sound",
+  setAutoCollectMoney = "Auto-take gold on open",
+  pickerSelfWarn = "%s is your current character (cannot mail yourself).",
   unitDays = "d",
 }
 
@@ -385,6 +400,21 @@ TABLES.plPL = {
   chatExpiringWarn = "Uwaga: %d mail(i) wygasa w ciągu %d dni!",
   chatHelp = "Komendy: /pm (ustawienia), /pm take, /pm money, /pm expiring, /pm ah, /pm clean, /pm stop, /pm show",
   chatNeedMailbox = "Najpierw otwórz skrzynkę pocztową.",
+  profInscription = "Inskrypcja",
+  profInscriptionShort = "Insk",
+  profBannerSelfOvr = "Nadpisanie wskazuje na bieżącą postać (%s).",
+  readerCodConfirmItem = "Kliknij ponownie, aby zapłacić pobranie (%s).",
+  readerCodConfirmPay = "Zapłacić (%s)?",
+  statusMoreSkipped = "Zatrzymano: %d pominiętych listów zajmuje widok (+%d czeka).",
+  sendConfirmGold = "Wyślij (%s)?",
+  sendConfirmCod = "Pobranie (%s)?",
+  sendConfirmSub = "Naciśnij Wyślij ponownie w ciągu 4s, aby potwierdzić %s.",
+  sendError = "Błąd wysyłki: %s",
+  sendSelfError = "Nie możesz wysłać poczty do siebie.",
+  toDropdownRemoveTip = "Usuń z ostatnich odbiorców",
+  setPlaySound = "Dźwięk zakończenia",
+  setAutoCollectMoney = "Auto-odbieraj złoto przy otwarciu",
+  pickerSelfWarn = "%s to obecna postać (nie wyślesz do siebie).",
   unitDays = "d",
 }
 
@@ -565,6 +595,21 @@ TABLES.deDE = {
   chatExpiringWarn = "%d Brief(e) laufen innerhalb von %d Tag(en) ab!",
   chatHelp = "Befehle: /pm (Optionen), /pm take, /pm money, /pm expiring, /pm ah, /pm clean, /pm stop, /pm show",
   chatNeedMailbox = "Öffne zuerst einen Briefkasten.",
+  profInscription = "Inschriftenkunde",
+  profInscriptionShort = "Insch",
+  profBannerSelfOvr = "Überschreibung zeigt auf aktuellen Charakter (%s).",
+  readerCodConfirmItem = "Erneut drücken, um Nachnahme (%s) zu zahlen.",
+  readerCodConfirmPay = "Nachn. (%s)?",
+  statusMoreSkipped = "Gestoppt: %d übersprungene Briefe füllen das Postfach (+%d).",
+  sendConfirmGold = "Senden (%s)?",
+  sendConfirmCod = "Nachn. (%s)?",
+  sendConfirmSub = "Innerhalb von 4s erneut Senden drücken für %s.",
+  sendError = "Senden fehlgeschlagen: %s",
+  sendSelfError = "Du kannst dir selbst keine Post senden.",
+  toDropdownRemoveTip = "Aus letzten Empfängern entfernen",
+  setPlaySound = "Abschlusston abspielen",
+  setAutoCollectMoney = "Gold beim Öffnen auto-nehmen",
+  pickerSelfWarn = "%s ist dein aktueller Charakter (kein Selbstversand).",
   unitDays = "T",
 }
 
@@ -745,6 +790,21 @@ TABLES.frFR = {
   chatExpiringWarn = "%d courrier(s) expirent dans %d jour(s) !",
   chatHelp = "Commandes : /pm (options), /pm take, /pm money, /pm expiring, /pm ah, /pm clean, /pm stop, /pm show",
   chatNeedMailbox = "Ouvrez d'abord une boîte aux lettres.",
+  profInscription = "Calligraphie",
+  profInscriptionShort = "Calli",
+  profBannerSelfOvr = "La redirection pointe vers le personnage actuel (%s).",
+  readerCodConfirmItem = "Appuyez encore pour payer le C.R. (%s).",
+  readerCodConfirmPay = "Payer (%s) ?",
+  statusMoreSkipped = "Arrêté : %d courriers ignorés remplissent la boîte (+%d).",
+  sendConfirmGold = "Confirmer (%s)",
+  sendConfirmCod = "C.R. (%s) ?",
+  sendConfirmSub = "Appuyez encore sur Envoyer sous 4s pour confirmer %s.",
+  sendError = "Échec d'envoi : %s",
+  sendSelfError = "Vous ne pouvez pas vous envoyer de courrier.",
+  toDropdownRemoveTip = "Retirer des destinataires récents",
+  setPlaySound = "Son de fin",
+  setAutoCollectMoney = "Prendre l'or à l'ouverture",
+  pickerSelfWarn = "%s est votre personnage actuel (envoi impossible).",
   unitDays = "j",
 }
 
@@ -925,6 +985,21 @@ TABLES.esES = {
   chatExpiringWarn = "¡%d correo(s) caducan en %d día(s)!",
   chatHelp = "Comandos: /pm (ajustes), /pm take, /pm money, /pm expiring, /pm ah, /pm clean, /pm stop, /pm show",
   chatNeedMailbox = "Abre primero un buzón.",
+  profInscription = "Inscripción",
+  profInscriptionShort = "Insc",
+  profBannerSelfOvr = "El destino manual apunta al personaje actual (%s).",
+  readerCodConfirmItem = "Pulsa de nuevo para pagar contra reembolso (%s).",
+  readerCodConfirmPay = "¿Pagar (%s)?",
+  statusMoreSkipped = "Detenido: %d correos omitidos llenan la bandeja (+%d).",
+  sendConfirmGold = "Confirmar (%s)",
+  sendConfirmCod = "¿C.R. (%s)?",
+  sendConfirmSub = "Pulsa Enviar de nuevo en 4s para confirmar %s.",
+  sendError = "Error al enviar: %s",
+  sendSelfError = "No puedes enviarte correo a ti mismo.",
+  toDropdownRemoveTip = "Quitar de destinatarios recientes",
+  setPlaySound = "Reproducir sonido al terminar",
+  setAutoCollectMoney = "Recoger oro al abrir",
+  pickerSelfWarn = "%s es tu personaje actual (no puedes enviarte correo).",
   unitDays = "d",
 }
 
@@ -1105,6 +1180,21 @@ TABLES.ptBR = {
   chatExpiringWarn = "%d carta(s) expiram em %d dia(s)!",
   chatHelp = "Comandos: /pm (opções), /pm take, /pm money, /pm expiring, /pm ah, /pm clean, /pm stop, /pm show",
   chatNeedMailbox = "Abra primeiro uma caixa de correio.",
+  profInscription = "Escrivania",
+  profInscriptionShort = "Escr",
+  profBannerSelfOvr = "O destino manual aponta para o personagem atual (%s).",
+  readerCodConfirmItem = "Clique novamente para pagar o pagamento na entrega (%s).",
+  readerCodConfirmPay = "Pagar (%s)?",
+  statusMoreSkipped = "Pausado: %d cartas ignoradas enchem a caixa (+%d).",
+  sendConfirmGold = "Confirmar (%s)",
+  sendConfirmCod = "Cobrar (%s)?",
+  sendConfirmSub = "Pressione Enviar novamente em 4s para confirmar %s.",
+  sendError = "Falha ao enviar: %s",
+  sendSelfError = "Você não pode enviar correio para si mesmo.",
+  toDropdownRemoveTip = "Remover dos destinatários recentes",
+  setPlaySound = "Tocar som ao concluir",
+  setAutoCollectMoney = "Coletar ouro ao abrir",
+  pickerSelfWarn = "%s é seu personagem atual (não é possível enviar).",
   unitDays = "d",
 }
 
@@ -1285,6 +1375,21 @@ TABLES.itIT = {
   chatExpiringWarn = "%d lettera/e in scadenza entro %d giorno/i!",
   chatHelp = "Comandi: /pm (opzioni), /pm take, /pm money, /pm expiring, /pm ah, /pm clean, /pm stop, /pm show",
   chatNeedMailbox = "Apri prima una cassetta postale.",
+  profInscription = "Runografia",
+  profInscriptionShort = "Runo",
+  profBannerSelfOvr = "La sostituzione punta al personaggio attuale (%s).",
+  readerCodConfirmItem = "Premi di nuovo per pagare il contrassegno (%s).",
+  readerCodConfirmPay = "Pagare (%s)?",
+  statusMoreSkipped = "Fermato: %d lettere saltate riempiono la casella (+%d).",
+  sendConfirmGold = "Conferma (%s)",
+  sendConfirmCod = "Contr. (%s)?",
+  sendConfirmSub = "Premi Invia entro 4s per confermare %s.",
+  sendError = "Invio fallito: %s",
+  sendSelfError = "Non puoi inviare posta a te stesso.",
+  toDropdownRemoveTip = "Rimuovi dai destinatari recenti",
+  setPlaySound = "Riproduci suono al termine",
+  setAutoCollectMoney = "Prendi oro all'apertura",
+  pickerSelfWarn = "%s è il personaggio attuale (impossibile inviare).",
   unitDays = "g",
 }
 
@@ -1465,6 +1570,21 @@ TABLES.ruRU = {
   chatExpiringWarn = "%d писем истекают в течение %d дн.!",
   chatHelp = "Команды: /pm (настройки), /pm take, /pm money, /pm expiring, /pm ah, /pm clean, /pm stop, /pm show",
   chatNeedMailbox = "Сначала откройте почтовый ящик.",
+  profInscription = "Начертание",
+  profInscriptionShort = "Нач",
+  profBannerSelfOvr = "Переопределение указывает на текущего персонажа (%s).",
+  readerCodConfirmItem = "Нажмите ещё раз для оплаты наложенного платежа (%s).",
+  readerCodConfirmPay = "Оплатить (%s)?",
+  statusMoreSkipped = "Остановлено: %d пропущенных писем занимают ящик (+%d).",
+  sendConfirmGold = "Отпр. (%s)?",
+  sendConfirmCod = "Нал. (%s)?",
+  sendConfirmSub = "Нажмите Отправить ещё раз за 4с для подтверждения %s.",
+  sendError = "Ошибка отправки: %s",
+  sendSelfError = "Нельзя отправить почту самому себе.",
+  toDropdownRemoveTip = "Удалить из недавних",
+  setPlaySound = "Звук завершения",
+  setAutoCollectMoney = "Автосбор золота при открытии",
+  pickerSelfWarn = "%s — текущий персонаж (нельзя отправить себе).",
   unitDays = "д",
 }
 
@@ -1645,6 +1765,21 @@ TABLES.koKR = {
   chatExpiringWarn = "%d통의 우편이 %d일 이내에 만료됩니다!",
   chatHelp = "명령어: /pm (설정), /pm take, /pm money, /pm expiring, /pm ah, /pm clean, /pm stop, /pm show",
   chatNeedMailbox = "먼저 우편함을 여세요.",
+  profInscription = "주문각인",
+  profInscriptionShort = "주각",
+  profBannerSelfOvr = "지정 수령인이 현재 캐릭터(%s)입니다.",
+  readerCodConfirmItem = "대금 청구(%s)를 결제하려면 다시 누르세요.",
+  readerCodConfirmPay = "결제 (%s)?",
+  statusMoreSkipped = "중지: 건너뛴 우편 %d통이 목록을 채웠습니다 (+%d).",
+  sendConfirmGold = "확인 (%s)",
+  sendConfirmCod = "대금 (%s)?",
+  sendConfirmSub = "%s 확인을 위해 4초 내에 보내기를 다시 누르세요.",
+  sendError = "발송 실패: %s",
+  sendSelfError = "자신에게는 우편을 보낼 수 없습니다.",
+  toDropdownRemoveTip = "최근 수령인에서 삭제",
+  setPlaySound = "완료 효과음 재생",
+  setAutoCollectMoney = "열 때 골드 자동 수령",
+  pickerSelfWarn = "%s은(는) 현재 캐릭터입니다 (자신에게 발송 불가).",
   unitDays = "일",
 }
 
@@ -1825,6 +1960,21 @@ TABLES.zhCN = {
   chatExpiringWarn = "注意：%d 封邮件将在 %d 天内过期！",
   chatHelp = "命令：/pm（设置）、/pm take、/pm money、/pm expiring、/pm ah、/pm clean、/pm stop、/pm show",
   chatNeedMailbox = "请先打开邮箱。",
+  profInscription = "铭文",
+  profInscriptionShort = "铭文",
+  profBannerSelfOvr = "自定义收件人指向当前角色（%s）。",
+  readerCodConfirmItem = "再次点击以支付付费取信（%s）。",
+  readerCodConfirmPay = "支付（%s）？",
+  statusMoreSkipped = "已暂停：%d 封跳过邮件占满视图（另有 %d 封）。",
+  sendConfirmGold = "确认（%s）",
+  sendConfirmCod = "付费（%s）？",
+  sendConfirmSub = "请在4秒内再次点击发送以确认 %s。",
+  sendError = "发送失败：%s",
+  sendSelfError = "不能给自己发送邮件。",
+  toDropdownRemoveTip = "从最近收件人中移除",
+  setPlaySound = "播放完成提示音",
+  setAutoCollectMoney = "打开邮箱时自动领金",
+  pickerSelfWarn = "%s 是当前角色（无法邮寄给自己）。",
   unitDays = "天",
 }
 
@@ -2005,6 +2155,21 @@ TABLES.zhTW = {
   chatExpiringWarn = "注意：%d 封郵件將在 %d 天內過期！",
   chatHelp = "指令：/pm（設定）、/pm take、/pm money、/pm expiring、/pm ah、/pm clean、/pm stop、/pm show",
   chatNeedMailbox = "請先開啟信箱。",
+  profInscription = "銘文學",
+  profInscriptionShort = "銘文",
+  profBannerSelfOvr = "自訂收件人指向目前角色（%s）。",
+  readerCodConfirmItem = "再按一次以支付付費取信（%s）。",
+  readerCodConfirmPay = "支付（%s）？",
+  statusMoreSkipped = "已暫停：%d 封略過郵件佔滿檢視（另有 %d 封）。",
+  sendConfirmGold = "確認（%s）",
+  sendConfirmCod = "付費（%s）？",
+  sendConfirmSub = "請在4秒內再次點擊寄送以確認 %s。",
+  sendError = "寄送失敗：%s",
+  sendSelfError = "無法寄信給自己。",
+  toDropdownRemoveTip = "從最近收件人移除",
+  setPlaySound = "播放完成音效",
+  setAutoCollectMoney = "開啟信箱時自動領金",
+  pickerSelfWarn = "%s 是目前角色（無法寄給自己）。",
   unitDays = "天",
 }
 
@@ -2021,9 +2186,26 @@ local function normalizeCode(code)
   return TABLES[code] and code or "enUS"
 end
 
+function ns.GetAvailableLocales()
+  local out = {}
+  for _, entry in ipairs(ns.LOCALE_LIST) do
+    if entry.code == "auto"
+      or not (ns.Fonts and ns.Fonts.CanRenderLocale)
+      or ns.Fonts:CanRenderLocale(entry.code) then
+      out[#out + 1] = entry
+    end
+  end
+  return out
+end
+
 local function resolveLang()
   local pref = ns.db and ns.db.language or "auto"
-  if pref ~= "auto" and TABLES[pref] then return pref end
+  if pref ~= "auto" and TABLES[pref] then
+    if ns.Fonts and ns.Fonts.CanRenderLocale and not ns.Fonts:CanRenderLocale(pref) then
+      return "enUS"
+    end
+    return pref
+  end
   local client = type(GetLocale) == "function" and GetLocale() or "enUS"
   return normalizeCode(client)
 end

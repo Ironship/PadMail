@@ -21,6 +21,38 @@ function Compat.Barrier(...)
   return pcall(call, ...)
 end
 
+-- Pure Lua 5.1 UTF-8 case-folding for ASCII, Cyrillic (А-Я, Ё), Latin-1 (À-Þ), and Polish (Ą Ć Ę Ł Ń Ó Ś Ź Ż).
+local UTF8_LOWER_MAP = {
+  ["\195\128"]="\195\160", ["\195\129"]="\195\161", ["\195\130"]="\195\162", ["\195\131"]="\195\163",
+  ["\195\132"]="\195\164", ["\195\133"]="\195\165", ["\195\134"]="\195\166", ["\195\135"]="\195\167",
+  ["\195\136"]="\195\168", ["\195\137"]="\195\169", ["\195\138"]="\195\170", ["\195\139"]="\195\171",
+  ["\195\140"]="\195\172", ["\195\141"]="\195\173", ["\195\142"]="\195\174", ["\195\143"]="\195\175",
+  ["\195\144"]="\195\176", ["\195\145"]="\195\177", ["\195\146"]="\195\178", ["\195\147"]="\195\179",
+  ["\195\148"]="\195\180", ["\195\149"]="\195\181", ["\195\150"]="\195\182", ["\195\152"]="\195\184",
+  ["\195\153"]="\195\185", ["\195\154"]="\195\186", ["\195\155"]="\195\187", ["\195\156"]="\195\188",
+  ["\195\157"]="\195\189", ["\195\158"]="\195\190",
+  -- Polish Latin Extended-A: Ą Ć Ę Ł Ń Ś Ź Ż
+  ["\196\132"]="\196\133", ["\196\134"]="\196\135", ["\196\152"]="\196\153", ["\197\129"]="\197\130",
+  ["\197\131"]="\197\132", ["\197\154"]="\197\155", ["\197\185"]="\197\186", ["\197\187"]="\197\188",
+  -- Cyrillic: Ё (D0 81 -> D1 91), А-П (D0 90..9F -> D0 B0..BF), Р-Я (D0 A0..AF -> D1 80..8F)
+  ["\208\129"]="\209\145",
+  ["\208\144"]="\208\176", ["\208\145"]="\208\177", ["\208\146"]="\208\178", ["\208\147"]="\208\179",
+  ["\208\148"]="\208\180", ["\208\149"]="\208\181", ["\208\150"]="\208\182", ["\208\151"]="\208\183",
+  ["\208\152"]="\208\184", ["\208\153"]="\208\185", ["\208\154"]="\208\186", ["\208\155"]="\208\187",
+  ["\208\156"]="\208\188", ["\208\157"]="\208\189", ["\208\158"]="\208\190", ["\208\159"]="\208\191",
+  ["\208\160"]="\209\128", ["\208\161"]="\209\129", ["\208\162"]="\209\130", ["\208\163"]="\209\131",
+  ["\208\164"]="\209\132", ["\208\165"]="\209\133", ["\208\166"]="\209\134", ["\208\167"]="\209\135",
+  ["\208\168"]="\209\136", ["\208\169"]="\209\137", ["\208\170"]="\209\138", ["\208\171"]="\209\139",
+  ["\208\172"]="\209\140", ["\208\173"]="\209\141", ["\208\174"]="\209\142", ["\208\175"]="\209\143",
+}
+
+function Compat.LowerUTF8(str)
+  if type(str) ~= "string" or str == "" then return "" end
+  local low = str:lower()
+  if not low:find("[\195\196\197\208]") then return low end
+  return (low:gsub("[\195\196\197\208][\128-\191]", UTF8_LOWER_MAP))
+end
+
 ------------------------------------------------------------------------
 -- Gamepad Mode & Native Controller Glyphs
 ------------------------------------------------------------------------
@@ -136,6 +168,17 @@ function Compat.CountFreeBagSlots()
     end
   end
   return total
+end
+
+-- Highest bag index to scan when attaching items to outgoing mail (includes Retail Reagent Bag #5).
+function Compat.GetMaxSendBagIndex()
+  local maxBag = NUM_BAG_SLOTS or 4
+  if type(Enum) == "table" and type(Enum.BagIndex) == "table" and type(Enum.BagIndex.ReagentBag) == "number" then
+    if Enum.BagIndex.ReagentBag > maxBag then
+      maxBag = Enum.BagIndex.ReagentBag
+    end
+  end
+  return maxBag
 end
 
 function Compat.GetBagItemInfo(bag, slot)
@@ -264,6 +307,16 @@ function Compat.GetItemInfo(item)
   end
   if type(GetItemInfo) == "function" then
     return GetItemInfo(item)
+  end
+  return nil
+end
+
+function Compat.GetItemInfoInstant(item)
+  if type(C_Item) == "table" and type(C_Item.GetItemInfoInstant) == "function" then
+    return C_Item.GetItemInfoInstant(item)
+  end
+  if type(GetItemInfoInstant) == "function" then
+    return GetItemInfoInstant(item)
   end
   return nil
 end
@@ -453,6 +506,17 @@ ns.PROFESSIONS = {
     itemClasses = { [3] = true }, -- Gems
     recipeSub = 10,
   },
+  {
+    key = "inscription",
+    skillLineID = 773,
+    spellID = 45357,
+    english = "Inscription",
+    labelKey = "profInscription",
+    shortKey = "profInscriptionShort",
+    icon = "Interface\\Icons\\INV_Inscription_Tradeskill01",
+    tradeSub = { [16] = true }, -- Inscription mats (pigments, inks, vellum)
+    recipeSub = 11,
+  },
 }
 
 ns.PROFESSION_BY_KEY = {}
@@ -482,9 +546,9 @@ local function ensureProfLookups()
   profByID, profByName = {}, {}
   for _, p in ipairs(ns.PROFESSIONS) do
     profByID[p.skillLineID] = p.key
-    profByName[p.english:lower()] = p.key
+    profByName[Compat.LowerUTF8(p.english)] = p.key
     local loc = localizedSpellName(p.spellID)
-    if loc then profByName[loc:lower()] = p.key end
+    if loc then profByName[Compat.LowerUTF8(loc)] = p.key end
   end
   return profByID, profByName
 end
@@ -520,7 +584,7 @@ function Compat.GetPlayerProfessions()
           local okI, name, _, skillLevel, _, _, _, skillLine = pcall(GetProfessionInfo, idx)
           if okI then
             local key = (Compat.IsReadable(skillLine) and byID[skillLine])
-              or (Compat.IsReadable(name) and type(name) == "string" and byName[name:lower()])
+              or (Compat.IsReadable(name) and type(name) == "string" and byName[Compat.LowerUTF8(name)])
             if key and Compat.IsReadable(skillLevel) then
               record(key, skillLevel)
             end
@@ -538,7 +602,7 @@ function Compat.GetPlayerProfessions()
     for i = 1, count do
       local ok, name, isHeader, _, rank = pcall(GetSkillLineInfo, i)
       if ok and not isHeader and Compat.IsReadable(name) and type(name) == "string" then
-        local key = byName[name:lower()]
+        local key = byName[Compat.LowerUTF8(name)]
         if key and Compat.IsReadable(rank) then
           record(key, rank)
         end

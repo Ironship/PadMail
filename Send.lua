@@ -5,12 +5,16 @@ local _, ns = ...
 local Send = {
   codMode = false, -- false = Send Money, true = C.O.D.
   moneyCopper = 0,
+  pendingRecipient = nil,
+  lastProfKey = nil,
+  confirmSendUntil = 0,
+  confirmSendKey = nil,
 }
 ns.Send = Send
 
 local ATTACH_MAX = ATTACHMENTS_MAX_SEND or 12
 
--- Hidden scanner tooltip for Classic/Forever soulbound detection (never touches GameTooltip).
+-- Hidden scanner tooltip for Classic/Forever soulbound vs Warbound/BoA detection (never touches GameTooltip).
 local scanTip
 local function ensureScanTip()
   if scanTip then return scanTip end
@@ -19,47 +23,69 @@ local function ensureScanTip()
   return scanTip
 end
 
-local BOUND_STRINGS = {}
+local SOULBOUND_STRINGS = {}
+local WARBOUND_STRINGS = {}
+local boundStringsReady = false
 local function initBoundStrings()
-  if next(BOUND_STRINGS) then return end
+  if boundStringsReady then return end
+  boundStringsReady = true
   for _, g in ipairs({
     "ITEM_SOULBOUND",
     "ITEM_BIND_ON_PICKUP",
     "ITEM_BIND_QUEST",
+  }) do
+    local s = _G[g]
+    if type(s) == "string" and s ~= "" then
+      SOULBOUND_STRINGS[s] = true
+    end
+  end
+  for _, g in ipairs({
     "ITEM_ACCOUNTBOUND",
     "ITEM_BNETACCOUNTBOUND",
     "ITEM_BIND_TO_ACCOUNT",
     "ITEM_BIND_TO_BNETACCOUNT",
+    "ITEM_ACCOUNTBOUND_UNTIL_EQUIP",
+    "ITEM_BIND_TO_ACCOUNT_UNTIL_EQUIP",
   }) do
     local s = _G[g]
     if type(s) == "string" and s ~= "" then
-      BOUND_STRINGS[s] = true
+      WARBOUND_STRINGS[s] = true
     end
   end
 end
 
 local function isBagItemBound(bag, slot, isBoundFlag)
-  if isBoundFlag == true then return true end
-  if type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function"
-      and type(C_Item) == "table" and type(C_Item.IsBound) == "function" then
-    local okLoc, loc = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
-    if okLoc and loc then
-      local okB, bound = pcall(C_Item.IsBound, loc)
-      if okB and bound == true then return true end
-    end
+  local loc = nil
+  if type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
+    local okLoc, l = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+    if okLoc and l then loc = l end
   end
+  -- Warbound-until-Equipped items are explicitly mailable to alts.
+  if loc and type(C_Item) == "table" and type(C_Item.IsBoundToAccountUntilEquip) == "function" then
+    local okW, isWuE = pcall(C_Item.IsBoundToAccountUntilEquip, loc)
+    if okW and isWuE == true then return false end
+  end
+
   initBoundStrings()
   local tip = ensureScanTip()
   tip:ClearLines()
   local ok = pcall(tip.SetBagItem, tip, bag, slot)
-  if not ok then return false end
-  local lines = tip:NumLines() or 0
-  for i = 2, math.min(lines, 8) do
-    local left = _G["PadMailScanTooltipTextLeft" .. i]
-    local text = left and left:GetText()
-    if type(text) == "string" and BOUND_STRINGS[text] then
-      return true
+  if ok then
+    local lines = tip:NumLines() or 0
+    for i = 2, math.min(lines, 8) do
+      local left = _G["PadMailScanTooltipTextLeft" .. i]
+      local text = left and left:GetText()
+      if type(text) == "string" then
+        if WARBOUND_STRINGS[text] then return false end
+        if SOULBOUND_STRINGS[text] then return true end
+      end
     end
+  end
+
+  if isBoundFlag == true then return true end
+  if loc and type(C_Item) == "table" and type(C_Item.IsBound) == "function" then
+    local okB, bound = pcall(C_Item.IsBound, loc)
+    if okB and bound == true then return true end
   end
   return false
 end
@@ -137,13 +163,24 @@ function Send:ApplyMoneyToAPI()
   end
 end
 
+function Send:DisarmConfirm()
+  self.confirmSendUntil = 0
+  self.confirmSendKey = nil
+end
+
+function Send:IsConfirmArmed()
+  return (self.confirmSendUntil or 0) > GetTime() and (self.moneyCopper or 0) > 0
+end
+
 function Send:ToggleCODMode()
   self.codMode = not self.codMode
+  self:DisarmConfirm()
   self:ApplyMoneyToAPI()
   ns.Compat.PlaySound("click")
 end
 
 function Send:AddGold(goldDelta)
+  self:DisarmConfirm()
   if goldDelta == 0 then
     self.moneyCopper = 0
     self:ApplyMoneyToAPI()
@@ -164,6 +201,7 @@ end
 
 function Send:ClickSlot(slot)
   if type(ClickSendMailItemButton) ~= "function" then return end
+  self:DisarmConfirm()
   local hasItem = self:GetAttachment(slot) ~= nil
   if hasItem and not (type(CursorHasItem) == "function" and CursorHasItem()) then
     pcall(ClickSendMailItemButton, slot, true)
@@ -175,6 +213,8 @@ end
 
 function Send:ClearAttachments()
   local cleared = 0
+  self:DisarmConfirm()
+  self.lastProfKey = nil
   if type(ClickSendMailItemButton) == "function" then
     for i = 1, ATTACH_MAX do
       if self:GetAttachment(i) then
@@ -190,7 +230,7 @@ end
 
 local function itemMatchesCategory(category, classID, subClassID, quality, bindType)
   if category == "trade" then
-    return classID == 7 or classID == 5
+    return classID == 7
   elseif category == "boe" then
     local isEquip = (classID == 2 or classID == 4)
     local isGoodQuality = (tonumber(quality) or 0) >= 2
@@ -228,7 +268,7 @@ local function attachMatching(self, predicate, emptyMsg)
   if type(ClearCursor) == "function" then pcall(ClearCursor) end
 
   local added = 0
-  local maxBag = NUM_BAG_SLOTS or 4
+  local maxBag = ns.Compat.GetMaxSendBagIndex()
   for bag = 0, maxBag do
     local numSlots = ns.Compat.GetBagNumSlots(bag)
     for slot = 1, numSlots do
@@ -236,14 +276,22 @@ local function attachMatching(self, predicate, emptyMsg)
       local itemID, link, _, locked, isBound, bagQuality = ns.Compat.GetBagItemInfo(bag, slot)
       if itemID and not locked then
         local _, _, infoQuality, _, _, _, _, _, _, _, _, classID, subClassID, bindType = ns.Compat.GetItemInfo(link or itemID)
+        if classID == nil then
+          local _, _, _, _, _, instClassID, instSubClassID = ns.Compat.GetItemInfoInstant(link or itemID)
+          classID, subClassID = instClassID, instSubClassID
+        end
         local quality = infoQuality or bagQuality or 1
-        if predicate(classID, subClassID or 0, quality, bindType) and not isBagItemBound(bag, slot, isBound) then
+        if classID ~= nil and predicate(classID, subClassID or 0, quality, bindType) and not isBagItemBound(bag, slot, isBound) then
           ns.Compat.PickupBagItem(bag, slot)
           if type(CursorHasItem) ~= "function" or CursorHasItem() then
             if type(ClickSendMailItemButton) == "function" then
+              local before = self:CountAttachments()
               pcall(ClickSendMailItemButton)
-              added = added + 1
-              used = used + 1
+              local after = self:CountAttachments()
+              if after > before then
+                added = added + (after - before)
+                used = after
+              end
             end
           end
           if type(ClearCursor) == "function" and type(CursorHasItem) == "function" and CursorHasItem() then
@@ -263,6 +311,7 @@ local function attachMatching(self, predicate, emptyMsg)
 end
 
 function Send:AttachCategory(category)
+  self.lastProfKey = nil
   return attachMatching(self, function(classID, subClassID, quality, bindType)
     return itemMatchesCategory(category, classID, subClassID, quality, bindType)
   end, ns.L("sendNothingAttach"))
@@ -271,6 +320,10 @@ end
 function Send:AttachProfession(profKey)
   local prof = ns.PROFESSION_BY_KEY and ns.PROFESSION_BY_KEY[profKey]
   if not prof then return 0, ns.L("sendNothingAttach") end
+  if self.lastProfKey and self.lastProfKey ~= profKey and self:CountAttachments() > 0 then
+    self:ClearAttachments()
+  end
+  self.lastProfKey = profKey
   local added, msg = attachMatching(self, function(classID, subClassID)
     return itemMatchesProfession(prof, classID, subClassID)
   end, ns.L("profNoItemsMsg", ns.L(prof.labelKey)))
@@ -283,8 +336,15 @@ function Send:Submit(recipient, subject, body)
   body = tostring(body or "")
 
   if recipient == "" then
+    self:DisarmConfirm()
     ns.Compat.PlaySound("warn")
     return false, ns.L("sendNeedRecipient")
+  end
+
+  if ns.IsSelfName(recipient) then
+    self:DisarmConfirm()
+    ns.Compat.PlaySound("warn")
+    return false, ns.L("sendSelfError")
   end
 
   local attCount = self:CountAttachments()
@@ -295,14 +355,36 @@ function Send:Submit(recipient, subject, body)
   end
 
   if self.codMode and attCount == 0 then
+    self:DisarmConfirm()
     ns.Compat.PlaySound("warn")
     return false, ns.L("sendCodNeedItem")
   end
 
+  -- Double-press confirmation guard whenever sending money or setting C.O.D.
+  if (self.moneyCopper or 0) > 0 then
+    local now = GetTime()
+    local key = ns.Compat.LowerUTF8(recipient) .. "|" .. tostring(self.moneyCopper) .. "|" .. tostring(self.codMode)
+    if self.confirmSendKey ~= key or now >= (self.confirmSendUntil or 0) then
+      self.confirmSendKey = key
+      self.confirmSendUntil = now + 4.0
+      ns.Compat.PlaySound("warn")
+      ns.ScheduleOnce("send_confirm", 4.1, function()
+        if Send.confirmSendUntil and GetTime() >= Send.confirmSendUntil then
+          Send:DisarmConfirm()
+          if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+        end
+      end)
+      return false, ns.L("sendConfirmSub", ns.Compat.FormatMoney(self.moneyCopper))
+    end
+  end
+  self:DisarmConfirm()
+
   self:ApplyMoneyToAPI()
   if type(SendMail) ~= "function" then return false, "SendMail API unavailable" end
+  self.pendingRecipient = recipient
+  self._padMailSending = true
   pcall(SendMail, recipient, subject, body)
-  ns.RecordRecentRecipient(recipient)
+  self._padMailSending = false
   ns.Compat.PlaySound("click")
   return true, ns.L("sendSending", recipient)
 end
@@ -312,6 +394,32 @@ end
 function Send:ResetState()
   self.moneyCopper = 0
   self.codMode = false
+  self.pendingRecipient = nil
+  self.lastProfKey = nil
+  self:DisarmConfirm()
+end
+
+function Send:OnSendSuccess()
+  if self.pendingRecipient then
+    ns.RecordRecentRecipient(self.pendingRecipient)
+  end
+  self:ResetState()
+end
+
+function Send:OnMailClosed()
+  self:ResetState()
+end
+
+function Send:OnUIError(_, errMsg)
+  if not self.pendingRecipient then return end
+  self.pendingRecipient = nil
+  if type(errMsg) == "string" and errMsg ~= "" then
+    ns.Compat.PlaySound("warn")
+    if ns.Panel then
+      ns.Panel.sendFeedback = ns.L("sendError", errMsg)
+      if ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+    end
+  end
 end
 
 function Send:InstallHooks()
@@ -319,8 +427,8 @@ function Send:InstallHooks()
   self.hooked = true
   if type(hooksecurefunc) == "function" and type(SendMail) == "function" then
     hooksecurefunc("SendMail", function(target)
-      if type(target) == "string" and target ~= "" then
-        ns.RecordRecentRecipient(target)
+      if not Send._padMailSending and type(target) == "string" and target ~= "" then
+        Send.pendingRecipient = target
       end
     end)
   end

@@ -40,6 +40,39 @@ local SCRIPT_FONTS = {
   zhTW = "Fonts\\bLEI00D.TTF",
 }
 
+local probeFont
+local fontFileCache = {}
+
+function Fonts:HasFontFile(path)
+  if type(path) ~= "string" or path == "" then return false end
+  if fontFileCache[path] ~= nil then return fontFileCache[path] end
+  if type(CreateFont) ~= "function" then
+    fontFileCache[path] = true
+    return true
+  end
+  if not probeFont then
+    local existing = _G.PMFontProbe
+    probeFont = (type(existing) == "table" and type(existing.SetFont) == "function")
+      and existing or CreateFont("PMFontProbe")
+  end
+  local ok, res = pcall(probeFont.SetFont, probeFont, path, 12, "")
+  local loaded = false
+  if ok and (res == true or res == 1) then
+    local okG, gotPath = pcall(probeFont.GetFont, probeFont)
+    loaded = okG and type(gotPath) == "string" and gotPath ~= ""
+  end
+  fontFileCache[path] = loaded
+  return loaded
+end
+
+function Fonts:CanRenderLocale(langCode)
+  local scriptPath = SCRIPT_FONTS[langCode]
+  if not scriptPath then return true end
+  local client = type(GetLocale) == "function" and GetLocale() or "enUS"
+  if client == langCode then return true end
+  return self:HasFontFile(scriptPath)
+end
+
 local function widePath()
   local chat = _G.ChatFontNormal
   if type(chat) == "table" and type(chat.GetFont) == "function" then
@@ -61,9 +94,9 @@ function Fonts:Update(langCode)
     path = widePath()
     scale = 1.07
   elseif SCRIPT_FONTS[mode] then
-    -- Only override on non-native clients; native CJK clients already have CJK glyphs in GameFontNormal.
+    -- Only override on non-native clients when the CJK font file actually exists.
     local client = type(GetLocale) == "function" and GetLocale() or "enUS"
-    if client ~= mode then
+    if client ~= mode and self:HasFontFile(SCRIPT_FONTS[mode]) then
       path = SCRIPT_FONTS[mode]
     end
   end
@@ -73,7 +106,10 @@ function Fonts:Update(langCode)
     local done = false
     if path and origPath then
       local ok, res = pcall(entry.font.SetFont, entry.font, path, math.floor((origSize or 12) * scale + 0.5), origFlags or "")
-      done = ok and res ~= false
+      if ok and (res == true or res == 1) then
+        local okG, curPath = pcall(entry.font.GetFont, entry.font)
+        done = okG and type(curPath) == "string" and curPath ~= ""
+      end
     end
     if not done and origPath then
       pcall(entry.font.SetFont, entry.font, origPath, origSize, origFlags or "")
@@ -86,6 +122,16 @@ function Fonts:String(parent, layer, key)
   local fs = parent:CreateFontString(nil, layer or "OVERLAY", base)
   if self.object[key] then fs:SetFontObject(self.object[key]) end
   return fs
+end
+
+function Fonts:ApplyTitle(frame)
+  if type(frame) ~= "table" or not self.object.Normal then return end
+  local fs = frame.TitleText
+    or (type(frame.TitleContainer) == "table" and frame.TitleContainer.TitleText)
+    or (type(frame.GetName) == "function" and frame:GetName() and _G[frame:GetName() .. "TitleText"])
+  if type(fs) == "table" and type(fs.SetFontObject) == "function" then
+    pcall(fs.SetFontObject, fs, self.object.Normal)
+  end
 end
 
 function Fonts:Button(button, small)

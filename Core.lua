@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.3.0"
+ns.VERSION = "0.4.0"
 
 local DEFAULTS = {
   enabled = true,
@@ -10,7 +10,6 @@ local DEFAULTS = {
   language = "auto",        -- "auto" | "enUS" | "plPL" | ...
   autoOpen = true,          -- show mailbox window on MAIL_SHOW
   autoOpenBags = true,      -- automatically open bags when opening mailbox
-  dockSide = "auto",        -- kept for backwards compatibility / free drag
 
   -- Collection & safety
   expiringDays = 3,         -- 1..29 days threshold for Take Expiring & warning badge
@@ -26,17 +25,14 @@ local DEFAULTS = {
   overrideProfessionMails = false, -- when true, use custom per-profession recipients instead of highest-skill alt
 
   -- Gamepad
-  autoFocus = true,         -- auto-focus PadMail on MAIL_SHOW in Gamepad Mode
-  quickFocusKey = "PADRSTICK", -- "PADRSTICK" | "PADLSTICK" | "NONE"
   alwaysShowHints = false,  -- show gamepad button hints in MKB mode too
 
   -- Appearance
   panelScale = 100,         -- 75..135 (%)
   panelAlpha = 94,          -- 50..100 (%)
-  compactMode = false,      -- tighter spacing for smaller screens / Steam Deck
 
   -- Persistent state (preserved on ResetDefaults)
-  window = nil,             -- settings window saved position
+  window = nil,             -- standalone settings window saved position
   panelPos = nil,           -- free dock saved position
   alts = {},                -- [realmKey][charName] = { class, lastSeen, profs = { [profKey] = rank } }
   recent = {},              -- [realmKey] = { name1, name2, ... }
@@ -73,6 +69,44 @@ function ns.Print(msg)
   if type(DEFAULT_CHAT_FRAME) == "table" and type(DEFAULT_CHAT_FRAME.AddMessage) == "function" then
     DEFAULT_CHAT_FRAME:AddMessage(ns.L("chatPrefix") .. tostring(msg))
   end
+end
+
+-- Shared debounced one-shot timer (used for auto-disarming double-confirm buttons cleanly).
+local scheduleGen = {}
+function ns.ScheduleOnce(tag, delay, fn)
+  local gen = (scheduleGen[tag] or 0) + 1
+  scheduleGen[tag] = gen
+  if type(fn) ~= "function" then return end
+  if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+    C_Timer.After(delay, function()
+      if scheduleGen[tag] == gen then fn() end
+    end)
+  end
+end
+
+function ns.IsSelfName(name)
+  if type(name) ~= "string" or name == "" then return false end
+  local low = ns.Compat.LowerUTF8(name:match("^%s*(.-)%s*$") or name)
+  if low == "" then return false end
+  local player, playerFirst = ns.Compat.GetPlayerName()
+  if not player then return false end
+  local playerLow = ns.Compat.LowerUTF8(player)
+  if low == playerLow then return true end
+  if playerFirst and player ~= playerFirst and low == ns.Compat.LowerUTF8(playerFirst) then return true end
+  local dashPos = low:find("-", 1, true)
+  if dashPos and not ns.Compat.HasRegionalUniqueNames() then
+    local base = low:sub(1, dashPos - 1)
+    local suffix = low:sub(dashPos + 1)
+    if base == playerLow then
+      local realm = type(GetRealmName) == "function" and GetRealmName() or nil
+      local normRealm = type(GetNormalizedRealmName) == "function" and GetNormalizedRealmName() or nil
+      if (realm and suffix == ns.Compat.LowerUTF8(realm))
+        or (normRealm and suffix == ns.Compat.LowerUTF8(normRealm)) then
+        return true
+      end
+    end
+  end
+  return false
 end
 
 function ns.RealmKey()
@@ -122,10 +156,11 @@ local function migrateLegacyContacts(key, fullName, firstName)
     if type(oldRecent) == "table" then
       ns.db.recent[key] = ns.db.recent[key] or {}
       local existing = {}
-      for _, n in ipairs(ns.db.recent[key]) do existing[n:lower()] = true end
+      for _, n in ipairs(ns.db.recent[key]) do existing[ns.Compat.LowerUTF8(n)] = true end
       for _, n in ipairs(oldRecent) do
-        if isValidMigratedName(n) and not existing[n:lower()] then
-          existing[n:lower()] = true
+        local nLow = ns.Compat.LowerUTF8(n)
+        if isValidMigratedName(n) and not existing[nLow] then
+          existing[nLow] = true
           ns.db.recent[key][#ns.db.recent[key] + 1] = n
         end
       end
@@ -154,9 +189,9 @@ local function migrateLegacyContacts(key, fullName, firstName)
     end
     local rec = ns.db.recent[key]
     if type(rec) == "table" then
-      local firstLow = firstName:lower()
+      local firstLow = ns.Compat.LowerUTF8(firstName)
       for i = #rec, 1, -1 do
-        if type(rec[i]) == "string" and rec[i]:lower() == firstLow then
+        if type(rec[i]) == "string" and ns.Compat.LowerUTF8(rec[i]) == firstLow then
           table.remove(rec, i)
         end
       end
@@ -220,15 +255,13 @@ function ns.SetProfessionOverride(profKey, recipient)
 end
 
 -- Resolves who should receive mail for a given profession key.
--- Returns { recipient, class, rank, isOverride, selfRank }.
+-- Returns { recipient, class, rank, isOverride, isSelfOverride, overrideName, selfRank }.
 function ns.ResolveProfessionRecipient(profKey)
-  local result = { recipient = nil, class = nil, rank = nil, isOverride = false, selfRank = nil }
+  local result = { recipient = nil, class = nil, rank = nil, isOverride = false, isSelfOverride = false, overrideName = nil, selfRank = nil }
   if not ns.db or type(profKey) ~= "string" then return result end
   local key = ns.RealmKey()
   local alts = ns.db.alts[key] or {}
-  local player, playerFirst = ns.Compat.GetPlayerName()
-  local playerLow = (player or ""):lower()
-  local playerFirstLow = (player and playerFirst and player ~= playerFirst) and playerFirst:lower() or nil
+  local player = ns.Compat.GetPlayerName()
 
   if player and type(alts[player]) == "table" and type(alts[player].profs) == "table" then
     result.selfRank = tonumber(alts[player].profs[profKey])
@@ -237,11 +270,16 @@ function ns.ResolveProfessionRecipient(profKey)
   if ns.db.overrideProfessionMails then
     local ovr = ns.GetProfessionOverride(profKey)
     if ovr then
-      result.recipient = ovr
       result.isOverride = true
-      local ovrLow = ovr:lower()
+      result.overrideName = ovr
+      if ns.IsSelfName(ovr) then
+        result.isSelfOverride = true
+        return result
+      end
+      result.recipient = ovr
+      local ovrLow = ns.Compat.LowerUTF8(ovr)
       for altName, info in pairs(alts) do
-        if altName:lower() == ovrLow and type(info) == "table" then
+        if ns.Compat.LowerUTF8(altName) == ovrLow and type(info) == "table" then
           result.class = info.class
           result.rank = type(info.profs) == "table" and tonumber(info.profs[profKey]) or nil
           break
@@ -253,13 +291,11 @@ function ns.ResolveProfessionRecipient(profKey)
 
   local bestName, bestRank, bestClass, bestSeen = nil, -1, nil, -1
   for altName, info in pairs(alts) do
-    local low = altName:lower()
-    local isSelf = (low == playerLow) or (playerFirstLow ~= nil and low == playerFirstLow)
-    if not isSelf and type(info) == "table" and type(info.profs) == "table" then
+    if not ns.IsSelfName(altName) and type(info) == "table" and type(info.profs) == "table" then
       local r = tonumber(info.profs[profKey]) or 0
       if r > 0 then
         local seen = tonumber(info.lastSeen) or 0
-        if r > bestRank or (r == bestRank and (seen > bestSeen or (seen == bestSeen and altName:lower() < (bestName or ""):lower()))) then
+        if r > bestRank or (r == bestRank and (seen > bestSeen or (seen == bestSeen and ns.Compat.LowerUTF8(altName) < ns.Compat.LowerUTF8(bestName or "")))) then
           bestName, bestRank, bestClass, bestSeen = altName, r, info.class, seen
         end
       end
@@ -289,20 +325,47 @@ end
 function ns.RecordRecentRecipient(name)
   if not ns.db or type(name) ~= "string" then return end
   name = name:match("^%s*(.-)%s*$"):gsub("%s+", " ")
-  if name == "" then return end
+  if name == "" or ns.IsSelfName(name) then return end
   local key = ns.RealmKey()
   local list = ns.db.recent[key]
   if type(list) ~= "table" then
     list = {}
     ns.db.recent[key] = list
   end
+  local low = ns.Compat.LowerUTF8(name)
   for i = #list, 1, -1 do
-    if list[i]:lower() == name:lower() then
+    if ns.Compat.LowerUTF8(list[i]) == low then
       table.remove(list, i)
     end
   end
   table.insert(list, 1, name)
   while #list > 15 do table.remove(list) end
+end
+
+function ns.RemoveRecentRecipient(name)
+  if not ns.db or type(name) ~= "string" or name == "" then return false end
+  local key = ns.RealmKey()
+  local low = ns.Compat.LowerUTF8(name)
+  local removed = false
+  local list = ns.db.recent[key]
+  if type(list) == "table" then
+    for i = #list, 1, -1 do
+      if type(list[i]) == "string" and ns.Compat.LowerUTF8(list[i]) == low then
+        table.remove(list, i)
+        removed = true
+      end
+    end
+  end
+  local favs = ns.db.favorites[key]
+  if type(favs) == "table" then
+    for favName in pairs(favs) do
+      if ns.Compat.LowerUTF8(favName) == low then
+        favs[favName] = nil
+        removed = true
+      end
+    end
+  end
+  return removed
 end
 
 function ns.IsFavoriteRecipient(name)
@@ -327,12 +390,6 @@ end
 function ns.GetContacts()
   if not ns.db then return {} end
   local key = ns.RealmKey()
-  local player, playerFirst = ns.Compat.GetPlayerName()
-  local playerLow = (player or ""):lower()
-  local playerFirstLow = (player and playerFirst and player ~= playerFirst) and playerFirst:lower() or nil
-  local function isSelfName(low)
-    return low == playerLow or (playerFirstLow ~= nil and low == playerFirstLow)
-  end
   local seen = {}
   local out = {}
 
@@ -341,8 +398,8 @@ function ns.GetContacts()
   local recent = ns.db.recent[key] or {}
 
   for altName, info in pairs(alts) do
-    local low = altName:lower()
-    if not isSelfName(low) then
+    local low = ns.Compat.LowerUTF8(altName)
+    if not ns.IsSelfName(altName) then
       seen[low] = true
       out[#out + 1] = {
         name = altName,
@@ -355,8 +412,8 @@ function ns.GetContacts()
   end
 
   for _, recName in ipairs(recent) do
-    local low = recName:lower()
-    if not isSelfName(low) and not seen[low] then
+    local low = ns.Compat.LowerUTF8(recName)
+    if not ns.IsSelfName(recName) and not seen[low] then
       seen[low] = true
       out[#out + 1] = {
         name = recName,
@@ -368,8 +425,8 @@ function ns.GetContacts()
   end
 
   for favName in pairs(favs) do
-    local low = favName:lower()
-    if not isSelfName(low) and not seen[low] then
+    local low = ns.Compat.LowerUTF8(favName)
+    if not ns.IsSelfName(favName) and not seen[low] then
       seen[low] = true
       out[#out + 1] = {
         name = favName,
@@ -383,7 +440,7 @@ function ns.GetContacts()
   table.sort(out, function(a, b)
     if a.isFavorite ~= b.isFavorite then return a.isFavorite end
     if a.isAlt ~= b.isAlt then return a.isAlt end
-    return a.name:lower() < b.name:lower()
+    return ns.Compat.LowerUTF8(a.name) < ns.Compat.LowerUTF8(b.name)
   end)
   return out
 end
@@ -527,6 +584,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     ns.mailOpen = false
     ns.warnedThisOpen = false
     if ns.Engine and ns.Engine.OnMailClosed then ns.Engine:OnMailClosed() end
+    if ns.Send and ns.Send.OnMailClosed then ns.Send:OnMailClosed() end
     if ns.Panel and ns.Panel.OnMailClosed then ns.Panel:OnMailClosed() end
     return
   end
@@ -553,7 +611,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "MAIL_SEND_SUCCESS" then
     if ns._handlingSendSuccess then return end
     ns._handlingSendSuccess = true
-    if ns.Send and ns.Send.ResetState then ns.Send:ResetState() end
+    if ns.Send and ns.Send.OnSendSuccess then ns.Send:OnSendSuccess()
+    elseif ns.Send and ns.Send.ResetState then ns.Send:ResetState() end
     if ns.Panel and ns.Panel.OnSendSuccess then ns.Panel:OnSendSuccess() end
     ns._handlingSendSuccess = false
     return
@@ -573,7 +632,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "UI_ERROR_MESSAGE" then
-    if ns.Engine and ns.Engine.OnUIError then ns.Engine:OnUIError(arg1, arg2) end
+    local errMsg = type(arg2) == "string" and arg2 or (type(arg1) == "string" and arg1 or nil)
+    if ns.Engine and ns.Engine.OnUIError then ns.Engine:OnUIError(arg1, errMsg) end
+    if ns.Send and ns.Send.OnUIError then ns.Send:OnUIError(arg1, errMsg) end
     return
   end
 

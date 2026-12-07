@@ -102,6 +102,8 @@ local function makeToggleRow(parent, height, isHighlight, labelKey, getVal, setV
   row.label:SetPoint("LEFT", 8, 0)
   row.label:SetPoint("RIGHT", -32, 0)
   row.label:SetJustifyH("LEFT")
+  row.label:SetMaxLines(1)
+  row.label:SetWordWrap(false)
   row.label:SetTextColor(unpack(isHighlight and COLOR.gold or COLOR.cream))
   row.pmLabelKey = labelKey
 
@@ -119,10 +121,7 @@ local function makeToggleRow(parent, height, isHighlight, labelKey, getVal, setV
   chk.mark:SetTextColor(unpack(COLOR.green))
   row.chk = chk
 
-  row.pmStepChoice = function()
-    setVal(not getVal())
-    ns.Compat.PlaySound("click")
-  end
+  -- Intentionally no pmStepChoice: [A] toggles, while D-Pad Left/Right crosses cleanly between panes.
   row.pmRefresh = function()
     row.label:SetText(ns.L(labelKey))
     chk.mark:SetText(getVal() and "X" or "")
@@ -141,11 +140,13 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn)
   row.label:SetPoint("LEFT", 8, 0)
   row.label:SetPoint("RIGHT", -124, 0)
   row.label:SetJustifyH("LEFT")
+  row.label:SetMaxLines(1)
+  row.label:SetWordWrap(false)
   row.label:SetTextColor(unpack(COLOR.cream))
 
   local okP, pill = pcall(CreateFrame, "Frame", nil, row, "BackdropTemplate")
   if not okP or type(pill) ~= "table" then pill = CreateFrame("Frame", nil, row) end
-  pill:SetSize(106, 19)
+  pill:SetSize(106, 18)
   pill:SetPoint("RIGHT", -7, 0)
   if type(pill.SetBackdrop) == "function" then
     pill:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
@@ -154,6 +155,8 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn)
   end
   pill.text = setShadow(ns.Fonts:String(pill, "OVERLAY", "HighlightSmall"))
   pill.text:SetPoint("CENTER", 0, 0)
+  pill.text:SetMaxLines(1)
+  pill.text:SetWordWrap(false)
   pill.text:SetTextColor(unpack(COLOR.gold))
   row.pill = pill
 
@@ -169,28 +172,45 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn)
 end
 
 ------------------------------------------------------------------------
--- Reusable Profession Override Picker Popover (Dropdown + Custom Nick)
+-- Reusable Profession Override Picker Popover (Paginated Dropdown + Custom Nick)
 ------------------------------------------------------------------------
 
+local PICKER_PAGE_SIZE = 5
+
 local function buildOverridePicker(hostFrame, anchorParent, view)
+  local catcher = CreateFrame("Button", nil, UIParent)
+  catcher:SetAllPoints(UIParent)
+  catcher:SetFrameStrata("DIALOG")
+  catcher:SetFrameLevel((hostFrame:GetFrameLevel() or 10) + 35)
+  catcher:EnableMouse(true)
+  catcher:Hide()
+  catcher:SetScript("OnClick", function() view:ClosePicker() end)
+
   local okP, pop = pcall(CreateFrame, "Frame", nil, hostFrame, "BackdropTemplate")
   if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", nil, hostFrame) end
   pop:SetFrameStrata("DIALOG")
   pop:SetFrameLevel((hostFrame:GetFrameLevel() or 10) + 40)
-  pop:SetSize(256, 250)
-  pop:SetPoint("TOPRIGHT", anchorParent, "TOPRIGHT", -2, -22)
+  pop:SetSize(258, 266)
+  pop:SetPoint("TOPRIGHT", anchorParent, "TOPRIGHT", -2, -20)
   pop:EnableMouse(true)
+  pop:EnableMouseWheel(true)
   if type(pop.SetBackdrop) == "function" then
     pop:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
     pop:SetBackdropColor(0.10, 0.08, 0.05, 0.98)
     pop:SetBackdropBorderColor(0.84, 0.66, 0.28, 1)
   end
+  pop:SetScript("OnHide", function() catcher:Hide() end)
   pop:Hide()
+  pop.catcher = catcher
+  pop.altsList = {}
+  pop.page = 1
 
   pop.title = setShadow(ns.Fonts:String(pop, "OVERLAY", "NormalSmall"))
   pop.title:SetPoint("TOPLEFT", 8, -7)
   pop.title:SetPoint("RIGHT", -32, 0)
   pop.title:SetJustifyH("LEFT")
+  pop.title:SetMaxLines(1)
+  pop.title:SetWordWrap(false)
   pop.title:SetTextColor(unpack(COLOR.gold))
 
   local closeBtn = makeWoWButton(pop, 22, 18, "X", function()
@@ -199,7 +219,7 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   closeBtn:SetPoint("TOPRIGHT", -5, -5)
   closeBtn.pmPadFocus = false
 
-  local autoBtn = makeRowButton(pop, 24, true, function()
+  local autoBtn = makeRowButton(pop, 23, true, function()
     if pop.profKey then
       ns.SetProfessionOverride(pop.profKey, "")
       ns.Compat.PlaySound("click")
@@ -210,11 +230,15 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   autoBtn:SetPoint("TOPRIGHT", -6, -26)
   autoBtn.text = setShadow(ns.Fonts:String(autoBtn, "OVERLAY", "HighlightSmall"))
   autoBtn.text:SetPoint("LEFT", 7, 0)
+  autoBtn.text:SetPoint("RIGHT", -7, 0)
+  autoBtn.text:SetJustifyH("LEFT")
+  autoBtn.text:SetMaxLines(1)
+  autoBtn.text:SetWordWrap(false)
   autoBtn.text:SetTextColor(unpack(COLOR.gold))
   pop.autoBtn = autoBtn
 
   pop.altBtns = {}
-  for i = 1, 5 do
+  for i = 1, PICKER_PAGE_SIZE do
     local b = makeRowButton(pop, 23, false, function(selfBtn)
       if pop.profKey and selfBtn.pmAltName then
         if ns.db and not ns.db.overrideProfessionMails then
@@ -225,20 +249,51 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
       end
       view:ClosePicker()
     end)
-    b:SetPoint("TOPLEFT", 6, -54 - (i - 1) * 25)
-    b:SetPoint("TOPRIGHT", -6, -54 - (i - 1) * 25)
+    b:SetPoint("TOPLEFT", 6, -53 - (i - 1) * 25)
+    b:SetPoint("TOPRIGHT", -6, -53 - (i - 1) * 25)
     b.left = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
     b.left:SetPoint("LEFT", 7, 0)
-    b.left:SetPoint("RIGHT", -60, 0)
+    b.left:SetPoint("RIGHT", -64, 0)
     b.left:SetJustifyH("LEFT")
+    b.left:SetMaxLines(1)
+    b.left:SetWordWrap(false)
     b.right = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
     b.right:SetPoint("RIGHT", -7, 0)
     b.right:SetTextColor(unpack(COLOR.muted))
     pop.altBtns[i] = b
   end
 
+  pop.prevBtn = makeWoWButton(pop, 32, 18, "<", function()
+    view:StepPickerPage(-1)
+  end)
+  pop.prevBtn:SetPoint("TOPLEFT", 6, -180)
+  pop.prevBtn:Hide()
+
+  pop.nextBtn = makeWoWButton(pop, 32, 18, ">", function()
+    view:StepPickerPage(1)
+  end)
+  pop.nextBtn:SetPoint("TOPRIGHT", -6, -180)
+  pop.nextBtn:Hide()
+
+  pop.pageText = setShadow(ns.Fonts:String(pop, "OVERLAY", "HighlightSmall"))
+  pop.pageText:SetPoint("LEFT", pop.prevBtn, "RIGHT", 4, 0)
+  pop.pageText:SetPoint("RIGHT", pop.nextBtn, "LEFT", -4, 0)
+  pop.pageText:SetJustifyH("CENTER")
+  pop.pageText:SetTextColor(unpack(COLOR.muted))
+  pop.pageText:Hide()
+
+  pop:SetScript("OnMouseWheel", function(_, delta)
+    if #(pop.altsList or {}) > PICKER_PAGE_SIZE then
+      view:StepPickerPage(delta > 0 and -1 or 1)
+    end
+  end)
+
   pop.customLbl = setShadow(ns.Fonts:String(pop, "OVERLAY", "HighlightSmall"))
   pop.customLbl:SetPoint("BOTTOMLEFT", 8, 36)
+  pop.customLbl:SetPoint("BOTTOMRIGHT", -8, 36)
+  pop.customLbl:SetJustifyH("LEFT")
+  pop.customLbl:SetMaxLines(1)
+  pop.customLbl:SetWordWrap(false)
   pop.customLbl:SetTextColor(unpack(COLOR.cream))
 
   local okBox, editBg = pcall(CreateFrame, "Frame", nil, pop, "BackdropTemplate")
@@ -269,6 +324,11 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   local function commitCustom()
     if not pop.profKey then return end
     local txt = (edit:GetText() or ""):match("^%s*(.-)%s*$"):gsub("%s+", " ")
+    if txt ~= "" and ns.IsSelfName and ns.IsSelfName(txt) then
+      ns.Compat.PlaySound("warn")
+      pop.customLbl:SetText("|cffffaa44" .. ns.L("pickerSelfWarn") .. "|r")
+      return
+    end
     if txt ~= "" and ns.db and not ns.db.overrideProfessionMails then
       ns.db.overrideProfessionMails = true
     end
@@ -300,8 +360,9 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     picker = nil,
   }
 
-  -- LEFT PANE: Collection & Safety + Interface & Language (9 crisp gamepad rows)
+  -- LEFT PANE: Collection & Safety (8 rows) + Interface & Language (4 rows) = 12 rows fitting cleanly in 351px
   local secCol = makeSection(leftPane, ns.L("setSecCollection"))
+  secCol:SetHeight(14)
   secCol:SetPoint("TOPLEFT", 0, 0)
   secCol:SetPoint("TOPRIGHT", 0, 0)
   view.secCol = secCol
@@ -325,6 +386,9 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     { kind = "toggle", key = "setAutoOpenBags",
       get = function() return ns.db and ns.db.autoOpenBags ~= false end,
       set = function(v) ns.Set("autoOpenBags", v) end },
+    { kind = "toggle", key = "setAutoCollectMoney",
+      get = function() return ns.db and ns.db.autoCollectMoney == true end,
+      set = function(v) ns.Set("autoCollectMoney", v) end },
     { kind = "toggle", key = "setMoneyWhenFull",
       get = function() return ns.db and ns.db.moneyWhenFull ~= false end,
       set = function(v) ns.Set("moneyWhenFull", v) end },
@@ -333,28 +397,29 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       set = function(v) ns.Set("skipUnreadClean", v) end },
   }
 
-  local y = -18
+  local y = -16
   for _, d in ipairs(leftDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(leftPane, 25, d.key, d.step, d.fmt)
-      or makeToggleRow(leftPane, 25, false, d.key, d.get, d.set)
+      and makeStepperRow(leftPane, 24, d.key, d.step, d.fmt)
+      or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 28
+    y = y - 26
     view.rows[#view.rows + 1] = r
   end
 
   y = y - 3
   local secUI = makeSection(leftPane, ns.L("setSecAppearance"))
+  secUI:SetHeight(14)
   secUI:SetPoint("TOPLEFT", 0, y)
   secUI:SetPoint("TOPRIGHT", 0, y)
   view.secUI = secUI
-  y = y - 18
+  y = y - 16
 
   local uiDefs = {
     { kind = "step", key = "setLanguage",
       step = function(d)
-        local list = ns.LOCALE_LIST or { { code = "auto" }, { code = "enUS", label = "English" } }
+        local list = (ns.GetAvailableLocales and ns.GetAvailableLocales()) or ns.LOCALE_LIST or { { code = "auto" }, { code = "enUS", label = "English" } }
         local cur = ns.db and ns.db.language or "auto"
         local idx = 1
         for i, c in ipairs(list) do if c.code == cur then idx = i break end end
@@ -362,7 +427,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         ns.Set("language", list[idx].code)
       end,
       fmt = function()
-        local list = ns.LOCALE_LIST or {}
+        local list = (ns.GetAvailableLocales and ns.GetAvailableLocales()) or ns.LOCALE_LIST or {}
         local cur = ns.db and ns.db.language or "auto"
         for _, c in ipairs(list) do
           if c.code == cur then
@@ -377,60 +442,67 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     { kind = "toggle", key = "setAlwaysShowHints",
       get = function() return ns.db and ns.db.alwaysShowHints == true end,
       set = function(v) ns.Set("alwaysShowHints", v) end },
+    { kind = "toggle", key = "setPlaySound",
+      get = function() return ns.db and ns.db.playSound ~= false end,
+      set = function(v) ns.Set("playSound", v) end },
   }
 
   for _, d in ipairs(uiDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(leftPane, 25, d.key, d.step, d.fmt)
-      or makeToggleRow(leftPane, 25, false, d.key, d.get, d.set)
+      and makeStepperRow(leftPane, 24, d.key, d.step, d.fmt)
+      or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 28
+    y = y - 26
     view.rows[#view.rows + 1] = r
   end
 
-  -- RIGHT PANE: Profession Mail Routing + Override Profession Mails
+  -- RIGHT PANE: Profession Mail Routing + Override Profession Mails (9 rows @ 25px, 27px step -> 64px footer room)
   local secProf = makeSection(rightPane, ns.L("secProfRouting"))
+  secProf:SetHeight(14)
   secProf:SetPoint("TOPLEFT", 0, 0)
   secProf:SetPoint("TOPRIGHT", 0, 0)
   view.secProf = secProf
 
-  local masterOvr = makeToggleRow(rightPane, 27, true, "optOverrideProfMails",
+  local masterOvr = makeToggleRow(rightPane, 25, true, "optOverrideProfMails",
     function() return ns.db and ns.db.overrideProfessionMails == true end,
     function(v) ns.Set("overrideProfessionMails", v) end)
-  masterOvr:SetPoint("TOPLEFT", 0, -19)
-  masterOvr:SetPoint("TOPRIGHT", 0, -19)
+  masterOvr:SetPoint("TOPLEFT", 0, -17)
+  masterOvr:SetPoint("TOPRIGHT", 0, -17)
   view.rows[#view.rows + 1] = masterOvr
 
   view.picker = buildOverridePicker(hostFrame, rightPane, view)
 
-  local py = -51
+  local py = -46
   for _, prof in ipairs(ns.PROFESSIONS) do
-    local row = makeRowButton(rightPane, 27, false, function()
-      view:OpenPicker(prof.key)
+    local row
+    row = makeRowButton(rightPane, 25, false, function()
+      view:OpenPicker(prof.key, row)
     end)
     row:SetPoint("TOPLEFT", 0, py)
     row:SetPoint("TOPRIGHT", 0, py)
-    py = py - 30
+    py = py - 27
 
     local ico = row:CreateTexture(nil, "ARTWORK")
-    ico:SetSize(20, 20)
+    ico:SetSize(18, 18)
     ico:SetPoint("LEFT", 5, 0)
     ico:SetTexture(prof.icon)
     ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     row.ico = ico
 
     row.profText = setShadow(ns.Fonts:String(row, "OVERLAY", "HighlightSmall"))
-    row.profText:SetPoint("LEFT", ico, "RIGHT", 6, 0)
-    row.profText:SetWidth(82)
+    row.profText:SetPoint("LEFT", ico, "RIGHT", 5, 0)
+    row.profText:SetWidth(84)
     row.profText:SetJustifyH("LEFT")
+    row.profText:SetMaxLines(1)
+    row.profText:SetWordWrap(false)
     row.profText:SetTextColor(unpack(COLOR.gold))
 
     local okV, valBox = pcall(CreateFrame, "Frame", nil, row, "BackdropTemplate")
     if not okV or type(valBox) ~= "table" then valBox = CreateFrame("Frame", nil, row) end
     valBox:SetPoint("LEFT", row.profText, "RIGHT", 4, 0)
     valBox:SetPoint("RIGHT", -5, 0)
-    valBox:SetHeight(19)
+    valBox:SetHeight(18)
     if type(valBox.SetBackdrop) == "function" then
       valBox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       valBox:SetBackdropColor(0.08, 0.06, 0.04, 1)
@@ -440,6 +512,8 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     valBox.text:SetPoint("LEFT", 5, 0)
     valBox.text:SetPoint("RIGHT", -14, 0)
     valBox.text:SetJustifyH("LEFT")
+    valBox.text:SetMaxLines(1)
+    valBox.text:SetWordWrap(false)
     valBox.arrow = setShadow(ns.Fonts:String(valBox, "OVERLAY", "HighlightSmall"))
     valBox.arrow:SetPoint("RIGHT", -4, 0)
     valBox.arrow:SetText("v")
@@ -457,11 +531,65 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   view.hintText:SetWordWrap(true)
   view.hintText:SetTextColor(unpack(COLOR.ink))
 
-  function view:OpenPicker(profKey)
+  function view:RenderPickerPage()
+    local pop = self.picker
+    if not pop or not pop.profKey then return end
+    local prof = ns.PROFESSION_BY_KEY[pop.profKey]
+    if not prof then return end
+    local list = pop.altsList or {}
+    local totalPages = math.max(1, math.ceil(#list / PICKER_PAGE_SIZE))
+    pop.page = math.max(1, math.min(totalPages, pop.page or 1))
+    local startIdx = (pop.page - 1) * PICKER_PAGE_SIZE
+
+    for i = 1, #pop.altBtns do
+      local b = pop.altBtns[i]
+      local c = list[startIdx + i]
+      if c then
+        local hex = c.class and ns.Compat.ClassColorHex(c.class) or "f4ead5"
+        local rank = type(c.profs) == "table" and tonumber(c.profs[pop.profKey]) or nil
+        b.left:SetText("|cff" .. hex .. c.name .. "|r")
+        b.right:SetText(rank and (ns.L(prof.shortKey) .. " " .. rank) or "Alt")
+        b.pmAltName = c.name
+        b:Show()
+      else
+        b.pmAltName = nil
+        b:Hide()
+      end
+    end
+
+    local paged = totalPages > 1
+    pop.prevBtn:SetShown(paged)
+    pop.nextBtn:SetShown(paged)
+    pop.pageText:SetShown(paged)
+    if paged then
+      pop.prevBtn:SetEnabled(pop.page > 1)
+      pop.nextBtn:SetEnabled(pop.page < totalPages)
+      pop.pageText:SetText(string.format("%d / %d", pop.page, totalPages))
+    end
+  end
+
+  function view:StepPickerPage(delta)
+    local pop = self.picker
+    if not pop then return end
+    local totalPages = math.max(1, math.ceil(#(pop.altsList or {}) / PICKER_PAGE_SIZE))
+    local nextPage = math.max(1, math.min(totalPages, (pop.page or 1) + delta))
+    if nextPage == pop.page then return end
+    pop.page = nextPage
+    ns.Compat.PlaySound("click")
+    self:RenderPickerPage()
+    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+      local nodes = ns.Gamepad:CollectNodes(hostFrame)
+      if nodes[1] then ns.Gamepad:SelectNode(hostFrame, nodes[1]) end
+    end
+  end
+
+  function view:OpenPicker(profKey, anchorRow)
     local prof = ns.PROFESSION_BY_KEY[profKey]
     if not prof or not self.picker then return end
     local pop = self.picker
+    self.pickerAnchorRow = anchorRow or self.pickerAnchorRow
     pop.profKey = profKey
+    pop.page = 1
     pop.title:SetText(ns.Compat.IconMarkup(prof.icon, 14) .. " " .. ns.L(prof.labelKey))
     pop.autoBtn.text:SetText(ns.L("pickerAutoHighest"))
     pop.customLbl:SetText(ns.L("pickerCustomHint"))
@@ -473,30 +601,16 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     for _, c in ipairs(contacts) do
       if c.isAlt then altsOnly[#altsOnly + 1] = c end
     end
-    -- Sort alts with this profession (highest skill) to the top!
     table.sort(altsOnly, function(a, b)
       local ra = (type(a.profs) == "table" and tonumber(a.profs[profKey])) or 0
       local rb = (type(b.profs) == "table" and tonumber(b.profs[profKey])) or 0
       if ra ~= rb then return ra > rb end
-      return a.name:lower() < b.name:lower()
+      return ns.Compat.LowerUTF8(a.name) < ns.Compat.LowerUTF8(b.name)
     end)
+    pop.altsList = altsOnly
+    self:RenderPickerPage()
 
-    for i = 1, #pop.altBtns do
-      local b = pop.altBtns[i]
-      local c = altsOnly[i]
-      if c then
-        local hex = c.class and ns.Compat.ClassColorHex(c.class) or "f4ead5"
-        local rank = type(c.profs) == "table" and tonumber(c.profs[profKey]) or nil
-        b.left:SetText("|cff" .. hex .. c.name .. "|r")
-        b.right:SetText(rank and (ns.L(prof.shortKey) .. " " .. rank) or "Alt")
-        b.pmAltName = c.name
-        b:Show()
-      else
-        b.pmAltName = nil
-        b:Hide()
-      end
-    end
-
+    if pop.catcher then pop.catcher:Show() end
     pop:Show()
     hostFrame.pmPopup = pop
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
@@ -510,14 +624,19 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       if self.picker.customEdit and self.picker.customEdit:HasFocus() then
         self.picker.customEdit:ClearFocus()
       end
+      if self.picker.catcher then self.picker.catcher:Hide() end
       self.picker:Hide()
     end
     if hostFrame.pmPopup == self.picker then
       hostFrame.pmPopup = nil
     end
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
-      local nodes = ns.Gamepad:CollectNodes(hostFrame)
-      if nodes[1] then ns.Gamepad:SelectNode(hostFrame, nodes[1]) end
+      local target = (self.pickerAnchorRow and self.pickerAnchorRow:IsVisible()) and self.pickerAnchorRow or nil
+      if not target then
+        local nodes = ns.Gamepad:CollectNodes(hostFrame)
+        target = nodes[1]
+      end
+      if target then ns.Gamepad:SelectNode(hostFrame, target) end
     end
   end
 
@@ -537,7 +656,9 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         local route = ns.ResolveProfessionRecipient(prof.key)
         local rawOvr = ns.GetProfessionOverride(prof.key)
         if ovrEnabled and rawOvr then
-          local hex = route.class and ns.Compat.ClassColorHex(route.class) or "ffd966"
+          local hex = (route.selfOverride or (ns.IsSelfName and ns.IsSelfName(rawOvr)))
+            and "ffaa44"
+            or (route.class and ns.Compat.ClassColorHex(route.class) or "ffd966")
           r.valBox.text:SetText("|cff" .. hex .. rawOvr .. "|r")
         elseif route.recipient then
           local hex = route.class and ns.Compat.ClassColorHex(route.class) or "c8bca6"
@@ -558,10 +679,50 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   return view
 end
 
+function Settings:IsResetArmed()
+  return self.resetArmedUntil ~= nil and GetTime() < self.resetArmedUntil
+end
+
+function Settings:DisarmReset()
+  self.resetArmedUntil = 0
+end
+
+function Settings:HandleResetClick()
+  local now = GetTime()
+  if self:IsResetArmed() then
+    self:DisarmReset()
+    ns.ResetDefaults()
+    ns.Compat.PlaySound("done")
+    return
+  end
+  self.resetArmedUntil = now + 5
+  ns.Compat.PlaySound("warn")
+  self:RefreshStandaloneChrome()
+  if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+  if ns.ScheduleOnce then
+    ns.ScheduleOnce("settings_reset_confirm", 5.05, function()
+      Settings:DisarmReset()
+      Settings:RefreshStandaloneChrome()
+      if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+    end)
+  end
+end
+
+function Settings:ApplyStandaloneScale()
+  local w = self.window
+  if not w then return end
+  local scale = math.max(0.75, math.min(1.35, (ns.db and ns.db.panelScale or 100) / 100))
+  w:SetScale(scale)
+  if type(w.SetClampRectInsets) == "function" then
+    w:SetClampRectInsets(0, 0, 0, 0)
+  end
+end
+
 function Settings:Refresh()
   for _, v in ipairs(self.views) do
     v:Refresh()
   end
+  self:ApplyStandaloneScale()
   if self.window and self.window:IsShown() then
     self:RefreshStandaloneChrome()
   end
@@ -569,6 +730,8 @@ end
 
 function Settings:Relocalize()
   self:Refresh()
+  if self.optionsDesc then self.optionsDesc:SetText(ns.L("addonSummary")) end
+  if self.optionsOpenBtn then self.optionsOpenBtn:SetText(ns.L("btnOpenSettings")) end
 end
 
 ------------------------------------------------------------------------
@@ -599,12 +762,13 @@ function Settings:RefreshStandaloneChrome()
   if not w then return end
   if type(w.SetTitle) == "function" then w:SetTitle(ns.L("titleSettings"))
   elseif type(w.TitleText) == "table" then w.TitleText:SetText(ns.L("titleSettings")) end
+  ns.Fonts:ApplyTitle(w)
   local contacts = ns.GetContacts()
   local altsCount = 0
   for _, c in ipairs(contacts) do if c.isAlt then altsCount = altsCount + 1 end end
   w.stripText:SetText(string.format("|cffffd200PadMail|r v%s   |cffc8bca6%s|r   |cff5ceb6b%s|r",
     ns.VERSION, ns.RealmKey(), ns.L("settingsAltsCount", altsCount)))
-  local armed = self.resetArmedUntil and GetTime() < self.resetArmedUntil
+  local armed = self:IsResetArmed()
   w.resetBtn:SetText(armed and ns.L("resetArmedBtn") or ns.L("btnReset"))
   w.trayText:SetText(armed and ("|cffff6655" .. ns.L("resetArmedMsg") .. "|r") or ns.L("settingsTrayHint"))
 end
@@ -614,14 +778,25 @@ function Settings:EnsureStandalone()
   local ok, w = pcall(CreateFrame, "Frame", "PadMailSettingsWindow", UIParent, "ButtonFrameTemplate")
   if not ok or type(w) ~= "table" then w = CreateFrame("Frame", "PadMailSettingsWindow", UIParent) end
   w:SetSize(WIN_W, WIN_H)
-  w:SetPoint("CENTER")
+  local pos = ns.db and ns.db.window
+  if type(pos) == "table" and pos.point then
+    w:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+  else
+    w:SetPoint("CENTER")
+  end
   w:SetFrameStrata("DIALOG")
   w:SetClampedToScreen(true)
   w:SetMovable(true)
   w:EnableMouse(true)
   w:RegisterForDrag("LeftButton")
   w:SetScript("OnDragStart", function(selfFrame) selfFrame:StartMoving() end)
-  w:SetScript("OnDragStop", function(selfFrame) selfFrame:StopMovingOrSizing() end)
+  w:SetScript("OnDragStop", function(selfFrame)
+    selfFrame:StopMovingOrSizing()
+    if ns.db and type(selfFrame.GetPoint) == "function" then
+      local pt, _, relPt, x, y = selfFrame:GetPoint()
+      if pt then ns.db.window = { point = pt, relPoint = relPt, x = x, y = y } end
+    end
+  end)
   if type(ButtonFrameTemplate_HideButtonBar) == "function" then pcall(ButtonFrameTemplate_HideButtonBar, w) end
   if type(w.Inset) == "table" and type(w.Inset.Hide) == "function" then w.Inset:Hide() end
   if type(SetPortraitToTexture) == "function" and type(w.portrait) == "table" then
@@ -677,16 +852,7 @@ function Settings:EnsureStandalone()
   end
 
   w.resetBtn = makeWoWButton(tray, 110, 22, ns.L("btnReset"), function()
-    local now = GetTime()
-    if Settings.resetArmedUntil and now < Settings.resetArmedUntil then
-      Settings.resetArmedUntil = 0
-      ns.ResetDefaults()
-      ns.Compat.PlaySound("done")
-    else
-      Settings.resetArmedUntil = now + 5
-      ns.Compat.PlaySound("warn")
-      Settings:RefreshStandaloneChrome()
-    end
+    Settings:HandleResetClick()
   end)
   w.resetBtn:SetPoint("RIGHT", -5, 0)
 
@@ -715,6 +881,7 @@ function Settings:EnsureStandalone()
 
   w:SetScript("OnShow", function()
     w.pmPadActive = true
+    Settings:ApplyStandaloneScale()
     if not ns.Compat.InCombat() and type(w.EnableKeyboard) == "function" then
       pcall(w.EnableKeyboard, w, true)
       if type(w.SetPropagateKeyboardInput) == "function" then pcall(w.SetPropagateKeyboardInput, w, true) end
@@ -728,6 +895,7 @@ function Settings:EnsureStandalone()
   end)
   w:SetScript("OnHide", function()
     w.pmPadActive = false
+    Settings:DisarmReset()
     if w.view then w.view:ClosePicker() end
     if not ns.Compat.InCombat() and type(w.EnableKeyboard) == "function" then
       pcall(w.EnableKeyboard, w, false)
@@ -745,6 +913,7 @@ function Settings:EnsureStandalone()
 
   w:Hide()
   self.window = w
+  self:ApplyStandaloneScale()
   return w
 end
 
@@ -777,7 +946,7 @@ function Settings:RegisterOptionsLauncher()
   local panel = CreateFrame("Frame")
   panel.name = "PadMail"
 
-  local title = ns.Fonts:String(panel, "OVERLAY", "Title")
+  local title = ns.Fonts:String(panel, "OVERLAY", "NormalLarge")
   title:SetPoint("TOPLEFT", 16, -16)
   title:SetText("PadMail  v" .. ns.VERSION)
 
@@ -787,6 +956,7 @@ function Settings:RegisterOptionsLauncher()
   desc:SetJustifyH("LEFT")
   desc:SetWordWrap(true)
   desc:SetText(ns.L("addonSummary"))
+  self.optionsDesc = desc
 
   local openBtn = makeWoWButton(panel, 170, 26, ns.L("btnOpenSettings"), function()
     if HideUIPanel and SettingsPanel and SettingsPanel:IsShown() then
@@ -797,6 +967,7 @@ function Settings:RegisterOptionsLauncher()
     Settings:Open()
   end)
   openBtn:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -16)
+  self.optionsOpenBtn = openBtn
 
   if type(Settings) == "table" and _G.Settings and type(_G.Settings.RegisterCanvasLayoutCategory) == "function" then
     local okCat, cat = pcall(_G.Settings.RegisterCanvasLayoutCategory, panel, panel.name)

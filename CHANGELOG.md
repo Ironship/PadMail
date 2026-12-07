@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0
+
+- **Inbox & Batch Engine**:
+  - Fixed Cyrillic/UTF-8 Auction House sender matching using `Compat.LowerUTF8`.
+  - Unified expiring mail boundary checks (`Engine.IsExpiring`) across collection, warnings, inbox rows, and mail reader.
+  - Fixed 62-second infinite `CheckInbox` refresh loop when 50+ mails remain skipped (e.g., C.O.D. or full bags) and prevented premature refresh-wait cancellation.
+- **Inline Mail Reader**:
+  - Adaptive 16-slot attachment grid (`8x2 @ 36px` on Retail, `6x2 @ 44px` on Classic) eliminating bottom action button overlap.
+  - Added visible `^` / `v` scroll controls when message text overflows and single-line truncation on `From:`/`Subject:` headers.
+  - Added 4-second double-confirm C.O.D. item purchase guard (works on both mouse and gamepad `[A]`) and smart initial gamepad focus (`GetPreferredFocusNode`).
+- **Send Mail & Professions**:
+  - Added **Inscription** as a 9th profession (`3x3` profession grid on Send Mail and 9-row Profession Mail Routing in Settings).
+  - Enabled Retail **Reagent Bag #5** scanning, Warbound/Account-bound mailable item support, `GetItemInfoInstant` fallback for uncached items, and verified attachment count increments.
+  - Excluded spell reagents (`classID == 5`) from Trade Quick Attach; switching profession tiles now clears prior profession attachments cleanly.
+  - Added self-mail guard (UTF-8 & `Name-Realm` aware), 4-second double-press confirmation for gold/C.O.D. sends, deferred recent recipient recording until `MAIL_SEND_SUCCESS`, and live `UI_ERROR_MESSAGE` send failure feedback.
+  - Wrapped multiline message compose in a clipped `ScrollFrame`, paginated the `To:` dropdown (>6 contacts with `<`/`>`, mouse wheel, click-outside close, and `[x]` delete for recent contacts), fixed postage overlap, and added a `-1g` Quick Gold button.
+- **Settings, Fonts & Gamepad**:
+  - Fixed Settings D-Pad Left/Right trap on toggle rows so gamepad users cross smoothly between Left and Right panes; picker close now restores focus to the clicked profession row.
+  - Paginated Profession Override Picker (>5 alts), added self-override warning/rejection, exposed **Auto-collect money** and **Sound cues** toggles, and unified 5-second auto-disarm Reset Defaults across Tab 3 and `/pm`.
+  - Fixed CJK font probe false positives on Western clients (`Fonts:HasFontFile` / `CanRenderLocale` / `ns.GetAvailableLocales()`) and applied custom font objects to window titles (`PadMailPanel` & `/pm`).
+  - Synced `/pm` standalone window scale & saved position, auto-hid `/pm` when opening a mailbox, fixed `PadMailPanel` viewport clamping at 135% scale (keeping bottom tabs and gamepad prompt bar on screen), recursively disabled/restored phantom Blizzard `MailFrame`/`OpenMailFrame` child mouse hitboxes without taint, and fixed gamepad `[B]` (`PAD2`) escape from focused PadMail `EditBox`es.
+
 ## 0.3.0
 
 - Added **Auto-open bags at mailbox** (`autoOpenBags = true`, configurable in Settings), a **Bags** button in the bottom tray, and zero-taint gamepad **Bag Focus Mode** (`R3` / `RT` on Send Mail to browse Blizzard Bags or Baganator and return with `R3`/`LT`/click).

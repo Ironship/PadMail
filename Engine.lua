@@ -81,7 +81,7 @@ local function isAHMail(index, sender, subject)
     end
   end
   if type(sender) == "string" and sender ~= "" then
-    local low = sender:lower()
+    local low = ns.Compat.LowerUTF8(sender)
     if low:find("auction house", 1, true) or low:find("auktionshaus", 1, true)
         or low:find("dom aukcyjny", 1, true) or low:find("hôtel des ventes", 1, true)
         or low:find("casa de subastas", 1, true) or low:find("casa de leilões", 1, true)
@@ -92,6 +92,11 @@ local function isAHMail(index, sender, subject)
     end
   end
   return false, nil
+end
+
+function Engine.IsExpiring(daysLeft)
+  local limit = (ns.db and tonumber(ns.db.expiringDays)) or 3
+  return math.floor(tonumber(daysLeft) or 30) <= limit
 end
 
 ------------------------------------------------------------------------
@@ -153,8 +158,7 @@ local function matchesMode(m, mode)
   elseif mode == "money" then
     return m.money > 0
   elseif mode == "expiring" then
-    local limit = (ns.db and tonumber(ns.db.expiringDays)) or 3
-    return m.daysLeft <= limit
+    return Engine.IsExpiring(m.daysLeft)
   elseif mode == "ah" then
     return m.isAH
   end
@@ -187,7 +191,6 @@ function Engine:Scan()
     codCount = 0,
     freeSlots = ns.Compat.CountFreeBagSlots(),
   }
-  local expLimit = (ns.db and tonumber(ns.db.expiringDays)) or 3
 
   for i = 1, numItems do
     local m = readMail(i, scanScratch)
@@ -204,7 +207,7 @@ function Engine:Scan()
         end
         if m.money > 0 or m.hasItem > 0 then
           s.allEligible = s.allEligible + 1
-          if m.daysLeft <= expLimit then
+          if Engine.IsExpiring(m.daysLeft) then
             s.expiring = s.expiring + 1
           end
           if m.isAH then
@@ -284,6 +287,12 @@ function Engine:Finish(reason)
     if moneyDelta > 0 or items > 0 or deleted > 0 then
       summary = summary .. " " .. formatRunSummary(mode, moneyDelta, items, done, deleted)
     end
+  elseif reason == "more_skipped" then
+    local behind = math.max(0, (self.stats.totalItems or 0) - (self.stats.numItems or 0))
+    summary = ns.L("statusMoreSkipped", self.stats.numItems or 0, behind)
+    if moneyDelta > 0 or items > 0 or deleted > 0 then
+      summary = formatRunSummary(mode, moneyDelta, items, done, deleted) .. " " .. summary
+    end
   elseif reason == "closed" then
     summary = nil
   else
@@ -300,7 +309,7 @@ function Engine:Finish(reason)
       ns.Print(summary)
     end
     if reason ~= "closed" then
-      ns.Compat.PlaySound(hitLimit and "warn" or "done")
+      ns.Compat.PlaySound((hitLimit or reason == "more_skipped") and "warn" or "done")
     end
   end
 
@@ -391,11 +400,17 @@ function Engine:Step()
     if now >= self.refreshUntil then
       self.waitingRefresh = false
       self.lastWaitLeft = nil
+      self.awaitingRefreshResult = true
+      self.preRefreshDone = self.doneCount
+      self.preRefreshItems = self.itemsTaken
+      self.preRefreshNum = self.stats.numItems
       if type(CheckInbox) == "function" then
         self.lastRefreshCall = now
         pcall(CheckInbox)
       end
-      self.stepPending = false
+      self.stepPending = true
+      self.stepSentAt = now
+      self.currentAction = "refresh"
       if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     elseif left ~= self.lastWaitLeft then
       self.lastWaitLeft = left
@@ -440,18 +455,36 @@ function Engine:Step()
     if self.stats.totalItems > self.stats.numItems
         and (ns.db and ns.db.autoRefresh)
         and (not self.bagsHitLimit or (ns.db.moneyWhenFull and self.mode ~= "clean")) then
+      -- Guard against infinite 62s loop: server CheckInbox cannot load mail #51 when all 50 visible slots
+      -- remain occupied (e.g. Take Only Money leaving item mails, or 50 C.O.D./skipped mails), nor if a
+      -- prior refresh yielded zero new eligible actions.
+      local noProgressAfterRefresh = self.awaitingRefreshResult
+        and self.doneCount == (self.preRefreshDone or 0)
+        and self.itemsTaken == (self.preRefreshItems or 0)
+      if self.stats.numItems >= 50 or noProgressAfterRefresh then
+        self.awaitingRefreshResult = false
+        self:Finish("more_skipped")
+        return
+      end
+
       local lastRef = self.lastRefreshCall or 0
       if now - lastRef >= REFRESH_COOLDOWN and type(CheckInbox) == "function" then
         self.lastRefreshCall = now
         self.waitingRefresh = false
+        self.awaitingRefreshResult = true
+        self.preRefreshDone = self.doneCount
+        self.preRefreshItems = self.itemsTaken
+        self.preRefreshNum = self.stats.numItems
         self.stepPending = true
         self.stepSentAt = now
+        self.currentAction = "refresh"
         pcall(CheckInbox)
         self.statusText = ns.L("statusWaitingRefresh", 1)
         if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
         return
       else
         self.waitingRefresh = true
+        self.preRefreshNum = self.stats.numItems
         self.refreshUntil = math.max(now + 2, lastRef + REFRESH_COOLDOWN)
         self.statusText = ns.L("statusWaitingRefresh", math.ceil(self.refreshUntil - now))
         if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
@@ -461,6 +494,8 @@ function Engine:Step()
     self:Finish("done")
     return
   end
+
+  self.awaitingRefreshResult = false
 
   self.lastActionTime = now
   self.stepPending = true
@@ -529,6 +564,10 @@ function Engine:Start(mode)
   self.running = true
   self.mode = mode
   self.waitingRefresh = false
+  self.awaitingRefreshResult = false
+  self.preRefreshDone = 0
+  self.preRefreshItems = 0
+  self.preRefreshNum = 0
   self.stepPending = false
   self.useSlotBySlot = false
   self.bagsHitLimit = false
@@ -567,7 +606,7 @@ end
 function Engine:OnInboxUpdate()
   self:Scan()
   if self.running then
-    if self.waitingRefresh and self.stats.numItems > 0 then
+    if self.waitingRefresh and self.stats.numItems > (self.preRefreshNum or 0) then
       self.waitingRefresh = false
     end
     if self.stepPending then

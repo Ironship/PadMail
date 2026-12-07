@@ -122,6 +122,21 @@ local function isDescendantOf(frame, ancestor)
   return false
 end
 
+-- Returns the currently focused EditBox if it belongs to our active PadMail frame.
+local function focusedPadMailEditBox()
+  if ns.Compat.InCombat() or ns.Compat.ConsolePortActive() or ns.Compat.OnScreenKeyboardOpen() then
+    return nil
+  end
+  if type(GetCurrentKeyBoardFocus) ~= "function" then return nil end
+  local focus = GetCurrentKeyBoardFocus()
+  if not focus then return nil end
+  local target = Gamepad:ActiveTarget()
+  if target and isDescendantOf(focus, target) then
+    return focus
+  end
+  return nil
+end
+
 -- Never let Blizzard's hidden SendMailNameEditBox steal keyboard focus and disable PadMail's controller!
 local function hasRealKeyboardFocus()
   if type(GetCurrentKeyBoardFocus) ~= "function" then return false end
@@ -217,7 +232,16 @@ function Gamepad:EnsureCatcher()
       c:SetScript("OnGamePadButtonDown", function(selfFrame, key)
         if ns.Compat.InCombat() then return end
         local handled = false
-        if not shouldYieldPad() and HANDLED_KEYS[key] then
+        local editFocus = focusedPadMailEditBox()
+        if editFocus then
+          -- Only intercept [B] (PAD2) to escape a focused PadMail EditBox without soft-locking gamepad users.
+          if key == "PAD2" then
+            if type(editFocus.ClearFocus) == "function" then pcall(editFocus.ClearFocus, editFocus) end
+            Gamepad.escapedEditAt = GetTime()
+            Gamepad:SyncBridge()
+            handled = true
+          end
+        elseif not shouldYieldPad() and HANDLED_KEYS[key] then
           handled = Gamepad:DispatchKey(key, "catcher") or true
         end
         if type(selfFrame.SetPropagateKeyboardInput) == "function" then
@@ -226,7 +250,12 @@ function Gamepad:EnsureCatcher()
       end)
       c:SetScript("OnGamePadButtonUp", function(selfFrame, key)
         if ns.Compat.InCombat() then return end
-        local swallow = (not shouldYieldPad()) and (HANDLED_KEYS[key] ~= nil)
+        local swallow = false
+        if key == "PAD2" and Gamepad.escapedEditAt and (GetTime() - Gamepad.escapedEditAt) < 0.35 then
+          swallow = true
+        elseif (not shouldYieldPad()) and (HANDLED_KEYS[key] ~= nil) then
+          swallow = true
+        end
         if type(selfFrame.SetPropagateKeyboardInput) == "function" then
           pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, not swallow)
         end
@@ -273,7 +302,8 @@ function Gamepad:EnsureCatcher()
   return self.catcher
 end
 
-function Gamepad:SyncCatcher(wanted)
+function Gamepad:SyncCatcher(wantedButtons, wantedStick)
+  if wantedStick == nil then wantedStick = wantedButtons end
   if ns.Compat.InCombat() then
     if self.catcher then
       if type(self.catcher.EnableGamePadButton) == "function" then pcall(self.catcher.EnableGamePadButton, self.catcher, false) end
@@ -286,27 +316,28 @@ function Gamepad:SyncCatcher(wanted)
     return
   end
 
-  if wanted then
+  if wantedButtons then
     self:EnsureCatcher()
     if not self.catcher:IsShown() then
       self.catcher:Show()
       if type(self.catcher.EnableGamePadButton) == "function" then pcall(self.catcher.EnableGamePadButton, self.catcher, true) end
       if type(self.catcher.SetPropagateKeyboardInput) == "function" then pcall(self.catcher.SetPropagateKeyboardInput, self.catcher, true) end
     end
+  elseif self.catcher and self.catcher:IsShown() then
+    if type(self.catcher.EnableGamePadButton) == "function" then pcall(self.catcher.EnableGamePadButton, self.catcher, false) end
+    self.catcher:Hide()
+  end
+
+  if wantedStick then
+    self:EnsureCatcher()
     if not self.stickBlocker:IsShown() then
       if type(self.stickBlocker.SetPropagateKeyboardInput) == "function" then pcall(self.stickBlocker.SetPropagateKeyboardInput, self.stickBlocker, false) end
       self.stickBlocker:Show()
       if type(self.stickBlocker.EnableGamePadStick) == "function" then pcall(self.stickBlocker.EnableGamePadStick, self.stickBlocker, true) end
     end
-  else
-    if self.catcher and self.catcher:IsShown() then
-      if type(self.catcher.EnableGamePadButton) == "function" then pcall(self.catcher.EnableGamePadButton, self.catcher, false) end
-      self.catcher:Hide()
-    end
-    if self.stickBlocker and self.stickBlocker:IsShown() then
-      if type(self.stickBlocker.EnableGamePadStick) == "function" then pcall(self.stickBlocker.EnableGamePadStick, self.stickBlocker, false) end
-      self.stickBlocker:Hide()
-    end
+  elseif self.stickBlocker and self.stickBlocker:IsShown() then
+    if type(self.stickBlocker.EnableGamePadStick) == "function" then pcall(self.stickBlocker.EnableGamePadStick, self.stickBlocker, false) end
+    self.stickBlocker:Hide()
   end
 end
 
@@ -469,8 +500,10 @@ function Gamepad:SyncBridge()
   self:HookOnScreenKeyboard()
   if ns.Compat.InCombat() then return end
   local target = self:ActiveTarget()
-  local wanted = (target ~= nil) and ns.Compat.IsGamepadMode() and (not shouldYieldPad())
-  self:SyncCatcher(wanted)
+  local isPad = (target ~= nil) and ns.Compat.IsGamepadMode()
+  local wanted = isPad and (not shouldYieldPad())
+  local wantedEscapeOnly = isPad and (not wanted) and (focusedPadMailEditBox() ~= nil)
+  self:SyncCatcher(wanted or wantedEscapeOnly, wanted)
   if wanted then
     local pad = self:EnsureBridge()
     if pad then

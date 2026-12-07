@@ -139,24 +139,57 @@ local function makeEditBox(parent, height, multiLine)
     end
   end
 
-  local edit = CreateFrame("EditBox", nil, box)
-  edit:SetPoint("TOPLEFT", 7, multiLine and -6 or -2)
-  edit:SetPoint("BOTTOMRIGHT", -7, multiLine and 6 or 2)
-  edit:SetAutoFocus(false)
+  local edit
   if multiLine then
+    -- Clip multiline compose body inside a ScrollFrame so 500-char letters never bleed onto Attachments.
+    local scroll = CreateFrame("ScrollFrame", nil, box)
+    scroll:SetPoint("TOPLEFT", 6, -5)
+    scroll:SetPoint("BOTTOMRIGHT", -6, 5)
+    scroll:EnableMouseWheel(true)
+
+    edit = CreateFrame("EditBox", nil, scroll)
+    edit:SetWidth(350)
     edit:SetMultiLine(true)
     edit:SetMaxLetters(500)
+    edit:SetAutoFocus(false)
     edit:SetFontObject(ns.Fonts.object.HighlightSmall or GameFontHighlightSmall)
     edit:SetTextColor(0.16, 0.09, 0.03)
+    scroll:SetScrollChild(edit)
+
+    scroll:SetScript("OnSizeChanged", function(_, w)
+      if w and w > 40 then edit:SetWidth(w - 4) end
+    end)
+    scroll:SetScript("OnMouseWheel", function(s, delta)
+      local cur = s:GetVerticalScroll() or 0
+      local mx = math.max(0, (edit:GetHeight() or 0) - (s:GetHeight() or 0))
+      s:SetVerticalScroll(math.max(0, math.min(mx, cur - (delta or 0) * 18)))
+    end)
+    edit:SetScript("OnCursorChanged", function(_, _, y, _, h)
+      local viewH = scroll:GetHeight() or 60
+      local cur = scroll:GetVerticalScroll() or 0
+      local cursorTop = -(y or 0)
+      local cursorBot = cursorTop + (h or 14)
+      if cursorTop < cur then
+        scroll:SetVerticalScroll(math.max(0, cursorTop))
+      elseif cursorBot > cur + viewH then
+        scroll:SetVerticalScroll(math.max(0, cursorBot - viewH))
+      end
+    end)
+    box:EnableMouse(true)
+    box:SetScript("OnMouseDown", function() edit:SetFocus() end)
+    box.scroll = scroll
   else
+    edit = CreateFrame("EditBox", nil, box)
+    edit:SetPoint("TOPLEFT", 7, -2)
+    edit:SetPoint("BOTTOMRIGHT", -7, 2)
+    edit:SetAutoFocus(false)
     edit:SetMaxLetters(64)
     edit:SetFontObject(ns.Fonts.object.HighlightSmall or GameFontHighlightSmall)
     edit:SetTextColor(0.96, 0.92, 0.84)
-  end
-  edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  if not multiLine then
     edit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   end
+
+  edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   edit:SetScript("OnEditFocusGained", function()
     if type(box.SetBackdropBorderColor) == "function" then
       box:SetBackdropBorderColor(1, 0.85, 0.30, 1)
@@ -298,14 +331,19 @@ local function makeAltRow(parent, onClick)
   btn.nameText = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
   btn.nameText:SetPoint("LEFT", 9, 0)
   btn.nameText:SetJustifyH("LEFT")
+  btn.nameText:SetWordWrap(false)
+  if type(btn.nameText.SetMaxLines) == "function" then btn.nameText:SetMaxLines(1) end
   btn.tag = setShadow(ns.Fonts:String(btn, "OVERLAY", "DisableSmall"))
   btn.tag:SetPoint("RIGHT", -9, 0)
+  btn.tag:SetJustifyH("RIGHT")
+  btn.tag:SetWordWrap(false)
+  if type(btn.tag.SetMaxLines) == "function" then btn.tag:SetMaxLines(1) end
   btn.nameText:SetPoint("RIGHT", btn.tag, "LEFT", -6, 0)
   btn.pmHideFocusGlyph = true
   btn.pmShowArrow = true
 
   btn:SetScript("OnEnter", function(self)
-    if not self.pmContactName then return end
+    if not self.pmContactName and not self.pmAlwaysHover then return end
     if type(self.SetBackdropColor) == "function" then
       self:SetBackdropColor(unpack(COLOR.rowHov))
       self:SetBackdropBorderColor(1, 0.85, 0.30, 1)
@@ -316,7 +354,7 @@ local function makeAltRow(parent, onClick)
     end
   end)
   btn:SetScript("OnLeave", function(self)
-    if not self.pmContactName then return end
+    if not self.pmContactName and not self.pmAlwaysHover then return end
     if type(self.SetBackdropColor) == "function" then
       self:SetBackdropColor(unpack(COLOR.rowBg))
       self:SetBackdropBorderColor(unpack(COLOR.rowBd))
@@ -382,35 +420,70 @@ local function hideMailFrameTooltip()
   end
 end
 
+local function disableTreeMouse(root, saved)
+  if type(root) ~= "table" then return end
+  local function visit(node)
+    if type(node) ~= "table" then return end
+    if not (type(node.IsProtected) == "function" and node:IsProtected()) then
+      if type(node.EnableMouse) == "function" then
+        local wasEnabled = (type(node.IsMouseEnabled) ~= "function") or node:IsMouseEnabled()
+        if wasEnabled and not saved[node] then
+          saved[node] = true
+          pcall(node.EnableMouse, node, false)
+        end
+      end
+    end
+    if type(node.GetChildren) == "function" then
+      for _, child in ipairs({ node:GetChildren() }) do
+        visit(child)
+      end
+    end
+  end
+  visit(root)
+end
+
+local function restoreTreeMouse(saved)
+  if type(saved) ~= "table" then return end
+  for node in pairs(saved) do
+    if type(node) == "table" and type(node.EnableMouse) == "function"
+        and not (type(node.IsProtected) == "function" and node:IsProtected()) then
+      pcall(node.EnableMouse, node, true)
+    end
+    saved[node] = nil
+  end
+end
+
 function Panel:SuppressBlizzardMail(suppress)
   local mail = _G.MailFrame
   local openMail = _G.OpenMailFrame
+  self.suppressedMouseFrames = self.suppressedMouseFrames or {}
   if suppress then
     self.blizzardSuppressed = true
     if type(mail) == "table" then
       mail:SetAlpha(0)
-      if not ns.Compat.InCombat() and type(mail.EnableMouse) == "function" then
-        pcall(mail.EnableMouse, mail, false)
+      if not ns.Compat.InCombat() then
+        disableTreeMouse(mail, self.suppressedMouseFrames)
       end
     end
     if type(openMail) == "table" then
       openMail:SetAlpha(0)
-      if not ns.Compat.InCombat() and type(openMail.EnableMouse) == "function" then
-        pcall(openMail.EnableMouse, openMail, false)
+      if not ns.Compat.InCombat() then
+        disableTreeMouse(openMail, self.suppressedMouseFrames)
       end
     end
     hideMailFrameTooltip()
   elseif self.blizzardSuppressed then
     self.blizzardSuppressed = false
+    restoreTreeMouse(self.suppressedMouseFrames)
     if type(mail) == "table" then
       mail:SetAlpha(1)
-      if not ns.Compat.InCombat() and type(mail.EnableMouse) == "function" then
+      if type(mail.EnableMouse) == "function" and not (type(mail.IsProtected) == "function" and mail:IsProtected()) then
         pcall(mail.EnableMouse, mail, true)
       end
     end
     if type(openMail) == "table" then
       openMail:SetAlpha(1)
-      if not ns.Compat.InCombat() and type(openMail.EnableMouse) == "function" then
+      if type(openMail.EnableMouse) == "function" and not (type(openMail.IsProtected) == "function" and openMail:IsProtected()) then
         pcall(openMail.EnableMouse, openMail, true)
       end
     end
@@ -478,8 +551,12 @@ function Panel:OnReaderToggled(open)
   if self.inboxListBox then self.inboxListBox:SetShown(not open) end
   if self.frame then
     ns.Gamepad:ClearSelection()
-    local nodes = ns.Gamepad:CollectNodes(self.frame)
-    if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+    local target = open and ns.Reader and ns.Reader.GetPreferredFocusNode and ns.Reader:GetPreferredFocusNode()
+    if not target then
+      local nodes = ns.Gamepad:CollectNodes(self.frame)
+      target = nodes[1]
+    end
+    if target then ns.Gamepad:SelectNode(self.frame, target) end
   end
   self:UpdatePromptBar()
 end
@@ -503,7 +580,7 @@ function Panel:SubmitSendMail()
   local body = self.sendUI.bodyEdit:GetText()
   local ok, msg = ns.Send:Submit(target, subj, body)
   self.sendFeedback = msg
-  self:UpdateTrayText()
+  self:Refresh()
   return ok
 end
 
@@ -536,14 +613,12 @@ function Panel:HandleCleanClick()
   self.cleanArmedUntil = now + 4.0
   ns.Compat.PlaySound("click")
   self:Refresh()
-  if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
-    C_Timer.After(4.1, function()
-      if Panel.cleanArmedUntil > 0 and GetTime() >= Panel.cleanArmedUntil then
-        Panel.cleanArmedUntil = 0
-        Panel:Refresh()
-      end
-    end)
-  end
+  ns.ScheduleOnce("clean_confirm", 4.1, function()
+    if Panel.cleanArmedUntil > 0 and GetTime() >= Panel.cleanArmedUntil then
+      Panel.cleanArmedUntil = 0
+      Panel:Refresh()
+    end
+  end)
 end
 
 local TAB_ORDER = { "inbox", "send", "settings" }
@@ -565,7 +640,7 @@ function Panel:SelectTab(tab)
   self:CloseActivePopup()
   self.activeTab = tab
   self.cleanArmedUntil = 0
-  self.resetArmedUntil = 0
+  if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
   if tab ~= "inbox" and ns.Reader and ns.Reader:IsOpen() then
     ns.Reader:Close()
   end
@@ -838,6 +913,9 @@ local function updateProfBanner(profKey)
     end
     sr.profBanner.head:SetText("|cffffd966" .. profName .. "|r  ->  |cff" .. hex .. route.recipient .. "|r" .. suffix)
     sr.profBanner.sub:SetText(ns.L("profBannerHint", profName))
+  elseif route.isSelfOverride then
+    sr.profBanner.head:SetText("|cffffad2e" .. ns.L("profBannerSelfOvr", route.overrideName or "") .. "|r")
+    sr.profBanner.sub:SetText(ns.L("profBannerNoAltSub", profName))
   elseif route.selfRank then
     sr.profBanner.head:SetText("|cffd9b066" .. ns.L("profBannerSelfOnly", profName, route.selfRank) .. "|r")
     sr.profBanner.sub:SetText(ns.L("profBannerNoAltSub", profName))
@@ -847,15 +925,22 @@ local function updateProfBanner(profKey)
   end
 end
 
+local TO_PAGE_SIZE = 6
+
 function Panel:PopulateToDropdown()
   local ui = self.sendUI
   if not ui or not ui.toMenu then return end
   local menu = ui.toMenu
   local contacts = ns.GetContacts()
+  local total = #contacts
+  local maxPage = math.max(1, math.ceil(total / TO_PAGE_SIZE))
+  menu.page = math.max(1, math.min(maxPage, menu.page or 1))
+  local startIdx = (menu.page - 1) * TO_PAGE_SIZE
+
   local shown = 0
   for i = 1, #menu.rows do
     local row = menu.rows[i]
-    local c = contacts[i]
+    local c = contacts[startIdx + i]
     if c then
       shown = shown + 1
       local hex = c.class and ns.Compat.ClassColorHex(c.class) or "f4ead5"
@@ -868,17 +953,39 @@ function Panel:PopulateToDropdown()
         row.tag:SetText(c.isAlt and "Alt" or "")
       end
       row.pmContactName = c.name
+      if row.delBtn then
+        local showDel = not c.isAlt
+        row.delBtn.pmDelName = showDel and c.name or nil
+        row.delBtn:SetShown(showDel)
+        row.tag:ClearAllPoints()
+        row.tag:SetPoint("RIGHT", showDel and -26 or -9, 0)
+      end
       row:Show()
     else
       row.pmContactName = nil
+      if row.delBtn then row.delBtn:Hide() end
       row:Hide()
     end
   end
   menu.emptyText:SetText(ns.L("toDropdownEmpty"))
-  menu.emptyText:SetShown(shown == 0)
+  menu.emptyText:SetShown(total == 0)
   menu.manualBtn.label:SetText(ns.L("toDropdownManual"))
+
+  local showPager = maxPage > 1
+  if menu.prevBtn and menu.nextBtn and menu.pageLbl then
+    menu.prevBtn:SetShown(showPager)
+    menu.nextBtn:SetShown(showPager)
+    menu.pageLbl:SetShown(showPager)
+    if showPager then
+      menu.prevBtn:SetEnabled(menu.page > 1)
+      menu.nextBtn:SetEnabled(menu.page < maxPage)
+      menu.pageLbl:SetText(string.format("%d/%d", menu.page, maxPage))
+    end
+  end
+
   local rowsH = shown > 0 and (shown * 25 + 6) or 34
-  menu:SetHeight(rowsH + 30)
+  local pagerH = showPager and 24 or 0
+  menu:SetHeight(rowsH + pagerH + 30)
 end
 
 function Panel:ToggleToDropdown(forceState)
@@ -887,7 +994,9 @@ function Panel:ToggleToDropdown(forceState)
   local want = forceState
   if want == nil then want = not ui.toMenu:IsShown() end
   if want then
+    ui.toMenu.page = 1
     self:PopulateToDropdown()
+    if ui.toMenuCatcher then ui.toMenuCatcher:Show() end
     ui.toMenu:Show()
     self.frame.pmPopup = ui.toMenu
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
@@ -896,6 +1005,7 @@ function Panel:ToggleToDropdown(forceState)
     end
   else
     ui.toMenu:Hide()
+    if ui.toMenuCatcher then ui.toMenuCatcher:Hide() end
     if self.frame.pmPopup == ui.toMenu then self.frame.pmPopup = nil end
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       local nodes = ns.Gamepad:CollectNodes(self.frame)
@@ -918,6 +1028,10 @@ local function buildSendPanes(leftPane, rightPane)
 
   local postageText = ns.Fonts:String(leftPane, "OVERLAY", "NormalSmall")
   postageText:SetPoint("TOPRIGHT", -2, -6)
+  postageText:SetWidth(112)
+  postageText:SetJustifyH("RIGHT")
+  postageText:SetWordWrap(false)
+  if type(postageText.SetMaxLines) == "function" then postageText:SetMaxLines(1) end
   postageText:SetTextColor(unpack(COLOR.ink))
   ui.postageText = postageText
 
@@ -934,15 +1048,31 @@ local function buildSendPanes(leftPane, rightPane)
   toBox:SetPoint("RIGHT", toDropBtn, "LEFT", -2, 0)
   ui.toEdit = toEdit
 
-  -- Floating To: Alts & Contacts Dropdown (supports D-Pad, [A] select, [Y] favorite, manual typing)
+  -- Click-outside transparent catcher to close the To: dropdown cleanly on mouse click outside.
+  local catcher = CreateFrame("Button", nil, UIParent)
+  catcher:SetAllPoints(UIParent)
+  catcher:SetFrameStrata("DIALOG")
+  catcher:SetFrameLevel((Panel.frame:GetFrameLevel() or 45) + 38)
+  catcher:EnableMouse(true)
+  catcher:Hide()
+  catcher:SetScript("OnClick", function() Panel:ToggleToDropdown(false) end)
+  ui.toMenuCatcher = catcher
+
+  -- Floating To: Alts & Contacts Dropdown (scrollable >6 rows, [A] select, [Y] favorite, [x] remove recent, manual typing)
   local okM, menu = pcall(CreateFrame, "Frame", nil, Panel.frame, "BackdropTemplate")
   if not okM or type(menu) ~= "table" then menu = CreateFrame("Frame", nil, Panel.frame) end
+  menu:SetScript("OnHide", function() catcher:Hide() end)
   menu:SetFrameStrata("DIALOG")
   menu:SetFrameLevel((Panel.frame:GetFrameLevel() or 45) + 40)
-  menu:SetWidth(252)
+  menu:SetWidth(264)
   menu:SetHeight(160)
   menu:SetPoint("TOPLEFT", toBox, "BOTTOMLEFT", 0, -2)
   menu:EnableMouse(true)
+  menu:EnableMouseWheel(true)
+  menu:SetScript("OnMouseWheel", function(m, delta)
+    m.page = (m.page or 1) + ((delta or 0) > 0 and -1 or 1)
+    Panel:PopulateToDropdown()
+  end)
   if type(menu.SetBackdrop) == "function" then
     menu:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
     menu:SetBackdropColor(0.09, 0.07, 0.05, 0.98)
@@ -950,7 +1080,7 @@ local function buildSendPanes(leftPane, rightPane)
   end
   menu:Hide()
   menu.rows = {}
-  for i = 1, 6 do
+  for i = 1, TO_PAGE_SIZE do
     local r = makeAltRow(menu, function(selfBtn, mouseBtn)
       if not selfBtn.pmContactName then return end
       if mouseBtn == "RightButton" then
@@ -968,6 +1098,33 @@ local function buildSendPanes(leftPane, rightPane)
     r:SetHeight(23)
     r:SetPoint("TOPLEFT", 5, -(5 + (i - 1) * 25))
     r:SetPoint("TOPRIGHT", -5, -(5 + (i - 1) * 25))
+    local del = CreateFrame("Button", nil, r)
+    del:SetSize(18, 18)
+    del:SetPoint("RIGHT", -4, 0)
+    del.pmSkipPad = true
+    del.lbl = setShadow(ns.Fonts:String(del, "OVERLAY", "HighlightSmall"))
+    del.lbl:SetPoint("CENTER", 0, 0)
+    del.lbl:SetText("|cffff6666x|r")
+    del:SetScript("OnEnter", function(selfDel)
+      selfDel.lbl:SetText("|cffffaaaaX|r")
+      Panel.hoverTip = ns.L("toDropdownRemoveTip")
+      Panel:UpdateTrayText()
+    end)
+    del:SetScript("OnLeave", function(selfDel)
+      selfDel.lbl:SetText("|cffff6666x|r")
+      if Panel.hoverTip == ns.L("toDropdownRemoveTip") then
+        Panel.hoverTip = nil
+        Panel:UpdateTrayText()
+      end
+    end)
+    del:SetScript("OnClick", function(selfDel)
+      if selfDel.pmDelName and ns.RemoveRecentRecipient(selfDel.pmDelName) then
+        ns.Compat.PlaySound("click")
+        Panel:PopulateToDropdown()
+      end
+    end)
+    del:Hide()
+    r.delBtn = del
     menu.rows[i] = r
   end
   menu.emptyText = setShadow(ns.Fonts:String(menu, "OVERLAY", "HighlightSmall"))
@@ -977,11 +1134,33 @@ local function buildSendPanes(leftPane, rightPane)
   menu.emptyText:SetTextColor(unpack(COLOR.muted))
   menu.emptyText:Hide()
 
+  menu.prevBtn = makeWoWButton(menu, 42, 20, "<", function()
+    menu.page = (menu.page or 1) - 1
+    Panel:PopulateToDropdown()
+    ns.Compat.PlaySound("click")
+  end)
+  menu.prevBtn:SetPoint("BOTTOMLEFT", 5, 30)
+  menu.prevBtn:Hide()
+
+  menu.nextBtn = makeWoWButton(menu, 42, 20, ">", function()
+    menu.page = (menu.page or 1) + 1
+    Panel:PopulateToDropdown()
+    ns.Compat.PlaySound("click")
+  end)
+  menu.nextBtn:SetPoint("BOTTOMRIGHT", -5, 30)
+  menu.nextBtn:Hide()
+
+  menu.pageLbl = setShadow(ns.Fonts:String(menu, "OVERLAY", "HighlightSmall"))
+  menu.pageLbl:SetPoint("BOTTOM", 0, 34)
+  menu.pageLbl:SetTextColor(unpack(COLOR.muted))
+  menu.pageLbl:Hide()
+
   local manualBtn = makeAltRow(menu, function()
     Panel:ToggleToDropdown(false)
     ui.toEdit:SetFocus()
     ns.Gamepad:SyncBridge()
   end)
+  manualBtn.pmAlwaysHover = true
   manualBtn:SetHeight(22)
   manualBtn:SetPoint("BOTTOMLEFT", 5, 5)
   manualBtn:SetPoint("BOTTOMRIGHT", -5, 5)
@@ -1110,15 +1289,15 @@ local function buildSendPanes(leftPane, rightPane)
   for i, prof in ipairs(ns.PROFESSIONS) do
     local okT, tile = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
     if not okT or type(tile) ~= "table" then tile = CreateFrame("Button", nil, rightPane) end
-    tile:SetSize(58, 52)
+    tile:SetSize(84, 44)
     if type(tile.SetBackdrop) == "function" then
       tile:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       tile:SetBackdropColor(unpack(COLOR.rowBg))
       tile:SetBackdropBorderColor(unpack(COLOR.rowBd))
     end
     tile.ico = tile:CreateTexture(nil, "ARTWORK")
-    tile.ico:SetSize(26, 26)
-    tile.ico:SetPoint("TOP", 0, -6)
+    tile.ico:SetSize(22, 22)
+    tile.ico:SetPoint("TOP", 0, -4)
     tile.ico:SetTexture(prof.icon)
     tile.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 
@@ -1129,9 +1308,11 @@ local function buildSendPanes(leftPane, rightPane)
     tile.dot:Hide()
 
     tile.lbl = setShadow(ns.Fonts:String(tile, "OVERLAY", "HighlightSmall"))
-    tile.lbl:SetPoint("BOTTOMLEFT", 2, 4)
-    tile.lbl:SetPoint("BOTTOMRIGHT", -2, 4)
+    tile.lbl:SetPoint("BOTTOMLEFT", 2, 3)
+    tile.lbl:SetPoint("BOTTOMRIGHT", -2, 3)
     tile.lbl:SetJustifyH("CENTER")
+    tile.lbl:SetWordWrap(false)
+    if type(tile.lbl.SetMaxLines) == "function" then tile.lbl:SetMaxLines(1) end
     tile.lbl:SetTextColor(unpack(COLOR.cream))
 
     tile.pmProfKey = prof.key
@@ -1144,6 +1325,8 @@ local function buildSendPanes(leftPane, rightPane)
       local pName = ns.L(prof.labelKey)
       if route.recipient then
         Panel.hoverTip = pName .. " -> " .. route.recipient .. (route.rank and (" (" .. route.rank .. ")") or "")
+      elseif route.isSelfOverride then
+        Panel.hoverTip = ns.L("profBannerSelfOvr", route.overrideName or "")
       else
         Panel.hoverTip = ns.L("profNoAltMsg", pName)
       end
@@ -1165,7 +1348,9 @@ local function buildSendPanes(leftPane, rightPane)
       local pName = ns.L(prof.labelKey)
       if not route.recipient then
         ns.Compat.PlaySound("warn")
-        Panel.sendFeedback = ns.L("profNoAltMsg", pName)
+        Panel.sendFeedback = route.isSelfOverride
+          and ns.L("profBannerSelfOvr", route.overrideName or "")
+          or ns.L("profNoAltMsg", pName)
         updateProfBanner(selfBtn.pmProfKey)
         Panel:UpdateTrayText()
         return
@@ -1190,7 +1375,7 @@ local function buildSendPanes(leftPane, rightPane)
 
   local okB, banner = pcall(CreateFrame, "Frame", nil, rightPane, "BackdropTemplate")
   if not okB or type(banner) ~= "table" then banner = CreateFrame("Frame", nil, rightPane) end
-  banner:SetHeight(44)
+  banner:SetHeight(40)
   if type(banner.SetBackdrop) == "function" then
     banner:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     banner:SetBackdropColor(0.12, 0.09, 0.06, 0.96)
@@ -1200,11 +1385,14 @@ local function buildSendPanes(leftPane, rightPane)
   banner.head:SetPoint("TOPLEFT", 7, -5)
   banner.head:SetPoint("TOPRIGHT", -7, -5)
   banner.head:SetJustifyH("LEFT")
+  banner.head:SetWordWrap(false)
+  if type(banner.head.SetMaxLines) == "function" then banner.head:SetMaxLines(1) end
   banner.sub = setShadow(ns.Fonts:String(banner, "OVERLAY", "HighlightSmall"))
   banner.sub:SetPoint("BOTTOMLEFT", 7, 5)
   banner.sub:SetPoint("BOTTOMRIGHT", -7, 5)
   banner.sub:SetJustifyH("LEFT")
-  banner.sub:SetWordWrap(true)
+  banner.sub:SetWordWrap(false)
+  if type(banner.sub.SetMaxLines) == "function" then banner.sub:SetMaxLines(1) end
   banner.sub:SetTextColor(unpack(COLOR.muted))
   rightPane.profBanner = banner
 
@@ -1215,10 +1403,11 @@ local function buildSendPanes(leftPane, rightPane)
     { label = "+1" .. coinG,  delta = 1 },
     { label = "+10" .. coinG, delta = 10 },
     { label = "+50" .. coinG, delta = 50 },
+    { label = "-1" .. coinG,  delta = -1 },
     { label = "0" .. coinG,   delta = 0 },
   }
   for i, d in ipairs(goldDefs) do
-    rightPane.goldBtns[i] = makeWoWButton(rightPane, 60, 24, d.label, function()
+    rightPane.goldBtns[i] = makeWoWButton(rightPane, 50, 24, d.label, function()
       ns.Send:AddGold(d.delta)
       Panel:Refresh()
     end)
@@ -1284,49 +1473,52 @@ function Panel:LayoutPanes()
   sr.attachHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, 0)
   sr.attachHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, 0)
 
-  local aGapX, aGapY = 6, 5
+  local aGapX, aGapY = 6, 4
   local hW = math.floor((rw - aGapX) / 2)
   local hRem = rw - (hW * 2 + aGapX)
   for i, b in ipairs(sr.attachBtns) do
     local col = (i - 1) % 2
     local row = math.floor((i - 1) / 2)
     b:ClearAllPoints()
-    b:SetSize(hW + (col == 1 and hRem or 0), 26)
-    b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", col * (hW + aGapX), -(4 + row * (26 + aGapY)))
+    b:SetSize(hW + (col == 1 and hRem or 0), 25)
+    b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", col * (hW + aGapX), -(3 + row * (25 + aGapY)))
   end
 
-  local profTopY = -(16 + 4 + 52 + aGapY + 8)
+  local profTopY = -(16 + 3 + 50 + aGapY + 6)
   sr.profHead:ClearAllPoints()
   sr.profHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, profTopY)
   sr.profHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, profTopY)
 
-  local pGap = 5
-  local pW = math.floor((rw - pGap * 3) / 4)
-  local pRem = rw - (pW * 4 + pGap * 3)
-  local pH = 52
+  local pCols = 3
+  local pRows = math.max(1, math.ceil(#sr.profTiles / pCols))
+  local pGap = 4
+  local pW = math.floor((rw - pGap * (pCols - 1)) / pCols)
+  local pRem = rw - (pW * pCols + pGap * (pCols - 1))
+  local pH = 44
   for i, tile in ipairs(sr.profTiles) do
-    local col = (i - 1) % 4
-    local row = math.floor((i - 1) / 4)
+    local col = (i - 1) % pCols
+    local row = math.floor((i - 1) / pCols)
     tile:ClearAllPoints()
-    tile:SetSize(pW + (col == 3 and pRem or 0), pH)
-    tile:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", col * (pW + pGap), -(4 + row * (pH + pGap)))
+    tile:SetSize(pW + (col == (pCols - 1) and pRem or 0), pH)
+    tile:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", col * (pW + pGap), -(3 + row * (pH + pGap)))
   end
 
   sr.profBanner:ClearAllPoints()
-  sr.profBanner:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", 0, -(4 + pH * 2 + pGap + 6))
-  sr.profBanner:SetPoint("TOPRIGHT", sr.profHead, "BOTTOMRIGHT", 0, -(4 + pH * 2 + pGap + 6))
+  sr.profBanner:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", 0, -(3 + pH * pRows + pGap * (pRows - 1) + 5))
+  sr.profBanner:SetPoint("TOPRIGHT", sr.profHead, "BOTTOMRIGHT", 0, -(3 + pH * pRows + pGap * (pRows - 1) + 5))
 
-  local gGap = 5
-  local qW = math.floor((rw - gGap * 3) / 4)
-  local qRem = rw - (qW * 4 + gGap * 3)
+  local gCount = #sr.goldBtns
+  local gGap = 4
+  local qW = math.floor((rw - gGap * (gCount - 1)) / gCount)
+  local qRem = rw - (qW * gCount + gGap * (gCount - 1))
   for i, b in ipairs(sr.goldBtns) do
     b:ClearAllPoints()
-    b:SetSize(qW + (i == 4 and qRem or 0), 25)
+    b:SetSize(qW + (i == gCount and qRem or 0), 25)
     b:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", (i - 1) * (qW + gGap), 0)
   end
   sr.goldHead:ClearAllPoints()
-  sr.goldHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 29)
-  sr.goldHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, 29)
+  sr.goldHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 28)
+  sr.goldHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, 28)
 end
 
 ------------------------------------------------------------------------
@@ -1490,15 +1682,8 @@ function Panel:Create()
   tray.bagsBtn:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -6, 0)
 
   tray.resetBtn = makeWoWButton(tray, 102, 22, ns.L("btnReset"), function()
-    local now = GetTime()
-    if Panel.resetArmedUntil and now < Panel.resetArmedUntil then
-      Panel.resetArmedUntil = 0
-      ns.ResetDefaults()
-      ns.Compat.PlaySound("done")
-    else
-      Panel.resetArmedUntil = now + 5
-      ns.Compat.PlaySound("warn")
-      Panel:UpdateTrayText()
+    if ns.Settings and ns.Settings.HandleResetClick then
+      ns.Settings:HandleResetClick()
     end
   end)
   tray.resetBtn:SetPoint("RIGHT", tray.bagsBtn, "LEFT", -6, 0)
@@ -1648,6 +1833,14 @@ end
 -- Settings, Chrome & Full Live Refresh
 ------------------------------------------------------------------------
 
+function Panel:UpdateClampInsets()
+  local f = self.frame
+  if not f or type(f.SetClampRectInsets) ~= "function" then return end
+  -- Keep bottom tabs (-30px) and optional gamepad promptBar (-58px) strictly inside the viewport even at 135% scale.
+  local bottomPad = (self.promptBar and self.promptBar:IsShown()) and -58 or -32
+  f:SetClampRectInsets(-4, 4, 4, bottomPad)
+end
+
 function Panel:ApplySettings()
   local f = self.frame
   if not f or not ns.db then return end
@@ -1669,6 +1862,7 @@ function Panel:ApplySettings()
   self:LayoutPanes()
   self:UpdateChrome()
   self:UpdatePromptBar()
+  self:UpdateClampInsets()
 end
 
 local function paintTab(btn, active)
@@ -1691,6 +1885,7 @@ function Panel:UpdateChrome()
     or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleInbox"))
   if type(self.frame.SetTitle) == "function" then self.frame:SetTitle(titleStr)
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
+  if ns.Fonts and ns.Fonts.ApplyTitle then ns.Fonts:ApplyTitle(self.frame) end
 
   if self.focusGlow then self.focusGlow:SetShown(showPad and not self.bagFocus) end
   if type(self.frame.CloseButton) == "table" then
@@ -1742,7 +1937,7 @@ function Panel:UpdateTrayText()
     return
   end
 
-  local resetArmed = self.resetArmedUntil and GetTime() < self.resetArmedUntil
+  local resetArmed = ns.Settings and ns.Settings.IsResetArmed and ns.Settings:IsResetArmed() or false
   self.tray.resetBtn:SetText(resetArmed and ns.L("resetArmedBtn") or ns.L("btnReset"))
   self.tray.bagsBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13) .. " " .. ns.L("btnBags"))
   self.tray.blizzBtn:SetText(ns.L("btnBlizzardUI"))
@@ -1779,9 +1974,11 @@ function Panel:UpdatePromptBar()
   if not self.promptBar then return end
   if not ns.Compat.ShouldShowGamepadHints() then
     self.promptBar:Hide()
+    self:UpdateClampInsets()
     return
   end
   self.promptBar:Show()
+  self:UpdateClampInsets()
   local G = ns.Compat.KeyGlyph
   if self.bagFocus then
     self.promptBar.text:SetText(ns.L("bagFocusBanner", G("PADRSTICK", 22), G("PADLTRIGGER", 22)))
@@ -1946,7 +2143,7 @@ function Panel:Refresh()
       if daysLeft < 1 then
         row.topRight:SetText(string.format("%dh", math.max(1, math.floor(daysLeft * 24))))
         row.topRight:SetTextColor(unpack(COLOR.red))
-      elseif daysLeft <= expDays then
+      elseif ns.Engine.IsExpiring(daysLeft) then
         row.topRight:SetText(string.format("%dd", math.floor(daysLeft)))
         row.topRight:SetTextColor(unpack(COLOR.amber))
       else
@@ -2068,7 +2265,12 @@ function Panel:Refresh()
     or "|TInterface\\MoneyFrame\\UI-GoldIcon:13:13:0:0|t"
   ui.modeBtn:SetText(modeIcon .. " " .. (ns.Send.codMode and ns.L("sendModeCod") or ns.L("sendModeGold")))
   local sendPrefix = showPad and (ns.Compat.KeyGlyph("PAD3", 18) .. " ") or ""
-  ui.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
+  if ns.Send:IsConfirmArmed() then
+    local confKey = ns.Send.codMode and "sendConfirmCod" or "sendConfirmGold"
+    ui.sendBtn:SetText(sendPrefix .. ns.L(confKey, ns.Compat.FormatMoneyCompact(ns.Send.moneyCopper)))
+  else
+    ui.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
+  end
 
   -- Send Mail Right: Quick Attach (with icons), Send by Profession (8 tiles + banner), Quick Gold
   local sr = self.sendRight
@@ -2153,12 +2355,15 @@ function Panel:InstallMailHooks()
   local openMail = _G.OpenMailFrame
   if type(openMail) == "table" and type(openMail.HookScript) == "function" then
     openMail:HookScript("OnShow", function()
-      if Panel.blizzardSuppressed then openMail:SetAlpha(0) end
+      if Panel.blizzardSuppressed then Panel:SuppressBlizzardMail(true) end
     end)
   end
 end
 
 function Panel:ShowForMailbox()
+  if ns.Settings and ns.Settings.window and ns.Settings.window:IsShown() then
+    ns.Settings.window:Hide()
+  end
   self:InstallMailHooks()
   if not self.frame then self:Create() end
   self.showingBlizzard = false
@@ -2216,7 +2421,7 @@ end
 
 function Panel:Hide()
   self.cleanArmedUntil = 0
-  self.resetArmedUntil = 0
+  if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
   if self.bagFocus then self:SetBagFocus(false) end
   self:CloseActivePopup()
   if self.frame and self.frame:IsShown() then self.frame:Hide() end

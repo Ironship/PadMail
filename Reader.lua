@@ -6,6 +6,9 @@ local _, ns = ...
 local Reader = {
   frame = nil,
   mailIndex = nil,
+  currentCod = 0,
+  codArmedSlot = nil,
+  codArmedUntil = 0,
   confirmAction = nil,
   confirmUntil = 0,
 }
@@ -95,12 +98,16 @@ function Reader:Create(parent)
   fromText:SetPoint("TOPLEFT", 2, -28)
   fromText:SetPoint("TOPRIGHT", -2, -28)
   fromText:SetJustifyH("LEFT")
+  fromText:SetWordWrap(false)
+  if type(fromText.SetMaxLines) == "function" then fromText:SetMaxLines(1) end
   self.fromText = fromText
 
   local subjText = setShadow(ns.Fonts:String(f, "OVERLAY", "HighlightSmall"))
   subjText:SetPoint("TOPLEFT", 2, -46)
   subjText:SetPoint("TOPRIGHT", -2, -46)
   subjText:SetJustifyH("LEFT")
+  subjText:SetWordWrap(false)
+  if type(subjText.SetMaxLines) == "function" then subjText:SetMaxLines(1) end
   self.subjText = subjText
 
   -- Scrollable letter body box
@@ -129,14 +136,23 @@ function Reader:Create(parent)
   bodyText:SetJustifyV("TOP")
   bodyText:SetWordWrap(true)
   bodyText:SetTextColor(0.16, 0.09, 0.03)
-  scroll:SetScript("OnMouseWheel", function(s, delta)
-    local cur = s:GetVerticalScroll() or 0
-    local mx = math.max(0, (content:GetHeight() or 0) - (s:GetHeight() or 0))
-    s:SetVerticalScroll(math.max(0, math.min(mx, cur - (delta or 0) * 20)))
+
+  local scrollUpBtn = makeBtn(bodyBox, 20, 20, "^", function() Reader:ScrollBody(-48) end)
+  scrollUpBtn:SetPoint("TOPRIGHT", bodyBox, "TOPRIGHT", -3, -3)
+  scrollUpBtn:Hide()
+  local scrollDownBtn = makeBtn(bodyBox, 20, 20, "v", function() Reader:ScrollBody(48) end)
+  scrollDownBtn:SetPoint("BOTTOMRIGHT", bodyBox, "BOTTOMRIGHT", -3, 3)
+  scrollDownBtn:Hide()
+
+  scroll:SetScript("OnMouseWheel", function(_, delta)
+    Reader:ScrollBody(-(delta or 0) * 24)
   end)
+  self.bodyBox = bodyBox
   self.scroll = scroll
   self.scrollContent = content
   self.bodyText = bodyText
+  self.scrollUpBtn = scrollUpBtn
+  self.scrollDownBtn = scrollDownBtn
 
   -- COD warning / Money button row
   local moneyBtn = makeBtn(f, 180, 24, "", function()
@@ -177,10 +193,31 @@ function Reader:Create(parent)
     s.pmHideFocusGlyph = true
     s.pmSlotIdx = i
     s:SetScript("OnClick", function(selfBtn)
-      if Reader.mailIndex and selfBtn.pmAttachSlot and type(TakeInboxItem) == "function" then
-        pcall(TakeInboxItem, Reader.mailIndex, selfBtn.pmAttachSlot)
-        ns.Compat.PlaySound("click")
+      if not (Reader.mailIndex and selfBtn.pmAttachSlot and type(TakeInboxItem) == "function") then return end
+      if (Reader.currentCod or 0) > 0 then
+        local now = GetTime()
+        if Reader.codArmedSlot == selfBtn.pmAttachSlot and now < (Reader.codArmedUntil or 0) then
+          Reader.codArmedSlot = nil
+          Reader.codArmedUntil = 0
+          pcall(TakeInboxItem, Reader.mailIndex, selfBtn.pmAttachSlot)
+          ns.Compat.PlaySound("click")
+          return
+        end
+        Reader.codArmedSlot = selfBtn.pmAttachSlot
+        Reader.codArmedUntil = now + 4.0
+        ns.Compat.PlaySound("warn")
+        Reader:Refresh()
+        ns.ScheduleOnce("reader_cod", 4.1, function()
+          if Reader.codArmedSlot and GetTime() >= (Reader.codArmedUntil or 0) then
+            Reader.codArmedSlot = nil
+            Reader.codArmedUntil = 0
+            if Reader:IsOpen() then Reader:Refresh() end
+          end
+        end)
+        return
       end
+      pcall(TakeInboxItem, Reader.mailIndex, selfBtn.pmAttachSlot)
+      ns.Compat.PlaySound("click")
     end)
     s:SetScript("OnEnter", function(selfBtn)
       if GameTooltip and Reader.mailIndex and selfBtn.pmAttachSlot then
@@ -212,6 +249,41 @@ function Reader:Create(parent)
   return f
 end
 
+function Reader:ScrollBody(delta)
+  if not (self.scroll and self.scrollContent) then return end
+  local cur = self.scroll:GetVerticalScroll() or 0
+  local mx = math.max(0, (self.scrollContent:GetHeight() or 0) - (self.scroll:GetHeight() or 0))
+  self.scroll:SetVerticalScroll(math.max(0, math.min(mx, cur + (delta or 0))))
+  self:UpdateScrollButtons()
+end
+
+function Reader:UpdateScrollButtons()
+  if not (self.scroll and self.scrollContent and self.scrollUpBtn and self.scrollDownBtn) then return end
+  local mx = math.max(0, (self.scrollContent:GetHeight() or 0) - (self.scroll:GetHeight() or 0))
+  if mx > 2 then
+    local cur = self.scroll:GetVerticalScroll() or 0
+    self.scrollUpBtn:Show()
+    self.scrollDownBtn:Show()
+    self.scrollUpBtn:SetEnabled(cur > 1)
+    self.scrollDownBtn:SetEnabled(cur < mx - 1)
+  else
+    self.scrollUpBtn:Hide()
+    self.scrollDownBtn:Hide()
+  end
+end
+
+function Reader:GetPreferredFocusNode()
+  if not self:IsOpen() then return nil end
+  for i = 1, ATTACH_MAX do
+    local s = self.slots and self.slots[i]
+    if s and s:IsShown() then return s end
+  end
+  if self.moneyBtn and self.moneyBtn:IsShown() then return self.moneyBtn end
+  if self.takeBtn and self.takeBtn:IsEnabled() then return self.takeBtn end
+  if self.replyBtn and self.replyBtn:IsEnabled() then return self.replyBtn end
+  return self.backBtn
+end
+
 function Reader:IsOpen()
   return self.frame ~= nil and self.frame:IsShown() == true and self.mailIndex ~= nil
 end
@@ -221,8 +293,12 @@ function Reader:Open(index)
   local num = (type(GetInboxNumItems) == "function" and GetInboxNumItems()) or 0
   if not index or index < 1 or index > num then return end
   self.mailIndex = index
+  self.currentCod = 0
+  self.codArmedSlot = nil
+  self.codArmedUntil = 0
   self.confirmAction = nil
   self.confirmUntil = 0
+  if self.scroll then self.scroll:SetVerticalScroll(0) end
   self.frame:Show()
   self:Refresh()
   if ns.Panel then
@@ -232,6 +308,9 @@ end
 
 function Reader:Close()
   self.mailIndex = nil
+  self.currentCod = 0
+  self.codArmedSlot = nil
+  self.codArmedUntil = 0
   self.confirmAction = nil
   self.confirmUntil = 0
   if self.frame then self.frame:Hide() end
@@ -291,6 +370,13 @@ function Reader:DeleteOrReturnCurrent()
   self.confirmUntil = now + 4.0
   ns.Compat.PlaySound("click")
   self:Refresh()
+  ns.ScheduleOnce("reader_del", 4.1, function()
+    if Reader.confirmAction and GetTime() >= (Reader.confirmUntil or 0) then
+      Reader.confirmAction = nil
+      Reader.confirmUntil = 0
+      if Reader:IsOpen() then Reader:Refresh() end
+    end
+  end)
 end
 
 function Reader:Refresh()
@@ -310,6 +396,11 @@ function Reader:Refresh()
   cod = tonumber(cod) or 0
   hasItem = tonumber(hasItem) or 0
   daysLeft = tonumber(daysLeft) or 30
+  self.currentCod = cod
+  if cod == 0 or (self.codArmedSlot and GetTime() >= (self.codArmedUntil or 0)) then
+    self.codArmedSlot = nil
+    self.codArmedUntil = 0
+  end
 
   self.backBtn:SetText(ns.L("btnBackToList"))
   self.fromText:SetText("|cffffd200" .. ns.L("readerFrom") .. "|r " .. tostring(sender or ""))
@@ -318,13 +409,36 @@ function Reader:Refresh()
   if daysLeft < 1 then
     self.daysText:SetText(string.format("%dh", math.max(1, math.floor(daysLeft * 24))))
     self.daysText:SetTextColor(1, 0.34, 0.32)
-  elseif daysLeft <= ((ns.db and ns.db.expiringDays) or 3) then
+  elseif (ns.Engine and ns.Engine.IsExpiring and ns.Engine.IsExpiring(daysLeft))
+      or daysLeft <= ((ns.db and ns.db.expiringDays) or 3) then
     self.daysText:SetText(string.format("%dd", math.floor(daysLeft)))
     self.daysText:SetTextColor(1, 0.68, 0.18)
   else
     self.daysText:SetText(string.format("%dd", math.floor(daysLeft)))
     self.daysText:SetTextColor(0.36, 0.92, 0.42)
   end
+
+  -- Collect present attachment slots first so we can adapt layout cleanly for 13..16 Retail items.
+  local present = {}
+  for attachSlot = 1, ATTACH_MAX do
+    local name, itemID, texture, count, quality = nil, nil, nil, nil, nil
+    if type(GetInboxItem) == "function" then
+      name, itemID, texture, count, quality = GetInboxItem(self.mailIndex, attachSlot)
+    end
+    local has = (type(name) == "string" and name ~= "") or (type(itemID) == "number" and itemID > 0) or (texture ~= nil)
+    if has then
+      present[#present + 1] = {
+        slot = attachSlot,
+        texture = texture,
+        count = count,
+        quality = quality,
+      }
+    end
+  end
+
+  local compact = #present > 12
+  local boxH = compact and 98 or 112
+  if self.bodyBox then self.bodyBox:SetHeight(boxH) end
 
   -- Body text or formatted AH invoice
   local invoice = formatInvoice(self.mailIndex)
@@ -334,16 +448,34 @@ function Reader:Refresh()
     if ok and type(text) == "string" and text ~= "" then body = text end
   end
   local displayBody = invoice or body or ns.L("readerNoBody")
-  local w = math.max(240, (self.scroll:GetWidth() or 360))
-  self.scrollContent:SetWidth(w)
-  self.bodyText:SetWidth(w)
+  local baseW = math.max(240, ((self.bodyBox and self.bodyBox:GetWidth()) or 360) - 14)
+  self.scrollContent:SetWidth(baseW)
+  self.bodyText:SetWidth(baseW)
   self.bodyText:SetText(displayBody)
-  self.scrollContent:SetHeight(math.max(96, (self.bodyText:GetStringHeight() or 80) + 12))
+  local textH = (self.bodyText:GetStringHeight() or 80) + 12
+  local needsScroll = textH > (boxH - 12) + 2
+  self.scroll:ClearAllPoints()
+  self.scroll:SetPoint("TOPLEFT", 7, -6)
+  self.scroll:SetPoint("BOTTOMRIGHT", needsScroll and -26 or -7, 6)
+  if needsScroll then
+    local narrowW = math.max(200, baseW - 19)
+    self.scrollContent:SetWidth(narrowW)
+    self.bodyText:SetWidth(narrowW)
+    textH = (self.bodyText:GetStringHeight() or 80) + 12
+  end
+  self.scrollContent:SetHeight(math.max(boxH - 12, textH))
+  self:UpdateScrollButtons()
 
   -- Money or COD banner
   if cod > 0 then
     self.moneyBtn:Hide()
-    self.codBanner:SetText(ns.L("readerCodWarn", ns.Compat.FormatMoney(cod)))
+    if self.codArmedSlot then
+      self.codBanner:SetText(ns.L("readerCodConfirmItem", ns.Compat.FormatMoney(cod)))
+      self.codBanner:SetTextColor(1, 0.85, 0.25)
+    else
+      self.codBanner:SetText(ns.L("readerCodWarn", ns.Compat.FormatMoney(cod)))
+      self.codBanner:SetTextColor(1, 0.35, 0.32)
+    end
     self.codBanner:Show()
   elseif money > 0 then
     self.codBanner:Hide()
@@ -354,34 +486,33 @@ function Reader:Refresh()
     self.moneyBtn:Hide()
   end
 
-  -- Populate attached item slots (6 per row)
-  local shownIdx = 0
-  local topY = (money > 0 or cod > 0) and -212 or -184
-  for attachSlot = 1, ATTACH_MAX do
-    local name, itemID, texture, count, quality = nil, nil, nil, nil, nil
-    if type(GetInboxItem) == "function" then
-      name, itemID, texture, count, quality = GetInboxItem(self.mailIndex, attachSlot)
-    end
-    local has = (type(name) == "string" and name ~= "") or (type(itemID) == "number" and itemID > 0) or (texture ~= nil)
-    if has then
-      shownIdx = shownIdx + 1
-      local btn = self.slots[shownIdx]
-      if btn then
-        local col = (shownIdx - 1) % 6
-        local row = math.floor((shownIdx - 1) / 6)
-        btn:ClearAllPoints()
-        btn:SetPoint("TOPLEFT", self.frame, "TOPLEFT", col * 46, topY - row * 46)
-        btn.icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_QuestionMark")
-        btn.count:SetText((tonumber(count) and count > 1) and tostring(count) or "")
-        if type(btn.SetBackdropBorderColor) == "function" then
-          btn:SetBackdropBorderColor(qualityBorderColor(quality))
+  -- Populate attached item slots (6x2 @ 40px for <=12 items; 8x2 @ 36px for 13..16 Retail items -> zero bottom overlap)
+  local cols = compact and 8 or 6
+  local slotSize = compact and 36 or 40
+  local step = compact and 42 or 46
+  local topY = (money > 0 or cod > 0) and (compact and -198 or -212) or (compact and -170 or -184)
+  for idx, item in ipairs(present) do
+    local btn = self.slots[idx]
+    if btn then
+      local col = (idx - 1) % cols
+      local row = math.floor((idx - 1) / cols)
+      btn:SetSize(slotSize, slotSize)
+      btn:ClearAllPoints()
+      btn:SetPoint("TOPLEFT", self.frame, "TOPLEFT", col * step, topY - row * step)
+      btn.icon:SetTexture(item.texture or "Interface\\Icons\\INV_Misc_QuestionMark")
+      btn.count:SetText((tonumber(item.count) and item.count > 1) and tostring(item.count) or "")
+      if type(btn.SetBackdropBorderColor) == "function" then
+        if cod > 0 and self.codArmedSlot == item.slot then
+          btn:SetBackdropBorderColor(1, 0.25, 0.20, 1)
+        else
+          btn:SetBackdropBorderColor(qualityBorderColor(item.quality))
         end
-        btn.pmAttachSlot = attachSlot
-        btn:Show()
       end
+      btn.pmAttachSlot = item.slot
+      btn:Show()
     end
   end
-  for i = shownIdx + 1, ATTACH_MAX do
+  for i = #present + 1, ATTACH_MAX do
     if self.slots[i] then
       self.slots[i].pmAttachSlot = nil
       self.slots[i]:Hide()
