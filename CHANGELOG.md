@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- **Modal & Loot Window Stacking Fix**:
+  - Lowered `PadMailPanel` and `PadMailSettingsWindow` from `DIALOG` to standard `MEDIUM` strata (and floating dropdown/override popups to `HIGH`) so `LootFrame`, `StackSplitFrame`, `StaticPopup` confirmations, and `GameMenuFrame` always draw on top of `PadMail`.
+  - Added automatic gamepad focus yield when Blizzard modal overlays (`LootFrame`, `GamepadLootFrame`, `StaticPopup1..4`, `StackSplitFrame`, `GameMenuFrame`) are shown.
+
 ## 0.5.0
 
 - **Unified Pad Suite Visual Overhaul**:

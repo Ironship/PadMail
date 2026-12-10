@@ -180,7 +180,7 @@ local PICKER_PAGE_SIZE = 5
 local function buildOverridePicker(hostFrame, anchorParent, view)
   local catcher = CreateFrame("Button", nil, UIParent)
   catcher:SetAllPoints(UIParent)
-  catcher:SetFrameStrata("DIALOG")
+  catcher:SetFrameStrata("HIGH")
   catcher:SetFrameLevel((hostFrame:GetFrameLevel() or 10) + 35)
   catcher:EnableMouse(true)
   catcher:Hide()
@@ -188,7 +188,7 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
 
   local okP, pop = pcall(CreateFrame, "Frame", nil, hostFrame, "BackdropTemplate")
   if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", nil, hostFrame) end
-  pop:SetFrameStrata("DIALOG")
+  pop:SetFrameStrata("HIGH")
   pop:SetFrameLevel((hostFrame:GetFrameLevel() or 10) + 40)
   pop:SetSize(258, 266)
   pop:SetPoint("TOPRIGHT", anchorParent, "TOPRIGHT", -2, -20)
@@ -784,7 +784,7 @@ function Settings:EnsureStandalone()
   else
     w:SetPoint("CENTER")
   end
-  w:SetFrameStrata("DIALOG")
+  w:SetFrameStrata("MEDIUM")
   w:SetClampedToScreen(true)
   w:SetMovable(true)
   w:EnableMouse(true)
