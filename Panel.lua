@@ -17,10 +17,10 @@ local Panel = {
 ns.Panel = Panel
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local WIN_WIDTH = 714
+local WIN_WIDTH = 680
 local WIN_HEIGHT = 474
-local RIGHT_PANE_W = 276
-local MAILS_PER_PAGE = 5
+local RIGHT_PANE_W = 266
+local MAILS_PER_PAGE = 6
 
 local COLOR = {
   gold    = { 1.00, 0.85, 0.30, 1.00 },
@@ -743,21 +743,35 @@ function Panel:SelectTab(tab)
     ns.Reader:Close()
   end
   ns.Send:SyncHiddenSendFrame(tab == "send")
-  if self.inboxLeft then self.inboxLeft:SetShown(tab == "inbox") end
-  if self.inboxRight then self.inboxRight:SetShown(tab == "inbox") end
+  local isInbox = (tab == "inbox")
+  if self.topBar then self.topBar:SetShown(isInbox) end
+  if self.heroOuter then self.heroOuter:SetShown(isInbox) end
+  if self.inboxHero then self.inboxHero:SetShown(isInbox) end
+  if self.leftOuter then self.leftOuter:SetShown(not isInbox) end
+  if self.rightOuter then self.rightOuter:SetShown(not isInbox) end
   if self.sendLeft then self.sendLeft:SetShown(tab == "send") end
   if self.sendRight then self.sendRight:SetShown(tab == "send") end
   if self.settingsLeft then self.settingsLeft:SetShown(tab == "settings") end
   if self.settingsRight then self.settingsRight:SetShown(tab == "settings") end
-  if self.frame then
-    ns.Gamepad:ClearSelection()
-    if ns.Compat.IsGamepadMode() then
-      local nodes = ns.Gamepad:CollectNodes(self.frame)
-      if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
-    end
-  end
   self:LayoutPanes()
   self:Refresh()
+  if self.frame then
+    ns.Gamepad:ClearSelection()
+    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+      local target = nil
+      if tab == "inbox" and self.inboxListBox and self.inboxListBox.rows then
+        local firstRow = self.inboxListBox.rows[1]
+        if firstRow and firstRow.pmPadFocus and firstRow:IsShown() then
+          target = firstRow
+        end
+      end
+      if not target then
+        local nodes = ns.Gamepad:CollectNodes(self.frame)
+        target = nodes[1]
+      end
+      if target then ns.Gamepad:SelectNode(self.frame, target) end
+    end
+  end
 end
 
 function Panel:StepTab(delta)
@@ -958,10 +972,64 @@ end
 -- Pane Builders
 ------------------------------------------------------------------------
 
-local function buildInboxPanes(leftPane, rightPane)
-  -- LEFT: Incoming Mail List + Pager (swaps with inline Reader when a mail is opened)
-  local listBox = CreateFrame("Frame", nil, leftPane)
-  listBox:SetAllPoints(leftPane)
+local function makeQuickPill(parent, iconPath, shortcutKey, onClick)
+  local okB, btn = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
+  if not okB or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
+  btn:SetHeight(24)
+  btn.pmBaseBg = COLOR.rowBg
+  btn.pmBaseBd = COLOR.rowBd
+  btn.pmIconPath = iconPath
+  btn.pmShortcutKey = shortcutKey
+  btn.pmHideFocusGlyph = true
+  if type(btn.SetBackdrop) == "function" then
+    btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    btn:SetBackdropColor(unpack(COLOR.rowBg))
+    btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
+  end
+  btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
+  btn.label:SetPoint("LEFT", 4, 0)
+  btn.label:SetPoint("RIGHT", -4, 0)
+  btn.label:SetJustifyH("CENTER")
+  btn.label:SetMaxLines(1)
+  btn.label:SetWordWrap(false)
+  btn.label:SetTextColor(unpack(COLOR.cream))
+  btn:SetScript("OnEnter", function(selfBtn)
+    if type(selfBtn.SetBackdropColor) == "function" then
+      selfBtn:SetBackdropColor(unpack(COLOR.rowHov))
+      selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+    end
+    if selfBtn.pmTip then
+      Panel.hoverTip = selfBtn.pmTip
+      Panel:UpdateTrayText()
+    end
+    if GameTooltip and not ns.Compat.IsGamepadMode() and selfBtn.pmTitle then
+      GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+      GameTooltip:SetText(selfBtn.pmTitle, 1, 0.85, 0.30)
+      if selfBtn.pmTip and selfBtn.pmTip ~= "" then
+        GameTooltip:AddLine(selfBtn.pmTip, 0.88, 0.85, 0.78, true)
+      end
+      GameTooltip:Show()
+    end
+  end)
+  btn:SetScript("OnLeave", function(selfBtn)
+    if type(selfBtn.SetBackdropColor) == "function" then
+      selfBtn:SetBackdropColor(unpack(selfBtn.pmBaseBg or COLOR.rowBg))
+      selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd or COLOR.rowBd))
+    end
+    if Panel.hoverTip == selfBtn.pmTip then
+      Panel.hoverTip = nil
+      Panel:UpdateTrayText()
+    end
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  btn:SetScript("OnClick", onClick)
+  return btn
+end
+
+local function buildInboxPanes(heroPane, topBar)
+  -- FULL-WIDTH Incoming Mail List + Pager (swaps cleanly with inline full-width Reader)
+  local listBox = CreateFrame("Frame", nil, heroPane)
+  listBox:SetAllPoints(heroPane)
   listBox:EnableMouseWheel(true)
   listBox:SetScript("OnMouseWheel", function(_, delta)
     if not (ns.Reader and ns.Reader:IsOpen()) then
@@ -976,7 +1044,7 @@ local function buildInboxPanes(leftPane, rightPane)
 
   listBox.rows = {}
   for i = 1, MAILS_PER_PAGE do
-    local row = makeSolidRow(listBox, 52, 36, "Interface\\Icons\\INV_Letter_15", nil, function(selfBtn, mouseBtn)
+    local row = makeSolidRow(listBox, 44, 32, "Interface\\Icons\\INV_Letter_15", nil, function(selfBtn, mouseBtn)
       local mailIdx = selfBtn.pmMailIndex
       if not mailIdx then return end
       if mouseBtn == "RightButton" then
@@ -1021,15 +1089,11 @@ local function buildInboxPanes(leftPane, rightPane)
   pager.label:SetTextColor(unpack(COLOR.ink))
   listBox.pager = pager
 
-  -- Inline Mail Reader inside the exact same Left Pane
-  ns.Reader:Create(leftPane)
+  -- Inline Mail Reader inside the exact same Full-Width Pane
+  ns.Reader:Create(heroPane)
 
-  -- RIGHT: Quick Collect 5 Solid Action Rows
-  rightPane.head = makeSection(rightPane, ns.L("secQuickCollect"))
-  rightPane.head:SetPoint("TOPLEFT", 0, 0)
-  rightPane.head:SetPoint("TOPRIGHT", 0, 0)
-
-  rightPane.tiles = {}
+  -- TOP ACTION BAR: 5 compact horizontal Quick Collect icon+count pills beside the portrait!
+  topBar.tiles = {}
   local defs = {
     { key = "all",      icon = "Interface\\Icons\\INV_Misc_Bag_08",         shortcut = "PAD3", fn = function() ns.Engine:Start("all") end },
     { key = "money",    icon = "Interface\\Icons\\INV_Misc_Coin_02",        shortcut = "PAD4", fn = function() ns.Engine:Start("money") end },
@@ -1038,14 +1102,10 @@ local function buildInboxPanes(leftPane, rightPane)
     { key = "clean",    icon = "Interface\\Icons\\INV_Misc_Note_01",        shortcut = nil,    fn = function() Panel:HandleCleanClick() end },
   }
   for _, d in ipairs(defs) do
-    local t = makeSolidRow(rightPane, 56, 36, d.icon, d.shortcut, d.fn)
+    local t = makeQuickPill(topBar, d.icon, d.shortcut, d.fn)
     t.pmKey = d.key
-    t.sub:Hide()
-    t.title:ClearAllPoints()
-    t.title:SetPoint("LEFT", t.slot, "RIGHT", 9, 0)
-    t.title:SetPoint("RIGHT", t.topRight, "LEFT", -6, 0)
-    rightPane.tiles[d.key] = t
-    rightPane.tiles[#rightPane.tiles + 1] = t
+    topBar.tiles[d.key] = t
+    topBar.tiles[#topBar.tiles + 1] = t
   end
 end
 
@@ -1611,14 +1671,29 @@ local function buildSendPanes(leftPane, rightPane)
 end
 
 function Panel:LayoutPanes()
-  if not self.inboxLeft then return end
+  if not self.inboxHero then return end
 
-  -- 1. Inbox Left: 5 evenly spaced mail rows above the 24px pager
-  local lw = tonumber(self.inboxLeft:GetWidth()) or 396
-  local lh = tonumber(self.inboxLeft:GetHeight()) or 346
-  local listAvail = math.max(200, lh - 18 - 30)
-  local mGap = 5
-  local mRowH = math.max(44, math.floor((listAvail - mGap * (MAILS_PER_PAGE - 1)) / MAILS_PER_PAGE))
+  -- 1. Top Quick Collect strip: 5 equal compact horizontal pills beside portrait
+  if self.topBar and self.topBar.tiles then
+    local tbW = tonumber(self.topBar:GetWidth()) or (WIN_WIDTH - 68)
+    local padX = 4
+    local gap = 4
+    local n = #self.topBar.tiles
+    local avail = math.max(200, tbW - padX * 2 - gap * (n - 1))
+    local pW = math.floor(avail / n)
+    local pRem = avail - pW * n
+    for i, t in ipairs(self.topBar.tiles) do
+      t:ClearAllPoints()
+      t:SetSize(pW + (i == n and pRem or 0), 24)
+      t:SetPoint("LEFT", self.topBar, "LEFT", padX + (i - 1) * (pW + gap), 0)
+    end
+  end
+
+  -- 2. Full-Width Inbox list: 6 evenly spaced mail rows above the 24px pager
+  local hh = tonumber(self.inboxHero:GetHeight()) or 350
+  local listAvail = math.max(220, hh - 18 - 30)
+  local mGap = 4
+  local mRowH = math.max(38, math.floor((listAvail - mGap * (MAILS_PER_PAGE - 1)) / MAILS_PER_PAGE))
   for i = 1, MAILS_PER_PAGE do
     local r = self.inboxListBox.rows[i]
     r:ClearAllPoints()
@@ -1627,20 +1702,9 @@ function Panel:LayoutPanes()
     r:SetPoint("TOPRIGHT", self.inboxListBox.head, "BOTTOMRIGHT", 0, -(4 + (i - 1) * (mRowH + mGap)))
   end
 
-  -- 2. Inbox Right: 5 evenly spaced Quick Collect rows filling full column height
-  local rh = tonumber(self.inboxRight:GetHeight()) or 346
-  local actAvail = math.max(220, rh - 20)
-  local aGap = 5
-  local aRowH = math.max(48, math.floor((actAvail - aGap * 4) / 5))
-  for i = 1, #self.inboxRight.tiles do
-    local t = self.inboxRight.tiles[i]
-    t:ClearAllPoints()
-    t:SetHeight(aRowH)
-    t:SetPoint("TOPLEFT", self.inboxRight.head, "BOTTOMLEFT", 0, -(4 + (i - 1) * (aRowH + aGap)))
-    t:SetPoint("TOPRIGHT", self.inboxRight.head, "BOTTOMRIGHT", 0, -(4 + (i - 1) * (aRowH + aGap)))
-  end
-
   -- 3. Send Left: 6x2 PERFECTLY SQUARE (1:1) Attachment slots evenly centered across lw
+  local lw = tonumber(self.sendLeft and self.sendLeft:GetWidth()) or (WIN_WIDTH - RIGHT_PANE_W - 44)
+  local lh = tonumber(self.sendLeft and self.sendLeft:GetHeight()) or 350
   local ui = self.sendUI
   if ui and ui.attSlots then
     local availH = math.max(96, lh - 160 - 44)
@@ -1789,43 +1853,41 @@ function Panel:Create()
   end
   self.focusGlow = glow
 
-  -- Top single-line dark-leather summary strip
-  local okSum, sumBar = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
-  if not okSum or type(sumBar) ~= "table" then sumBar = CreateFrame("Frame", nil, f) end
-  sumBar:SetPoint("TOPLEFT", f, "TOPLEFT", 58, -29)
-  sumBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -29)
-  sumBar:SetHeight(30)
-  if type(sumBar.SetBackdrop) == "function" then
-    sumBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    sumBar:SetBackdropColor(0.07, 0.05, 0.04, 0.94)
-    sumBar:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
+  -- Top compact action strip beside portrait (Inbox Quick Collect pills — stats live at the bottom!)
+  local okTop, topBar = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
+  if not okTop or type(topBar) ~= "table" then topBar = CreateFrame("Frame", nil, f) end
+  topBar:SetPoint("TOPLEFT", f, "TOPLEFT", 58, -29)
+  topBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -29)
+  topBar:SetHeight(30)
+  if type(topBar.SetBackdrop) == "function" then
+    topBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    topBar:SetBackdropColor(0.07, 0.05, 0.04, 0.94)
+    topBar:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
   end
-  sumBar.left = setShadow(ns.Fonts:String(sumBar, "OVERLAY", "HighlightSmall"))
-  sumBar.left:SetPoint("LEFT", 10, 0)
-  sumBar.right = setShadow(ns.Fonts:String(sumBar, "OVERLAY", "HighlightSmall"))
-  sumBar.right:SetPoint("RIGHT", -10, 0)
-  self.sumBar = sumBar
+  self.topBar = topBar
 
-  -- Two warm parchment panes side-by-side
+  -- Full-width hero parchment pane (Inbox) + Dual parchment panes (Send / Settings)
+  local heroOuter = makeParchmentPane(f)
+  heroOuter:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -64)
+  heroOuter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 44)
+  self.heroOuter = heroOuter
+
+  local inboxHero = CreateFrame("Frame", nil, heroOuter)
+  inboxHero:SetPoint("TOPLEFT", 7, -7)
+  inboxHero:SetPoint("BOTTOMRIGHT", -7, 7)
+  self.inboxHero = inboxHero
+
   local leftOuter = makeParchmentPane(f)
-  leftOuter:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -65)
+  leftOuter:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -64)
   leftOuter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -(10 + RIGHT_PANE_W + 10), 44)
+  leftOuter:Hide()
   self.leftOuter = leftOuter
 
   local rightOuter = makeParchmentPane(f)
   rightOuter:SetPoint("TOPLEFT", leftOuter, "TOPRIGHT", 10, 0)
   rightOuter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 44)
+  rightOuter:Hide()
   self.rightOuter = rightOuter
-
-  local inboxLeft = CreateFrame("Frame", nil, leftOuter)
-  inboxLeft:SetPoint("TOPLEFT", 7, -7)
-  inboxLeft:SetPoint("BOTTOMRIGHT", -7, 7)
-  self.inboxLeft = inboxLeft
-
-  local inboxRight = CreateFrame("Frame", nil, rightOuter)
-  inboxRight:SetPoint("TOPLEFT", 7, -7)
-  inboxRight:SetPoint("BOTTOMRIGHT", -7, 7)
-  self.inboxRight = inboxRight
 
   local sendLeft = CreateFrame("Frame", nil, leftOuter)
   sendLeft:SetPoint("TOPLEFT", 7, -7)
@@ -1851,13 +1913,13 @@ function Panel:Create()
   settingsRight:Hide()
   self.settingsRight = settingsRight
 
-  buildInboxPanes(inboxLeft, inboxRight)
+  buildInboxPanes(inboxHero, topBar)
   buildSendPanes(sendLeft, sendRight)
   if ns.Settings and ns.Settings.BuildView then
     self.settingsView = ns.Settings:BuildView(settingsLeft, settingsRight, f)
   end
 
-  -- Bottom dark leather status / progress tray
+  -- Unified Bottom Stats + Status + Progress Bar
   local okTray, tray = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
   if not okTray or type(tray) ~= "table" then tray = CreateFrame("Frame", nil, f) end
   tray:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 8)
@@ -1888,10 +1950,24 @@ function Panel:Create()
   tray.resetBtn:SetPoint("RIGHT", tray.bagsBtn, "LEFT", -6, 0)
   tray.resetBtn:Hide()
 
+  tray.statsLeft = setShadow(ns.Fonts:String(tray, "OVERLAY", "HighlightSmall"))
+  tray.statsLeft:SetPoint("LEFT", 10, 0)
+  tray.statsLeft:SetJustifyH("LEFT")
+  tray.statsLeft:SetWordWrap(false)
+  if type(tray.statsLeft.SetMaxLines) == "function" then tray.statsLeft:SetMaxLines(1) end
+
+  tray.statsRight = setShadow(ns.Fonts:String(tray, "OVERLAY", "HighlightSmall"))
+  tray.statsRight:SetPoint("RIGHT", tray.bagsBtn, "LEFT", -10, 0)
+  tray.statsRight:SetJustifyH("RIGHT")
+  tray.statsRight:SetWordWrap(false)
+  if type(tray.statsRight.SetMaxLines) == "function" then tray.statsRight:SetMaxLines(1) end
+
   tray.status = setShadow(ns.Fonts:String(tray, "OVERLAY", "HighlightSmall"))
-  tray.status:SetPoint("LEFT", 10, 0)
-  tray.status:SetPoint("RIGHT", tray.bagsBtn, "LEFT", -8, 0)
-  tray.status:SetJustifyH("LEFT")
+  tray.status:SetPoint("LEFT", tray.statsLeft, "RIGHT", 12, 0)
+  tray.status:SetPoint("RIGHT", tray.statsRight, "LEFT", -12, 0)
+  tray.status:SetJustifyH("CENTER")
+  tray.status:SetWordWrap(false)
+  if type(tray.status.SetMaxLines) == "function" then tray.status:SetMaxLines(1) end
 
   local bar = CreateFrame("StatusBar", nil, tray)
   bar:SetPoint("TOPLEFT", 4, -4)
@@ -2075,6 +2151,7 @@ function Panel:ApplySettings()
   f:SetScale(scale)
 
   local alpha = math.max(0.5, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
+  if self.heroOuter and self.heroOuter.parchment then self.heroOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
   if self.leftOuter and self.leftOuter.parchment then self.leftOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
   if self.rightOuter and self.rightOuter.parchment then self.rightOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
 
@@ -2165,14 +2242,25 @@ function Panel:UpdateTrayText()
   local isSet = self.activeTab == "settings"
   self.tray.bar:SetShown(running)
   self.tray.stopBtn:SetShown(running)
+  if self.tray.statsLeft then self.tray.statsLeft:SetShown(not running) end
+  if self.tray.statsRight then self.tray.statsRight:SetShown(not running) end
   self.tray.status:SetShown(not running)
   self.tray.blizzBtn:SetShown(not running)
   self.tray.bagsBtn:SetShown(not running)
   self.tray.resetBtn:SetShown((not running) and isSet)
 
+  if self.tray.statsRight then
+    self.tray.statsRight:ClearAllPoints()
+    self.tray.statsRight:SetPoint("RIGHT", isSet and self.tray.resetBtn or self.tray.bagsBtn, "LEFT", -10, 0)
+  end
   self.tray.status:ClearAllPoints()
-  self.tray.status:SetPoint("LEFT", 10, 0)
-  self.tray.status:SetPoint("RIGHT", isSet and self.tray.resetBtn or self.tray.bagsBtn, "LEFT", -8, 0)
+  if self.tray.statsLeft and self.tray.statsRight then
+    self.tray.status:SetPoint("LEFT", self.tray.statsLeft, "RIGHT", 10, 0)
+    self.tray.status:SetPoint("RIGHT", self.tray.statsRight, "LEFT", -10, 0)
+  else
+    self.tray.status:SetPoint("LEFT", 10, 0)
+    self.tray.status:SetPoint("RIGHT", isSet and self.tray.resetBtn or self.tray.bagsBtn, "LEFT", -8, 0)
+  end
 
   if running then
     local pct = eng:GetProgress()
@@ -2193,17 +2281,13 @@ function Panel:UpdateTrayText()
       self.tray.status:SetText(ns.L("resetArmedMsg"))
       self.tray.status:SetTextColor(unpack(COLOR.red))
     else
-      self.tray.status:SetText(ns.L("settingsTrayHint"))
-      self.tray.status:SetTextColor(0.90, 0.85, 0.74)
+      self.tray.status:SetText("")
     end
   elseif self.hoverTip then
     self.tray.status:SetText(self.hoverTip)
     self.tray.status:SetTextColor(0.92, 0.88, 0.78)
   elseif self.activeTab == "send" then
-    local defaultSendHint = ns.Compat.ShouldShowGamepadHints()
-      and ns.L("sendFavTip")
-      or "Tab Next Field · Ctrl+Enter Send · Ctrl+F To · Esc Close"
-    self.tray.status:SetText(self.sendFeedback or defaultSendHint)
+    self.tray.status:SetText(self.sendFeedback or "")
     self.tray.status:SetTextColor(0.75, 0.92, 0.78)
   elseif eng.lastSummary then
     self.tray.status:SetText(ns.L("statusLastRun", eng.lastSummary))
@@ -2215,11 +2299,7 @@ function Panel:UpdateTrayText()
     self.tray.status:SetText(ns.L("statusEmpty"))
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   else
-    if not ns.Compat.ShouldShowGamepadHints() then
-      self.tray.status:SetText("L-Click Open · R-Click Loot · Alt+1-3 Tabs · Esc Close")
-    else
-      self.tray.status:SetText(ns.L("statusReady"))
-    end
+    self.tray.status:SetText(ns.Compat.ShouldShowGamepadHints() and "" or "L-Click Open · R-Click Loot")
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   end
 end
@@ -2262,21 +2342,24 @@ function Panel:UpdatePromptBar()
   end
 end
 
-local function updateQuickActionTile(tiles, showPad, key, title, sub, tip, valText, valColor, hot)
-  local t = tiles[key]
+local function updateQuickActionPill(tiles, showPad, key, title, tip, valText, valColor, hot, greenActive)
+  local t = tiles and tiles[key]
   if not t then return end
   t.pmEmpty = false
-  t.title:SetText(title)
-  t.sub:SetText(sub)
+  t.pmTitle = title
   t.pmTip = tip
-  t.topRight:SetText(valText)
-  t.topRight:SetTextColor(unpack(valColor))
-  t.botRight:SetText((showPad and t.pmShortcutKey) and ns.Compat.KeyGlyph(t.pmShortcutKey, 22) or "")
+  local ico = t.pmIconPath and ns.Compat.IconMarkup(t.pmIconPath, 14) or ""
+  local glyph = (showPad and t.pmShortcutKey) and (" " .. ns.Compat.KeyGlyph(t.pmShortcutKey, 15)) or ""
+  local shortLbl = (key == "clean" and hot) and (ns.L("actConfirmClean", valText)) or ((valText and valText ~= "") and (ico .. " " .. valText .. glyph) or (ico .. glyph))
+  t.label:SetText(shortLbl)
+  t.label:SetTextColor(unpack(valColor or COLOR.cream))
   local runningThis = ns.Engine:IsRunning() and ns.Engine.mode == key
   if runningThis then
     t.pmBaseBg, t.pmBaseBd = COLOR.rowHov, COLOR.gold
   elseif hot then
-    t.pmBaseBg, t.pmBaseBd = COLOR.hotBg, COLOR.hotBd
+    t.pmBaseBg, t.pmBaseBd = (key == "clean") and COLOR.codBg or COLOR.hotBg, (key == "clean") and COLOR.codBd or COLOR.hotBd
+  elseif greenActive then
+    t.pmBaseBg, t.pmBaseBd = { 0.10, 0.24, 0.13, 0.96 }, COLOR.green
   else
     t.pmBaseBg, t.pmBaseBd = COLOR.rowBg, COLOR.rowBd
   end
@@ -2311,19 +2394,23 @@ function Panel:Refresh()
   local expDays = (ns.db and tonumber(ns.db.expiringDays)) or 3
   local showPad = ns.Compat.ShouldShowGamepadHints()
 
-  -- Top summary strip (Icon-first compact counters)
+  -- Bottom summary stats (moved from top into the unified bottom footer!)
   local free = s.freeSlots or 0
   local keep = (ns.db and tonumber(ns.db.keepFreeSlots)) or 0
   local bagColor = free <= keep and COLOR.red or (free <= keep + 4 and COLOR.amber or COLOR.green)
-  self.sumBar.right:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13) .. " " .. tostring(free))
-  self.sumBar.right:SetTextColor(unpack(bagColor))
+  if self.tray and self.tray.statsRight then
+    self.tray.statsRight:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13) .. " " .. tostring(free))
+    self.tray.statsRight:SetTextColor(unpack(bagColor))
+  end
 
   if tab == "settings" then
     local contacts = ns.GetContacts()
     local altN = 0
     for _, c in ipairs(contacts) do if c.isAlt then altN = altN + 1 end end
-    self.sumBar.left:SetText(string.format("|cffffd200PadMail|r v%s   |cffc8bca6%s|r   %s |cff5ceb6b%d|r",
-      ns.VERSION, ns.RealmKey(), ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 13), altN))
+    if self.tray and self.tray.statsLeft then
+      self.tray.statsLeft:SetText(string.format("|cffffd200PadMail|r v%s   |cffc8bca6%s|r   %s |cff5ceb6b%d|r",
+        ns.VERSION, ns.RealmKey(), ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 13), altN))
+    end
     if self.settingsView then
       self.settingsView:Refresh()
     end
@@ -2335,10 +2422,12 @@ function Panel:Refresh()
     local attCount = ns.Send:CountAttachments()
     local postage = ns.Compat.FormatMoney(ns.Send:GetPostage())
     local ownGold = ns.Compat.FormatMoneyCompact((type(GetMoney) == "function" and GetMoney()) or 0)
-    self.sumBar.left:SetText(string.format("%s |cffe2be68%d/12|r   %s %s   %s %s",
-      ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13), attCount,
-      ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 13), postage,
-      ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Coin_02", 13), ownGold))
+    if self.tray and self.tray.statsLeft then
+      self.tray.statsLeft:SetText(string.format("%s |cffe2be68%d/12|r   %s %s   %s %s",
+        ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13), attCount,
+        ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 13), postage,
+        ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Coin_02", 13), ownGold))
+    end
   else
     local parts = {}
     local mailCountStr = ((s.totalItems or 0) > (s.numItems or 0))
@@ -2352,7 +2441,9 @@ function Panel:Refresh()
     if (s.codCount or 0) > 0 then
       parts[#parts + 1] = ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_17", 13) .. " |cffff5550" .. tostring(s.codCount) .. "|r"
     end
-    self.sumBar.left:SetText(table.concat(parts, "   "))
+    if self.tray and self.tray.statsLeft then
+      self.tray.statsLeft:SetText(table.concat(parts, "   "))
+    end
   end
 
   -- Only refresh the visible tab's widgets (zero wasted work on hidden tabs!)
@@ -2459,24 +2550,24 @@ function Panel:Refresh()
     ns.Reader:Refresh()
   end
 
-  -- Inbox Right: 5 solid opaque Quick Collect rows
-  self.inboxRight.head.label:SetText(ns.L("secQuickCollect"))
-  local tiles = self.inboxRight.tiles
-  updateQuickActionTile(tiles, showPad, "all", ns.L("actTakeAll"), ns.L("actTakeAllSub"), ns.L("actTakeAllTip"),
-    tostring(s.allEligible or 0), (s.allEligible or 0) > 0 and COLOR.green or COLOR.muted, false)
-  updateQuickActionTile(tiles, showPad, "money", ns.L("actTakeMoney"), ns.L("actTakeMoneySub"), ns.L("actTakeMoneyTip"),
-    ns.Compat.FormatMoneyCompact(s.totalMoney or 0), (s.totalMoney or 0) > 0 and COLOR.gold or COLOR.muted, false)
-  updateQuickActionTile(tiles, showPad, "expiring", ns.L("actTakeExpiring", expDays), ns.L("actTakeExpiringSub", expDays), ns.L("actTakeExpiringTip", expDays),
-    tostring(s.expiring or 0), (s.expiring or 0) > 0 and COLOR.amber or COLOR.muted, (s.expiring or 0) > 0)
-  updateQuickActionTile(tiles, showPad, "ah", ns.L("actTakeAH"), ns.L("actTakeAHSub"), ns.L("actTakeAHTip"),
-    tostring(s.ahEligible or 0), (s.ahEligible or 0) > 0 and COLOR.green or COLOR.muted, false)
-  local armed = self.cleanArmedUntil and GetTime() < self.cleanArmedUntil
-  updateQuickActionTile(tiles, showPad, "clean",
-    armed and ns.L("actConfirmClean", s.cleanEligible or 0) or ns.L("actCleanEmpty"),
-    armed and ns.L("actConfirmCleanSub") or ns.L("actCleanEmptySub"),
-    ns.L("actCleanEmptyTip"),
-    tostring(s.cleanEligible or 0),
-    armed and COLOR.red or ((s.cleanEligible or 0) > 0 and COLOR.cream or COLOR.muted), armed)
+  -- Top Compact Quick Collect Strip (5 icon+count pills beside the portrait)
+  local tiles = self.topBar and self.topBar.tiles
+  if tiles then
+    updateQuickActionPill(tiles, showPad, "all", ns.L("actTakeAll"), ns.L("actTakeAllTip"),
+      tostring(s.allEligible or 0), (s.allEligible or 0) > 0 and COLOR.green or COLOR.muted, false, (s.allEligible or 0) > 0)
+    updateQuickActionPill(tiles, showPad, "money", ns.L("actTakeMoney"), ns.L("actTakeMoneyTip"),
+      ns.Compat.FormatMoneyCompact(s.totalMoney or 0), (s.totalMoney or 0) > 0 and COLOR.gold or COLOR.muted, (s.totalMoney or 0) > 0, false)
+    updateQuickActionPill(tiles, showPad, "expiring", ns.L("actTakeExpiring", expDays), ns.L("actTakeExpiringTip", expDays),
+      tostring(s.expiring or 0), (s.expiring or 0) > 0 and COLOR.amber or COLOR.muted, (s.expiring or 0) > 0, false)
+    updateQuickActionPill(tiles, showPad, "ah", ns.L("actTakeAH"), ns.L("actTakeAHTip"),
+      tostring(s.ahEligible or 0), (s.ahEligible or 0) > 0 and COLOR.green or COLOR.muted, false, false)
+    local armed = self.cleanArmedUntil and GetTime() < self.cleanArmedUntil
+    updateQuickActionPill(tiles, showPad, "clean",
+      armed and ns.L("actConfirmClean", s.cleanEligible or 0) or ns.L("actCleanEmpty"),
+      ns.L("actCleanEmptyTip"),
+      tostring(s.cleanEligible or 0),
+      armed and COLOR.red or ((s.cleanEligible or 0) > 0 and COLOR.cream or COLOR.muted), armed, false)
+  end
   elseif tab == "send" then
   -- Send Mail Left: Compose + 12 Live Attachment Slots
   local ui = self.sendUI

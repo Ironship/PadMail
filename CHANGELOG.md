@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4
+
+- **Bottom Stats Footer & Compact Top Quick Collect Strip**:
+  - Moved all summary statistics (mail count, total gold, expiring/COD counters, attachment/postage readout, version/realm on Settings, and free bag slots) out of the top header into the unified bottom footer bar (`self.tray`), with centered transient status/tips and clean full-width progress bar takeover during batch looting.
+  - Replaced the bulky right-hand Quick Collect column with 5 compact horizontal Quick Collect icon+count pills (`Take All`, `Take Only Money`, `Expiring`, `AH Mail`, `Clean Empty`) nestled beside the portrait on the Inbox tab — freeing 100% full window width for Incoming Mail (`6` rows/page) and the inline full-width Mail Reader (`12x1` single-row attachments).
+
 ## 0.5.3
 
 - **Pixel-Exact Rounded Selection Highlight Fix**:

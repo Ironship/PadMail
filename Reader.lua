@@ -486,10 +486,12 @@ function Reader:Refresh()
     self.moneyBtn:Hide()
   end
 
-  -- Populate attached item slots (6x2 @ 40px for <=12 items; 8x2 @ 36px for 13..16 Retail items -> zero bottom overlap)
-  local cols = compact and 8 or 6
-  local slotSize = compact and 36 or 40
-  local step = compact and 42 or 46
+  -- Populate attached item slots (12x1 single row on full-width Reader; 8x2 for 13..16 Retail items!)
+  local availW = (self.frame and self.frame:GetWidth()) or 640
+  local singleRow = (availW >= 540 and #present <= 12)
+  local cols = singleRow and 12 or (compact and 8 or 6)
+  local slotSize = singleRow and 44 or (compact and 36 or 40)
+  local step = singleRow and 49 or (compact and 42 or 46)
   local topY = (money > 0 or cod > 0) and (compact and -198 or -212) or (compact and -170 or -184)
   for idx, item in ipairs(present) do
     local btn = self.slots[idx]
