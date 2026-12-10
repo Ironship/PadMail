@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.2
+
+- **Mailbox Escape Reopen Fix**:
+  - Closing the mailbox with `Escape` (or `[B]`) now calls `C_PlayerInteractionManager.ClearInteraction(Enum.PlayerInteractionType.MailInfo)` before `CloseMail()`, dismisses Blizzard's `MailFrame` cleanly in Keyboard & Mouse mode (and lets Blizzard's untainted `CloseWindows()` handle any lingering `MailFrame` in Gamepad Mode with zero taint), and adds `PLAYER_INTERACTION_MANAGER_FRAME_SHOW` / `MailFrame:OnShow` reopen guards so clicking the mailbox again always reopens `PadMail`.
+- **Automatic Gamepad vs Keyboard/Mouse Mode Detection**:
+  - Fixed `Compat.IsGamepadMode()` false positives when `GamePadEnable` CVar is enabled while actively playing with mouse & keyboard; added `InputUtil.IsGamepadUIEnabled` and live `GAME_PAD_ACTIVE_CHANGED` / `INPUT_DEVICE_INTERFACE_TRANSITION` mode switching (`Panel:OnInputModeChanged`) that cleanly clears controller focus, hides the prompt bar/glow, and restores the `[X]` close button on switch to Keyboard & Mouse.
+- **Keyboard & Mouse UX Polish**:
+  - Added right-click quick-loot on Inbox rows (with C.O.D. protection), mouse-wheel inbox paging, smooth `Tab` / `Shift+Tab` field cycling (`To -> Subject -> Body`) and `Ctrl+Enter` send on Compose, `Ctrl+F` recipient focus, safe `Alt+1..3` tab switching (never steals `WASD` or `1..9` action bars), native `GameTooltip` hover popups on icon buttons and profession tiles, and contextual MKB hints in the status tray.
+
 ## 0.5.1
 
 - **Modal & Loot Window Stacking Fix**:

@@ -560,7 +560,11 @@ function Gamepad:SyncBridge()
   self:HookBlockingOverlays()
   if ns.Compat.InCombat() then return end
   local target = self:ActiveTarget()
-  local isPad = (target ~= nil) and ns.Compat.IsGamepadMode()
+  local padMode = ns.Compat.IsGamepadMode()
+  if not padMode and self.selectedNode ~= nil then
+    self:ClearSelection()
+  end
+  local isPad = (target ~= nil) and padMode
   local wanted = isPad and (not shouldYieldPad())
   local wantedEscapeOnly = isPad and (not wanted) and (focusedPadMailEditBox() ~= nil)
   self:SyncCatcher(wanted or wantedEscapeOnly, wanted)

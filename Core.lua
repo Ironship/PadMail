@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.5.1"
+ns.VERSION = "0.5.2"
 
 local DEFAULTS = {
   enabled = true,
@@ -505,6 +505,8 @@ local registeredEvents = {
   "TRADE_SKILL_SHOW",
   "MAIL_SHOW",
   "MAIL_CLOSED",
+  "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
+  "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
   "MAIL_INBOX_UPDATE",
   "MAIL_SUCCESS",
   "MAIL_FAILED",
@@ -561,8 +563,19 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     return
   end
 
-  if event == "MAIL_SHOW" then
+  local function isMailInteraction(interType)
+    local mailType = (type(Enum) == "table" and type(Enum.PlayerInteractionType) == "table"
+      and Enum.PlayerInteractionType.MailInfo) or 17
+    return interType == mailType
+  end
+
+  if event == "MAIL_SHOW" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and isMailInteraction(arg1)) then
+    local alreadyShown = ns.mailOpen and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
     ns.mailOpen = true
+    if alreadyShown then
+      if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+      return
+    end
     ns.warnedThisOpen = false
     if ns.Engine and ns.Engine.OnMailShow then ns.Engine:OnMailShow() end
     if ns.db and ns.db.enabled and ns.db.autoOpen and ns.Panel and ns.Panel.ShowForMailbox then
@@ -580,7 +593,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     return
   end
 
-  if event == "MAIL_CLOSED" then
+  if event == "MAIL_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and isMailInteraction(arg1)) then
     ns.mailOpen = false
     ns.warnedThisOpen = false
     if ns.Engine and ns.Engine.OnMailClosed then ns.Engine:OnMailClosed() end
@@ -646,7 +659,14 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
-    if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+    if event == "GAME_PAD_ACTIVE_CHANGED" and ns.Compat.SetLiveGamepadActive then
+      ns.Compat.SetLiveGamepadActive(arg1)
+    end
+    if ns.Panel and ns.Panel.OnInputModeChanged then
+      ns.Panel:OnInputModeChanged()
+    elseif ns.Panel and ns.Panel.Refresh then
+      ns.Panel:Refresh()
+    end
     if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
     return
   end

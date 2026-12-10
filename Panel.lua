@@ -74,6 +74,11 @@ local function makeWoWButton(parent, width, height, text, onClick)
     if self.pmTip then
       Panel.hoverTip = self.pmTip
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(self.pmTip, 1, 0.85, 0.30, 1, true)
+        GameTooltip:Show()
+      end
     end
   end)
   btn:HookScript("OnLeave", function(self)
@@ -81,6 +86,7 @@ local function makeWoWButton(parent, width, height, text, onClick)
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
     end
+    if GameTooltip and self.pmTip then GameTooltip:Hide() end
   end)
   return btn
 end
@@ -539,8 +545,54 @@ function Panel:SwitchToBlizzardUI()
 end
 
 function Panel:CloseMailbox()
+  if ns.Send and ns.Send.SyncHiddenSendFrame then
+    ns.Send:SyncHiddenSendFrame(false)
+  end
+  local mailType = type(Enum) == "table" and type(Enum.PlayerInteractionType) == "table"
+    and Enum.PlayerInteractionType.MailInfo or nil
+  if type(C_PlayerInteractionManager) == "table" and type(C_PlayerInteractionManager.ClearInteraction) == "function" then
+    if mailType ~= nil then
+      pcall(C_PlayerInteractionManager.ClearInteraction, mailType)
+    else
+      pcall(C_PlayerInteractionManager.ClearInteraction)
+    end
+  end
   if type(CloseMail) == "function" then pcall(CloseMail) end
+  local mail = _G.MailFrame
+  if not ns.Compat.IsGamepadMode() and not ns.Compat.InCombat()
+      and type(mail) == "table" and type(mail.IsShown) == "function" and mail:IsShown() then
+    if type(HideUIPanel) == "function" then
+      pcall(HideUIPanel, mail)
+    elseif type(mail.Hide) == "function" then
+      pcall(mail.Hide, mail)
+    end
+  end
   self:OnMailClosed()
+end
+
+function Panel:OnInputModeChanged()
+  if not self.frame then return end
+  local isPad = ns.Compat.IsGamepadMode()
+  if not isPad then
+    if self.bagFocus then self:SetBagFocus(false) end
+    if ns.Gamepad then
+      ns.Gamepad:ClearSelection()
+      ns.Gamepad:SyncBridge()
+    end
+  else
+    if GameTooltip and GameTooltip:IsShown() then GameTooltip:Hide() end
+  end
+  if self.frame:IsShown() then
+    self:LayoutPanes()
+    self:Refresh()
+    if isPad and ns.Gamepad then
+      ns.Gamepad:SyncBridge()
+      if not self.bagFocus and not ns.Compat.ConsolePortActive() then
+        local nodes = ns.Gamepad:CollectNodes(self.frame)
+        if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+      end
+    end
+  end
 end
 
 ------------------------------------------------------------------------
@@ -594,12 +646,14 @@ function Panel:OnReaderToggled(open)
   if self.inboxListBox then self.inboxListBox:SetShown(not open) end
   if self.frame then
     ns.Gamepad:ClearSelection()
-    local target = open and ns.Reader and ns.Reader.GetPreferredFocusNode and ns.Reader:GetPreferredFocusNode()
-    if not target then
-      local nodes = ns.Gamepad:CollectNodes(self.frame)
-      target = nodes[1]
+    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+      local target = open and ns.Reader and ns.Reader.GetPreferredFocusNode and ns.Reader:GetPreferredFocusNode()
+      if not target then
+        local nodes = ns.Gamepad:CollectNodes(self.frame)
+        target = nodes[1]
+      end
+      if target then ns.Gamepad:SelectNode(self.frame, target) end
     end
-    if target then ns.Gamepad:SelectNode(self.frame, target) end
   end
   self:UpdatePromptBar()
 end
@@ -899,6 +953,12 @@ local function buildInboxPanes(leftPane, rightPane)
   -- LEFT: Incoming Mail List + Pager (swaps with inline Reader when a mail is opened)
   local listBox = CreateFrame("Frame", nil, leftPane)
   listBox:SetAllPoints(leftPane)
+  listBox:EnableMouseWheel(true)
+  listBox:SetScript("OnMouseWheel", function(_, delta)
+    if not (ns.Reader and ns.Reader:IsOpen()) then
+      Panel:PageStep((delta or 0) > 0 and -1 or 1)
+    end
+  end)
   Panel.inboxListBox = listBox
 
   listBox.head = makeSection(listBox, ns.L("secIncoming"))
@@ -907,12 +967,35 @@ local function buildInboxPanes(leftPane, rightPane)
 
   listBox.rows = {}
   for i = 1, MAILS_PER_PAGE do
-    local row = makeSolidRow(listBox, 52, 36, "Interface\\Icons\\INV_Letter_15", nil, function(selfBtn)
-      if selfBtn.pmMailIndex then
-        ns.Reader:Open(selfBtn.pmMailIndex)
+    local row = makeSolidRow(listBox, 52, 36, "Interface\\Icons\\INV_Letter_15", nil, function(selfBtn, mouseBtn)
+      local mailIdx = selfBtn.pmMailIndex
+      if not mailIdx then return end
+      if mouseBtn == "RightButton" then
+        if type(GetInboxHeaderInfo) ~= "function" then return end
+        local _, _, _, _, money, cod, _, hasItem = GetInboxHeaderInfo(mailIdx)
+        if (tonumber(cod) or 0) > 0 then
+          ns.Compat.PlaySound("warn")
+          ns.Reader:Open(mailIdx)
+          return
+        end
+        if (tonumber(hasItem) or 0) > 0 and type(AutoLootMailItem) == "function" then
+          pcall(AutoLootMailItem, mailIdx)
+          ns.Compat.PlaySound("click")
+        elseif (tonumber(money) or 0) > 0 and type(TakeInboxMoney) == "function" then
+          pcall(TakeInboxMoney, mailIdx)
+          ns.Compat.PlaySound("click")
+        else
+          ns.Reader:Open(mailIdx)
+          ns.Compat.PlaySound("click")
+        end
+      else
+        ns.Reader:Open(mailIdx)
         ns.Compat.PlaySound("click")
       end
     end)
+    if type(row.RegisterForClicks) == "function" then
+      row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    end
     listBox.rows[i] = row
   end
 
@@ -1255,6 +1338,33 @@ local function buildSendPanes(leftPane, rightPane)
   bodyBox:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", 0, -60)
   ui.bodyEdit = bodyEdit
 
+  -- Smooth keyboard compose flow: Tab / Shift+Tab cycles To -> Subject -> Body, Ctrl+Enter sends
+  local function isShiftHeld() return type(IsShiftKeyDown) == "function" and IsShiftKeyDown() end
+  local function isCtrlHeld() return type(IsControlKeyDown) == "function" and IsControlKeyDown() end
+  toEdit:SetScript("OnTabPressed", function()
+    if isShiftHeld() then bodyEdit:SetFocus() else subjEdit:SetFocus() end
+  end)
+  subjEdit:SetScript("OnTabPressed", function()
+    if isShiftHeld() then toEdit:SetFocus() else bodyEdit:SetFocus() end
+  end)
+  bodyEdit:SetScript("OnTabPressed", function()
+    if isShiftHeld() then subjEdit:SetFocus() else toEdit:SetFocus() end
+  end)
+  toEdit:SetScript("OnEnterPressed", function(self)
+    if isCtrlHeld() then self:ClearFocus(); Panel:SubmitSendMail()
+    else subjEdit:SetFocus() end
+  end)
+  subjEdit:SetScript("OnEnterPressed", function(self)
+    if isCtrlHeld() then self:ClearFocus(); Panel:SubmitSendMail()
+    else self:ClearFocus() end
+  end)
+  bodyEdit:HookScript("OnKeyDown", function(self, key)
+    if key == "ENTER" and isCtrlHeld() then
+      self:ClearFocus()
+      Panel:SubmitSendMail()
+    end
+  end)
+
   ui.attHead = makeSection(leftPane, ns.L("secAttachments"))
   ui.attHead:SetPoint("TOPLEFT", bodyBox, "BOTTOMLEFT", 0, -7)
   ui.attHead:SetPoint("TOPRIGHT", bodyBox, "BOTTOMRIGHT", 0, -7)
@@ -1394,6 +1504,19 @@ local function buildSendPanes(leftPane, rightPane)
         Panel.hoverTip = ns.L("profNoAltMsg", pName)
       end
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        GameTooltip:SetText(pName, 1, 0.85, 0.30)
+        if route.recipient then
+          GameTooltip:AddLine(route.recipient .. (route.rank and (" (" .. route.rank .. ")") or ""), 0.45, 0.94, 0.50)
+          GameTooltip:AddLine(ns.L("profBannerHint", pName), 0.85, 0.82, 0.74, true)
+        elseif route.isSelfOverride then
+          GameTooltip:AddLine(ns.L("profBannerSelfOvr", route.overrideName or ""), 1, 0.68, 0.18, true)
+        else
+          GameTooltip:AddLine(ns.L("profNoAltMsg", pName), 0.72, 0.68, 0.60, true)
+        end
+        GameTooltip:Show()
+      end
       if type(selfBtn.SetBackdropBorderColor) == "function" then
         selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
       end
@@ -1402,6 +1525,7 @@ local function buildSendPanes(leftPane, rightPane)
       if Panel.hoveredProf == selfBtn.pmProfKey then Panel.hoveredProf = nil end
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
+      if GameTooltip then GameTooltip:Hide() end
       if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pmBaseBd then
         selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd))
       end
@@ -1812,24 +1936,46 @@ function Panel:Create()
   prompt.text:SetPoint("CENTER", 0, 0)
   self.promptBar = prompt
 
-  -- Out-of-combat Escape key handler (closes Reader or calls CloseMail cleanly)
+  -- Out-of-combat Keyboard handler (Escape unwind, Ctrl+F focus recipient, Alt+1..3 tabs — never steals WASD or 1..9)
   if type(f.EnableKeyboard) == "function" then
     f:SetScript("OnKeyDown", function(selfFrame, key)
       if ns.Compat.InCombat() then return end
+      local typing = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() ~= nil
+      if typing then
+        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
+        return
+      end
+      local ctrl = type(IsControlKeyDown) == "function" and IsControlKeyDown()
+      local alt = type(IsAltKeyDown) == "function" and IsAltKeyDown()
       if key == "ESCAPE" then
-        if type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
-          return
-        end
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
         if Panel:CloseActivePopup() then
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
           ns.Compat.PlaySound("click")
         elseif ns.Engine:IsRunning() then
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
           ns.Engine:Stop(true)
         elseif ns.Reader and ns.Reader:IsOpen() then
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
           ns.Reader:Close()
         else
           Panel:CloseMailbox()
+          local mail = _G.MailFrame
+          local mailStillOpen = type(mail) == "table" and type(mail.IsShown) == "function" and mail:IsShown() == true
+          -- If Blizzard's MailFrame remained shown in Gamepad Mode (where addons avoid HideUIPanel to prevent taint),
+          -- let Escape propagate to Blizzard's untainted CloseWindows() so MailFrame closes cleanly without GameMenu.
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then
+            pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, mailStillOpen)
+          end
+        end
+      elseif ctrl and key == "F" and Panel.activeTab == "send" and Panel.sendUI and Panel.sendUI.toEdit then
+        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
+        Panel.sendUI.toEdit:SetFocus()
+      elseif alt and (key == "1" or key == "2" or key == "3") then
+        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
+        local idx = tonumber(key)
+        if idx and TAB_ORDER[idx] then
+          Panel:SelectTab(TAB_ORDER[idx])
+          ns.Compat.PlaySound("click")
         end
       elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
         pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
@@ -1977,7 +2123,7 @@ function Panel:UpdateChrome()
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
   if ns.Fonts and ns.Fonts.ApplyTitle then ns.Fonts:ApplyTitle(self.frame) end
 
-  if self.focusGlow then self.focusGlow:SetShown(showPad and not self.bagFocus) end
+  if self.focusGlow then self.focusGlow:SetShown(ns.Compat.IsGamepadMode() and not self.bagFocus) end
   if type(self.frame.CloseButton) == "table" then
     self.frame.CloseButton:SetShown(not ns.Compat.IsGamepadMode())
   end
@@ -2045,7 +2191,10 @@ function Panel:UpdateTrayText()
     self.tray.status:SetText(self.hoverTip)
     self.tray.status:SetTextColor(0.92, 0.88, 0.78)
   elseif self.activeTab == "send" then
-    self.tray.status:SetText(self.sendFeedback or ns.L("sendFavTip"))
+    local defaultSendHint = ns.Compat.ShouldShowGamepadHints()
+      and ns.L("sendFavTip")
+      or "Tab Next Field · Ctrl+Enter Send · Ctrl+F To · Esc Close"
+    self.tray.status:SetText(self.sendFeedback or defaultSendHint)
     self.tray.status:SetTextColor(0.75, 0.92, 0.78)
   elseif eng.lastSummary then
     self.tray.status:SetText(ns.L("statusLastRun", eng.lastSummary))
@@ -2057,7 +2206,11 @@ function Panel:UpdateTrayText()
     self.tray.status:SetText(ns.L("statusEmpty"))
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   else
-    self.tray.status:SetText(ns.L("statusReady"))
+    if not ns.Compat.ShouldShowGamepadHints() then
+      self.tray.status:SetText("L-Click Open · R-Click Loot · Alt+1-3 Tabs · Esc Close")
+    else
+      self.tray.status:SetText(ns.L("statusReady"))
+    end
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   end
 end
@@ -2432,7 +2585,11 @@ function Panel:InstallMailHooks()
   local mail = _G.MailFrame
   if type(mail) == "table" and type(mail.HookScript) == "function" then
     mail:HookScript("OnShow", function()
-      if ns.mailOpen and ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false and not Panel.showingBlizzard then
+      if not ns.mailOpen and ns.db and ns.db.enabled and ns.db.autoOpen and not Panel.showingBlizzard then
+        ns.mailOpen = true
+        if ns.Engine and ns.Engine.OnMailShow then ns.Engine:OnMailShow() end
+        Panel:ShowForMailbox()
+      elseif ns.mailOpen and ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false and not Panel.showingBlizzard then
         Panel:SuppressBlizzardMail(true)
       end
     end)
