@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+- **Unified Pad Suite Visual Overhaul**:
+  - Replaced bottom tab strip with Baganator-style protruding **Left Side Icon Tabs** (`Inbox`, `Send Mail`, `Settings` cycled with `LB`/`RB`) with active golden accent bars and hover tooltips.
+  - Docked the floating gamepad prompt bar flush (`-6px`) beneath the window frame.
+  - Switched gamepad selection highlight to rounded golden tooltip borders (`UI-Tooltip-Border`) with subtle warm glow across the entire UI.
+- **Icon-First & Compact Controls**:
+  - Streamlined Quick Collect tiles, Quick Attach buttons, and compact **`5x2` Send by Profession** icon tiles (`34px` height) to reduce visual clutter and give more breathing room to mail & compose views.
+- **PadBag & PadBank Integration**:
+  - Unified `LT` / `RT` / `R3` window focus switching between `PadMail` and `PadBag` (with zero-taint Bag Focus Mode and `R-Stick Left/Right` inbox paging).
+  - Added non-overlapping side-by-side docking when `PadBag` or default bags are open alongside `PadMail`.
+
 ## 0.4.0
 
 - **Inbox & Batch Engine**:

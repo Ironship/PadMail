@@ -368,18 +368,59 @@ local function makeAltRow(parent, onClick)
   return btn
 end
 
-local function makeBottomTab(parent, text, width, onClick)
+local function makeSideTab(parent, iconPath, tipKey, onClick)
   local okTpl, btn = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
   if not okTpl or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
-  btn:SetSize(width, 28)
+  btn:SetSize(36, 36)
+  btn:SetFrameLevel((parent:GetFrameLevel() or 45) + 4)
   if type(btn.SetBackdrop) == "function" then
-    btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    btn:SetBackdrop({
+      bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true, tileSize = 16, edgeSize = 10,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
   end
-  btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "Normal"))
-  btn.label:SetPoint("CENTER", 0, 0)
-  btn.label:SetText(text or "")
+  btn.accentBar = btn:CreateTexture(nil, "OVERLAY")
+  btn.accentBar:SetWidth(3)
+  btn.accentBar:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -5)
+  btn.accentBar:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 2, 5)
+  btn.accentBar:SetColorTexture(1.0, 0.86, 0.30, 1.0)
+  btn.accentBar:Hide()
+
+  btn.icon = btn:CreateTexture(nil, "ARTWORK")
+  btn.icon:SetSize(22, 22)
+  btn.icon:SetPoint("CENTER", 0, 0)
+  btn.icon:SetTexture(iconPath)
+  btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+  btn.pmTipKey = tipKey
   btn.pmPadFocus = false
   btn:SetScript("OnClick", onClick)
+  btn:SetScript("OnEnter", function(selfBtn)
+    local tip = ns.L(selfBtn.pmTipKey)
+    Panel.hoverTip = tip
+    Panel:UpdateTrayText()
+    if not selfBtn.pmIsActive and type(selfBtn.SetBackdropBorderColor) == "function" then
+      selfBtn:SetBackdropBorderColor(0.95, 0.80, 0.30, 1.0)
+    end
+    if GameTooltip and tip then
+      GameTooltip:SetOwner(selfBtn, "ANCHOR_LEFT")
+      GameTooltip:SetText(tip, 1, 0.85, 0.30)
+      GameTooltip:Show()
+    end
+  end)
+  btn:SetScript("OnLeave", function(selfBtn)
+    local tip = ns.L(selfBtn.pmTipKey)
+    if Panel.hoverTip == tip then
+      Panel.hoverTip = nil
+      Panel:UpdateTrayText()
+    end
+    if not selfBtn.pmIsActive and type(selfBtn.SetBackdropBorderColor) == "function" then
+      selfBtn:SetBackdropBorderColor(0.48, 0.38, 0.22, 0.95)
+    end
+    if GameTooltip then GameTooltip:Hide() end
+  end)
   return btn
 end
 
@@ -527,6 +568,8 @@ function Panel:ApplyPosition()
   local p = ns.db and ns.db.panelPos
   if type(p) == "table" and VALID_POINTS[p.point] and type(p.x) == "number" and type(p.y) == "number" then
     f:SetPoint(p.point, UIParent, VALID_POINTS[p.relPoint] and p.relPoint or p.point, p.x, p.y)
+  elseif ns.Compat.IsAnyBagOpen() then
+    f:SetPoint("RIGHT", UIParent, "CENTER", -8, 20)
   else
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 36)
   end
@@ -687,13 +730,25 @@ function Panel:EnsureBagReturnCatcher()
   if type(c.EnableGamePadButton) == "function" then
     c:SetScript("OnGamePadButtonDown", function(selfFrame, key)
       if ns.Compat.InCombat() then return end
-      local take = (key == "PADRSTICK" or key == "PADLTRIGGER")
+      local typing = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() ~= nil
+      local take = (not typing) and (key == "PADRSTICK" or key == "PADLTRIGGER" or key == "PADRTRIGGER")
       if type(selfFrame.SetPropagateKeyboardInput) == "function" then
         pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, not take)
       end
       if take then
-        Panel:SetBagFocus(false)
-        ns.Compat.PlaySound("click")
+        local now = GetTime()
+        if not _G.PadSuiteFrameSwitchAt or (now - _G.PadSuiteFrameSwitchAt) >= 0.12 then
+          _G.PadSuiteFrameSwitchAt = now
+          Panel:SetBagFocus(false)
+          ns.Compat.PlaySound("click")
+        end
+      end
+    end)
+    c:SetScript("OnGamePadButtonUp", function(selfFrame, key)
+      if ns.Compat.InCombat() then return end
+      local take = (key == "PADRSTICK" or key == "PADLTRIGGER" or key == "PADRTRIGGER")
+      if type(selfFrame.SetPropagateKeyboardInput) == "function" then
+        pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, not take)
       end
     end)
   end
@@ -703,21 +758,29 @@ end
 
 function Panel:SetBagFocus(on)
   if not self.frame then return end
+  local padBagOpen = type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
   on = (on == true) and ns.Compat.IsGamepadMode() and (not ns.Compat.InCombat())
   if on then
     if not ns.Compat.IsAnyBagOpen() then
       ns.Compat.OpenBags()
+      padBagOpen = type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
     end
     self.bagFocus = true
     self.frame.pmPadActive = false
     ns.Gamepad:ClearSelection()
     ns.Gamepad:SyncBridge()
+    if padBagOpen and type(_G.PadBagAPI.SetPadActive) == "function" then
+      pcall(_G.PadBagAPI.SetPadActive, true)
+    end
     local c = self:EnsureBagReturnCatcher()
     c:Show()
     if type(c.EnableGamePadButton) == "function" then pcall(c.EnableGamePadButton, c, true) end
     if type(c.SetPropagateKeyboardInput) == "function" then pcall(c.SetPropagateKeyboardInput, c, true) end
   else
     self.bagFocus = false
+    if padBagOpen and type(_G.PadBagAPI.SetPadActive) == "function" then
+      pcall(_G.PadBagAPI.SetPadActive, false)
+    end
     if self.bagReturnCatcher and self.bagReturnCatcher:IsShown() then
       if not ns.Compat.InCombat() and type(self.bagReturnCatcher.EnableGamePadButton) == "function" then
         pcall(self.bagReturnCatcher.EnableGamePadButton, self.bagReturnCatcher, false)
@@ -764,8 +827,12 @@ function Panel:OnPadButton(key)
       self:CloseMailbox()
     end
     return true
-  elseif key == "PADRSTICK" then
-    self:HandleBagsClick()
+  elseif key == "PADLTRIGGER" or key == "PADRTRIGGER" or key == "PADRSTICK" then
+    local now = GetTime()
+    if not _G.PadSuiteFrameSwitchAt or (now - _G.PadSuiteFrameSwitchAt) >= 0.12 then
+      _G.PadSuiteFrameSwitchAt = now
+      self:HandleBagsClick()
+    end
     return true
   elseif key == "PADLSHOULDER" then
     self:StepTab(-1)
@@ -775,19 +842,16 @@ function Panel:OnPadButton(key)
     self:StepTab(1)
     ns.Compat.PlaySound("click")
     return true
-  elseif key == "PADLTRIGGER" then
+  elseif key == "PADRSTICKLEFT" then
     if self.activeTab == "inbox" and not (ns.Reader and ns.Reader:IsOpen()) then
       self:PageStep(-1)
-      return true
     end
-  elseif key == "PADRTRIGGER" then
+    return true
+  elseif key == "PADRSTICKRIGHT" then
     if self.activeTab == "inbox" and not (ns.Reader and ns.Reader:IsOpen()) then
       self:PageStep(1)
-      return true
-    elseif self.activeTab == "send" then
-      self:HandleBagsClick()
-      return true
     end
+    return true
   elseif key == "PAD3" then
     if self.activeTab == "inbox" then
       if ns.Reader and ns.Reader:IsOpen() then
@@ -884,6 +948,10 @@ local function buildInboxPanes(leftPane, rightPane)
   for _, d in ipairs(defs) do
     local t = makeSolidRow(rightPane, 56, 36, d.icon, d.shortcut, d.fn)
     t.pmKey = d.key
+    t.sub:Hide()
+    t.title:ClearAllPoints()
+    t.title:SetPoint("LEFT", t.slot, "RIGHT", 9, 0)
+    t.title:SetPoint("RIGHT", t.topRight, "LEFT", -6, 0)
     rightPane.tiles[d.key] = t
     rightPane.tiles[#rightPane.tiles + 1] = t
   end
@@ -1289,31 +1357,26 @@ local function buildSendPanes(leftPane, rightPane)
   for i, prof in ipairs(ns.PROFESSIONS) do
     local okT, tile = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
     if not okT or type(tile) ~= "table" then tile = CreateFrame("Button", nil, rightPane) end
-    tile:SetSize(84, 44)
+    tile:SetSize(48, 34)
     if type(tile.SetBackdrop) == "function" then
       tile:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       tile:SetBackdropColor(unpack(COLOR.rowBg))
       tile:SetBackdropBorderColor(unpack(COLOR.rowBd))
     end
     tile.ico = tile:CreateTexture(nil, "ARTWORK")
-    tile.ico:SetSize(22, 22)
-    tile.ico:SetPoint("TOP", 0, -4)
+    tile.ico:SetSize(20, 20)
+    tile.ico:SetPoint("CENTER", 0, 1)
     tile.ico:SetTexture(prof.icon)
     tile.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 
     tile.dot = tile:CreateTexture(nil, "OVERLAY")
-    tile.dot:SetSize(7, 7)
-    tile.dot:SetPoint("TOPRIGHT", -4, -4)
+    tile.dot:SetSize(6, 6)
+    tile.dot:SetPoint("TOPRIGHT", -3, -3)
     tile.dot:SetColorTexture(1, 1, 1, 1)
     tile.dot:Hide()
 
-    tile.lbl = setShadow(ns.Fonts:String(tile, "OVERLAY", "HighlightSmall"))
-    tile.lbl:SetPoint("BOTTOMLEFT", 2, 3)
-    tile.lbl:SetPoint("BOTTOMRIGHT", -2, 3)
-    tile.lbl:SetJustifyH("CENTER")
-    tile.lbl:SetWordWrap(false)
-    if type(tile.lbl.SetMaxLines) == "function" then tile.lbl:SetMaxLines(1) end
-    tile.lbl:SetTextColor(unpack(COLOR.cream))
+    tile.lbl = setShadow(ns.Fonts:String(tile, "OVERLAY", "DisableSmall"))
+    tile.lbl:Hide()
 
     tile.pmProfKey = prof.key
     tile.pmHideFocusGlyph = true
@@ -1465,7 +1528,7 @@ function Panel:LayoutPanes()
     end
   end
 
-  -- 4. Send Right: Quick Attach (top) -> Send by Profession 4x2 + Banner (middle) -> Quick Gold (bottom)
+  -- 4. Send Right: single-row 4-icon Quick Attach -> Profession 3x3 icon tiles + Banner -> Quick Gold
   local rw = tonumber(self.sendRight:GetWidth()) or (RIGHT_PANE_W - 14)
   local sr = self.sendRight
 
@@ -1473,39 +1536,38 @@ function Panel:LayoutPanes()
   sr.attachHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, 0)
   sr.attachHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, 0)
 
-  local aGapX, aGapY = 6, 4
-  local hW = math.floor((rw - aGapX) / 2)
-  local hRem = rw - (hW * 2 + aGapX)
+  local aGapX = 4
+  local aCount = #sr.attachBtns
+  local aW = math.floor((rw - aGapX * (aCount - 1)) / aCount)
+  local aRem = rw - (aW * aCount + aGapX * (aCount - 1))
   for i, b in ipairs(sr.attachBtns) do
-    local col = (i - 1) % 2
-    local row = math.floor((i - 1) / 2)
     b:ClearAllPoints()
-    b:SetSize(hW + (col == 1 and hRem or 0), 25)
-    b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", col * (hW + aGapX), -(3 + row * (25 + aGapY)))
+    b:SetSize(aW + (i == aCount and aRem or 0), 26)
+    b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", (i - 1) * (aW + aGapX), -4)
   end
 
-  local profTopY = -(16 + 3 + 50 + aGapY + 6)
+  local profTopY = -(16 + 4 + 26 + 8)
   sr.profHead:ClearAllPoints()
   sr.profHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, profTopY)
   sr.profHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, profTopY)
 
-  local pCols = 3
+  local pCols = 5
   local pRows = math.max(1, math.ceil(#sr.profTiles / pCols))
   local pGap = 4
   local pW = math.floor((rw - pGap * (pCols - 1)) / pCols)
   local pRem = rw - (pW * pCols + pGap * (pCols - 1))
-  local pH = 44
+  local pH = 34
   for i, tile in ipairs(sr.profTiles) do
     local col = (i - 1) % pCols
     local row = math.floor((i - 1) / pCols)
     tile:ClearAllPoints()
     tile:SetSize(pW + (col == (pCols - 1) and pRem or 0), pH)
-    tile:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", col * (pW + pGap), -(3 + row * (pH + pGap)))
+    tile:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", col * (pW + pGap), -(4 + row * (pH + pGap)))
   end
 
   sr.profBanner:ClearAllPoints()
-  sr.profBanner:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", 0, -(3 + pH * pRows + pGap * (pRows - 1) + 5))
-  sr.profBanner:SetPoint("TOPRIGHT", sr.profHead, "BOTTOMRIGHT", 0, -(3 + pH * pRows + pGap * (pRows - 1) + 5))
+  sr.profBanner:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", 0, -(4 + pH * pRows + pGap * (pRows - 1) + 6))
+  sr.profBanner:SetPoint("TOPRIGHT", sr.profHead, "BOTTOMRIGHT", 0, -(4 + pH * pRows + pGap * (pRows - 1) + 6))
 
   local gCount = #sr.goldBtns
   local gGap = 4
@@ -1547,12 +1609,16 @@ function Panel:Create()
     if type(ButtonFrameTemplate_ShowPortrait) == "function" then pcall(ButtonFrameTemplate_ShowPortrait, f) end
     if type(ButtonFrameTemplate_HideButtonBar) == "function" then pcall(ButtonFrameTemplate_HideButtonBar, f) end
     if type(f.Inset) == "table" then f.Inset:Hide() end
-    local portrait = (type(f.PortraitContainer) == "table" and f.PortraitContainer.portrait) or f.portrait
-    if type(portrait) == "table" then
-      if type(SetPortraitToTexture) == "function" then
-        pcall(SetPortraitToTexture, portrait, "Interface\\MailFrame\\Mail-Icon")
-      elseif type(portrait.SetTexture) == "function" then
-        portrait:SetTexture("Interface\\MailFrame\\Mail-Icon")
+    if type(f.SetPortraitToAsset) == "function" then
+      pcall(f.SetPortraitToAsset, f, "Interface\\Icons\\INV_Letter_15")
+    else
+      local portrait = (type(f.PortraitContainer) == "table" and f.PortraitContainer.portrait) or f.portrait
+      if type(portrait) == "table" then
+        if type(SetPortraitToTexture) == "function" then
+          pcall(SetPortraitToTexture, portrait, "Interface\\Icons\\INV_Letter_15")
+        elseif type(portrait.SetTexture) == "function" then
+          portrait:SetTexture("Interface\\Icons\\INV_Letter_15")
+        end
       end
     end
     if type(f.CloseButton) == "table" then
@@ -1577,16 +1643,16 @@ function Panel:Create()
   f:Hide()
   self.frame = f
 
-  -- Subtle golden active border in Gamepad Mode
+  -- Softly rounded golden active border in Gamepad Mode
   local okGlow, glow = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
   if not okGlow or type(glow) ~= "table" then glow = CreateFrame("Frame", nil, f) end
-  glow:SetPoint("TOPLEFT", f, "TOPLEFT", -2, 2)
-  glow:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 2, -2)
+  glow:SetPoint("TOPLEFT", f, "TOPLEFT", -4, 4)
+  glow:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 4, -4)
   glow:SetFrameLevel((f:GetFrameLevel() or 45) + 12)
   glow:EnableMouse(false)
   if type(glow.SetBackdrop) == "function" then
-    glow:SetBackdrop({ edgeFile = WHITE, edgeSize = 2 })
-    glow:SetBackdropBorderColor(0.95, 0.78, 0.28, 0.90)
+    glow:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14 })
+    glow:SetBackdropBorderColor(0.96, 0.80, 0.28, 0.92)
   end
   self.focusGlow = glow
 
@@ -1671,17 +1737,17 @@ function Panel:Create()
   end
   self.tray = tray
 
-  tray.blizzBtn = makeWoWButton(tray, 88, 22, ns.L("btnBlizzardUI"), function()
+  tray.blizzBtn = makeWoWButton(tray, 32, 22, "", function()
     Panel:SwitchToBlizzardUI()
   end)
   tray.blizzBtn:SetPoint("RIGHT", -5, 0)
 
-  tray.bagsBtn = makeWoWButton(tray, 76, 22, ns.L("btnBags"), function()
+  tray.bagsBtn = makeWoWButton(tray, 32, 22, "", function()
     Panel:HandleBagsClick()
   end)
-  tray.bagsBtn:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -6, 0)
+  tray.bagsBtn:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -4, 0)
 
-  tray.resetBtn = makeWoWButton(tray, 102, 22, ns.L("btnReset"), function()
+  tray.resetBtn = makeWoWButton(tray, 96, 22, ns.L("btnReset"), function()
     if ns.Settings and ns.Settings.HandleResetClick then
       ns.Settings:HandleResetClick()
     end
@@ -1713,32 +1779,24 @@ function Panel:Create()
   tray.stopBtn:SetPoint("RIGHT", -5, 0)
   tray.stopBtn:Hide()
 
-  -- Bottom native tabs: Inbox | Send Mail | Settings with BIG 26px LB/RB glyphs
+  -- Baganator-style Left Side Icon Tabs (Inbox | Send Mail | Settings)
+  self.tabInbox = makeSideTab(f, "Interface\\Icons\\INV_Letter_15", "tabInbox", function() Panel:SelectTab("inbox") end)
+  self.tabSend = makeSideTab(f, "Interface\\Icons\\INV_Letter_17", "tabSend", function() Panel:SelectTab("send") end)
+  self.tabSettings = makeSideTab(f, "Interface\\Icons\\Trade_Engineering", "tabSettings", function() Panel:SelectTab("settings") end)
+
   local lbGlyph = setShadow(ns.Fonts:String(f, "OVERLAY", "Normal"))
-  lbGlyph:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 6, -2)
+  lbGlyph:SetPoint("BOTTOM", self.tabInbox, "TOP", 0, 4)
   self.lbGlyph = lbGlyph
 
-  local tabInbox = makeBottomTab(f, ns.L("tabInbox"), 96, function() Panel:SelectTab("inbox") end)
-  tabInbox:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 36, 1)
-  self.tabInbox = tabInbox
-
-  local tabSend = makeBottomTab(f, ns.L("tabSend"), 104, function() Panel:SelectTab("send") end)
-  tabSend:SetPoint("LEFT", tabInbox, "RIGHT", 4, 0)
-  self.tabSend = tabSend
-
-  local tabSettings = makeBottomTab(f, ns.L("tabSettings"), 100, function() Panel:SelectTab("settings") end)
-  tabSettings:SetPoint("LEFT", tabSend, "RIGHT", 4, 0)
-  self.tabSettings = tabSettings
-
   local rbGlyph = setShadow(ns.Fonts:String(f, "OVERLAY", "Normal"))
-  rbGlyph:SetPoint("LEFT", tabSettings, "RIGHT", 5, 0)
+  rbGlyph:SetPoint("TOP", self.tabSettings, "BOTTOM", 0, -4)
   self.rbGlyph = rbGlyph
 
-  -- Unified 36px floating gamepad prompt bar with BIG 24px native controller icons
+  -- Unified 36px floating gamepad prompt bar docked flush beneath the window
   local okPrompt, prompt = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
   if not okPrompt or type(prompt) ~= "table" then prompt = CreateFrame("Frame", nil, f) end
-  prompt:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -34)
-  prompt:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", 0, -34)
+  prompt:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -6)
+  prompt:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", 0, -6)
   prompt:SetHeight(36)
   if type(prompt.SetBackdrop) == "function" then
     prompt:SetBackdrop({
@@ -1813,6 +1871,9 @@ function Panel:Create()
     Panel:LayoutPanes()
     Panel:Refresh()
     ns.Gamepad:SyncFramePad(f)
+    if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.SyncDock) == "function" then
+      pcall(_G.PadBagAPI.SyncDock)
+    end
   end)
   f:SetScript("OnHide", function()
     f.pmPadActive = false
@@ -1821,7 +1882,18 @@ function Panel:Create()
     end
     if ns.Gamepad.selectedHost == f then ns.Gamepad:ClearSelection() end
     ns.Gamepad:SyncFramePad(f)
+    if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.SyncDock) == "function" then
+      pcall(_G.PadBagAPI.SyncDock)
+    end
   end)
+
+  _G.PadMailAPI = _G.PadMailAPI or {}
+  _G.PadMailAPI.IsShown = function()
+    return Panel.frame and Panel.frame:IsShown() == true or false
+  end
+  _G.PadMailAPI.SyncDock = function()
+    if Panel.frame and Panel.frame:IsShown() then Panel:ApplyPosition() end
+  end
 
   ns.Gamepad:Attach(f, function(_, key) return Panel:OnPadButton(key) end)
 
@@ -1836,9 +1908,9 @@ end
 function Panel:UpdateClampInsets()
   local f = self.frame
   if not f or type(f.SetClampRectInsets) ~= "function" then return end
-  -- Keep bottom tabs (-30px) and optional gamepad promptBar (-58px) strictly inside the viewport even at 135% scale.
-  local bottomPad = (self.promptBar and self.promptBar:IsShown()) and -58 or -32
-  f:SetClampRectInsets(-4, 4, 4, bottomPad)
+  -- Keep left side tabs (-44px) and optional flush gamepad promptBar (-44px) strictly inside the viewport even at 135% scale.
+  local bottomPad = (self.promptBar and self.promptBar:IsShown()) and -44 or -6
+  f:SetClampRectInsets(-44, 4, 4, bottomPad)
 end
 
 function Panel:ApplySettings()
@@ -1865,16 +1937,34 @@ function Panel:ApplySettings()
   self:UpdateClampInsets()
 end
 
-local function paintTab(btn, active)
-  if not btn or type(btn.SetBackdropColor) ~= "function" then return end
+local function paintSideTab(btn, active, baseY)
+  if not btn then return end
+  btn.pmIsActive = (active == true)
+  btn:ClearAllPoints()
   if active then
-    btn:SetBackdropColor(0.24, 0.19, 0.11, 0.98)
-    btn:SetBackdropBorderColor(0.92, 0.74, 0.30, 1)
-    btn.label:SetTextColor(1, 0.96, 0.86)
+    btn:SetSize(42, 38)
+    btn:SetPoint("TOPRIGHT", btn:GetParent(), "TOPLEFT", 2, baseY + 1)
+    if type(btn.SetBackdropColor) == "function" then
+      btn:SetBackdropColor(0.30, 0.20, 0.08, 0.98)
+      btn:SetBackdropBorderColor(0.98, 0.80, 0.26, 1.0)
+    end
+    if btn.icon then
+      btn.icon:SetSize(24, 24)
+      btn.icon:SetAlpha(1.0)
+    end
+    if btn.accentBar then btn.accentBar:Show() end
   else
-    btn:SetBackdropColor(0.11, 0.09, 0.07, 0.95)
-    btn:SetBackdropBorderColor(0.42, 0.34, 0.22, 0.95)
-    btn.label:SetTextColor(0.86, 0.72, 0.40)
+    btn:SetSize(36, 36)
+    btn:SetPoint("TOPRIGHT", btn:GetParent(), "TOPLEFT", 2, baseY)
+    if type(btn.SetBackdropColor) == "function" then
+      btn:SetBackdropColor(0.11, 0.09, 0.07, 0.95)
+      btn:SetBackdropBorderColor(0.48, 0.38, 0.22, 0.95)
+    end
+    if btn.icon then
+      btn.icon:SetSize(22, 22)
+      btn.icon:SetAlpha(0.78)
+    end
+    if btn.accentBar then btn.accentBar:Hide() end
   end
 end
 
@@ -1892,25 +1982,25 @@ function Panel:UpdateChrome()
     self.frame.CloseButton:SetShown(not ns.Compat.IsGamepadMode())
   end
 
+  paintSideTab(self.tabInbox, self.activeTab == "inbox", -84)
+  paintSideTab(self.tabSend, self.activeTab == "send", -128)
+  paintSideTab(self.tabSettings, self.activeTab == "settings", -172)
+
   if self.lbGlyph and self.rbGlyph then
     if showPad then
-      self.lbGlyph:SetText(ns.Compat.KeyGlyph("PADLSHOULDER", 26))
-      self.rbGlyph:SetText(ns.Compat.KeyGlyph("PADRSHOULDER", 26))
+      self.lbGlyph:SetText(ns.Compat.KeyGlyph("PADLSHOULDER", 22))
+      self.rbGlyph:SetText(ns.Compat.KeyGlyph("PADRSHOULDER", 22))
+      self.lbGlyph:ClearAllPoints()
+      self.lbGlyph:SetPoint("BOTTOM", self.tabInbox, "TOP", 0, 4)
+      self.rbGlyph:ClearAllPoints()
+      self.rbGlyph:SetPoint("TOP", self.tabSettings, "BOTTOM", 0, -4)
       self.lbGlyph:Show()
       self.rbGlyph:Show()
-      self.tabInbox:ClearAllPoints()
-      self.tabInbox:SetPoint("TOPLEFT", self.frame, "BOTTOMLEFT", 36, 1)
     else
       self.lbGlyph:Hide()
       self.rbGlyph:Hide()
-      self.tabInbox:ClearAllPoints()
-      self.tabInbox:SetPoint("TOPLEFT", self.frame, "BOTTOMLEFT", 12, 1)
     end
   end
-
-  paintTab(self.tabInbox, self.activeTab == "inbox")
-  paintTab(self.tabSend, self.activeTab == "send")
-  paintTab(self.tabSettings, self.activeTab == "settings")
 end
 
 function Panel:UpdateTrayText()
@@ -1939,8 +2029,10 @@ function Panel:UpdateTrayText()
 
   local resetArmed = ns.Settings and ns.Settings.IsResetArmed and ns.Settings:IsResetArmed() or false
   self.tray.resetBtn:SetText(resetArmed and ns.L("resetArmedBtn") or ns.L("btnReset"))
-  self.tray.bagsBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13) .. " " .. ns.L("btnBags"))
-  self.tray.blizzBtn:SetText(ns.L("btnBlizzardUI"))
+  self.tray.bagsBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 15))
+  self.tray.bagsBtn.pmTip = ns.L("btnBags")
+  self.tray.blizzBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Gear_01", 15))
+  self.tray.blizzBtn.pmTip = ns.L("btnBlizzardUI")
   if isSet then
     if resetArmed then
       self.tray.status:SetText(ns.L("resetArmedMsg"))
@@ -1977,11 +2069,17 @@ function Panel:UpdatePromptBar()
     self:UpdateClampInsets()
     return
   end
+  local padBagOpen = type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
+  if self.bagFocus and padBagOpen then
+    self.promptBar:Hide()
+    self:UpdateClampInsets()
+    return
+  end
   self.promptBar:Show()
   self:UpdateClampInsets()
   local G = ns.Compat.KeyGlyph
   if self.bagFocus then
-    self.promptBar.text:SetText(ns.L("bagFocusBanner", G("PADRSTICK", 22), G("PADLTRIGGER", 22)))
+    self.promptBar.text:SetText(ns.L("bagFocusBanner", G("PADLTRIGGER", 20), G("PADRTRIGGER", 20)))
   elseif self.activeTab == "inbox" and ns.Reader and ns.Reader:IsOpen() then
     self.promptBar.text:SetText(ns.L("hintUnifiedReader", G("PAD1", 24), G("PAD3", 24), G("PAD4", 24), G("PAD2", 24)))
   elseif self.activeTab == "send" then
@@ -2051,23 +2149,19 @@ function Panel:Refresh()
   local expDays = (ns.db and tonumber(ns.db.expiringDays)) or 3
   local showPad = ns.Compat.ShouldShowGamepadHints()
 
-  self.tabInbox.label:SetText(ns.L("tabInbox"))
-  self.tabSend.label:SetText(ns.L("tabSend"))
-  if self.tabSettings then self.tabSettings.label:SetText(ns.L("tabSettings")) end
-
-  -- Top summary strip
+  -- Top summary strip (Icon-first compact counters)
   local free = s.freeSlots or 0
   local keep = (ns.db and tonumber(ns.db.keepFreeSlots)) or 0
   local bagColor = free <= keep and COLOR.red or (free <= keep + 4 and COLOR.amber or COLOR.green)
-  self.sumBar.right:SetText(free == 0 and ns.L("statusBagsFull") or ("Bags: " .. ns.L("statusBagsFree", free)))
+  self.sumBar.right:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13) .. " " .. tostring(free))
   self.sumBar.right:SetTextColor(unpack(bagColor))
 
   if tab == "settings" then
     local contacts = ns.GetContacts()
     local altN = 0
     for _, c in ipairs(contacts) do if c.isAlt then altN = altN + 1 end end
-    self.sumBar.left:SetText(string.format("|cffffd200PadMail|r v%s    |cffc8bca6%s|r    |cff5ceb6b%s|r",
-      ns.VERSION, ns.RealmKey(), ns.L("settingsAltsCount", altN)))
+    self.sumBar.left:SetText(string.format("|cffffd200PadMail|r v%s   |cffc8bca6%s|r   %s |cff5ceb6b%d|r",
+      ns.VERSION, ns.RealmKey(), ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 13), altN))
     if self.settingsView then
       self.settingsView:Refresh()
     end
@@ -2079,26 +2173,24 @@ function Panel:Refresh()
     local attCount = ns.Send:CountAttachments()
     local postage = ns.Compat.FormatMoney(ns.Send:GetPostage())
     local ownGold = ns.Compat.FormatMoneyCompact((type(GetMoney) == "function" and GetMoney()) or 0)
-    self.sumBar.left:SetText(
-      "|cffe2be68" .. ns.L("sendAttachStat", attCount) .. "|r    "
-      .. ns.L("sendPostage", postage) .. "    "
-      .. ns.L("sendYourGold", ownGold)
-    )
+    self.sumBar.left:SetText(string.format("%s |cffe2be68%d/12|r   %s %s   %s %s",
+      ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13), attCount,
+      ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 13), postage,
+      ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Coin_02", 13), ownGold))
   else
     local parts = {}
-    if (s.totalItems or 0) > (s.numItems or 0) then
-      parts[#parts + 1] = "|cffe2be68" .. ns.L("tabInbox") .. ":|r " .. ns.L("statusMailsMore", s.numItems or 0, s.totalItems or 0, (s.totalItems or 0) - (s.numItems or 0))
-    else
-      parts[#parts + 1] = "|cffe2be68" .. ns.L("tabInbox") .. ":|r " .. ns.L("statusMails", s.numItems or 0, s.totalItems or 0)
-    end
-    parts[#parts + 1] = "|cffe2be68" .. ns.L("statusGold") .. ":|r " .. ns.Compat.FormatMoney(s.totalMoney or 0)
+    local mailCountStr = ((s.totalItems or 0) > (s.numItems or 0))
+      and string.format("%d/%d (+%d)", s.numItems or 0, s.totalItems or 0, (s.totalItems or 0) - (s.numItems or 0))
+      or string.format("%d/%d", s.numItems or 0, s.totalItems or 0)
+    parts[#parts + 1] = ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 13) .. " " .. mailCountStr
+    parts[#parts + 1] = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Coin_02", 13) .. " " .. ns.Compat.FormatMoney(s.totalMoney or 0)
     if (s.expiring or 0) > 0 then
-      parts[#parts + 1] = "|cffffad2e" .. ns.L("statusExpiring", s.expiring, expDays) .. "|r"
+      parts[#parts + 1] = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_PocketWatch_01", 13) .. " |cffffad2e" .. tostring(s.expiring) .. "|r"
     end
     if (s.codCount or 0) > 0 then
-      parts[#parts + 1] = "|cffff5550" .. s.codCount .. " C.O.D.|r"
+      parts[#parts + 1] = ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_17", 13) .. " |cffff5550" .. tostring(s.codCount) .. "|r"
     end
-    self.sumBar.left:SetText(table.concat(parts, "    "))
+    self.sumBar.left:SetText(table.concat(parts, "   "))
   end
 
   -- Only refresh the visible tab's widgets (zero wasted work on hidden tabs!)
@@ -2140,11 +2232,12 @@ function Panel:Refresh()
       row.title:SetText(tostring(sender or "Unknown"))
       row.sub:SetText(tostring(subject or ""))
 
+      local watchIco = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_PocketWatch_01", 11) .. " "
       if daysLeft < 1 then
-        row.topRight:SetText(string.format("%dh", math.max(1, math.floor(daysLeft * 24))))
+        row.topRight:SetText(watchIco .. string.format("%dh", math.max(1, math.floor(daysLeft * 24))))
         row.topRight:SetTextColor(unpack(COLOR.red))
       elseif ns.Engine.IsExpiring(daysLeft) then
-        row.topRight:SetText(string.format("%dd", math.floor(daysLeft)))
+        row.topRight:SetText(watchIco .. string.format("%dd", math.floor(daysLeft)))
         row.topRight:SetTextColor(unpack(COLOR.amber))
       else
         row.topRight:SetText(string.format("%dd", math.floor(daysLeft)))
@@ -2152,7 +2245,7 @@ function Panel:Refresh()
       end
 
       if cod > 0 then
-        row.botRight:SetText(ns.L("mailCodTag", ns.Compat.FormatMoneyCompact(cod)))
+        row.botRight:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_17", 11) .. " " .. ns.Compat.FormatMoneyCompact(cod))
         row.botRight:SetTextColor(unpack(COLOR.red))
         row.pmBaseBg, row.pmBaseBd = COLOR.codBg, COLOR.codBd
       elseif money > 0 then
@@ -2160,11 +2253,11 @@ function Panel:Refresh()
         row.botRight:SetTextColor(unpack(COLOR.gold))
         row.pmBaseBg, row.pmBaseBd = COLOR.rowBg, COLOR.rowBd
       elseif hasItem > 0 then
-        row.botRight:SetText(ns.L("mailItemCount", hasItem))
+        row.botRight:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 11) .. " " .. tostring(hasItem))
         row.botRight:SetTextColor(unpack(COLOR.cream))
         row.pmBaseBg, row.pmBaseBd = COLOR.rowBg, COLOR.rowBd
       else
-        row.botRight:SetText(wasRead and ns.L("mailReadTag") or "")
+        row.botRight:SetText(wasRead and ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 11) or "")
         row.botRight:SetTextColor(unpack(COLOR.muted))
         row.pmBaseBg, row.pmBaseBd = COLOR.rowBg, COLOR.rowBd
       end
@@ -2193,10 +2286,9 @@ function Panel:Refresh()
   end
 
   local pager = self.inboxListBox.pager
-  local ltGlyph = showPad and (ns.Compat.KeyGlyph("PADLTRIGGER", 18) .. " ") or ""
-  local rtGlyph = showPad and (" " .. ns.Compat.KeyGlyph("PADRTRIGGER", 18)) or ""
-  pager.prevBtn:SetText(ltGlyph .. ns.L("btnPrev"))
-  pager.nextBtn:SetText(ns.L("btnNext") .. rtGlyph)
+  local rsGlyph = showPad and ns.Compat.KeyGlyph("PADRSTICK", 16) or ""
+  pager.prevBtn:SetText(showPad and ("< " .. rsGlyph) or ("< " .. ns.L("btnPrev")))
+  pager.nextBtn:SetText(showPad and (rsGlyph .. " >") or (ns.L("btnNext") .. " >"))
   pager.prevBtn:SetEnabled(self.inboxPageNum > 1)
   pager.nextBtn:SetEnabled(self.inboxPageNum < maxPage)
   pager.label:SetText(ns.L("pageLabel", self.inboxPageNum, maxPage, num))
@@ -2228,7 +2320,7 @@ function Panel:Refresh()
   local ui = self.sendUI
   ui.toLbl:SetText(ns.L("sendToLabel"))
   ui.subjLbl:SetText(ns.L("sendSubjectLabel"))
-  ui.postageText:SetText(ns.L("sendPostage", ns.Compat.FormatMoney(ns.Send:GetPostage())))
+  ui.postageText:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 12) .. " " .. ns.Compat.FormatMoney(ns.Send:GetPostage()))
   ui.attHead.label:SetText(ns.L("secAttachments"))
 
   for i = 1, 12 do
@@ -2279,15 +2371,13 @@ function Panel:Refresh()
   sr.goldHead.label:SetText(ns.L("sendGoldHeader"))
 
   for _, b in ipairs(sr.attachBtns) do
-    local ico = b.pmIconPath and (ns.Compat.IconMarkup(b.pmIconPath, 14) .. " ") or ""
-    b:SetText(ico .. ns.L(b.pmLabelKey))
-    b.pmTip = ns.L(b.pmTipKey)
+    b:SetText(b.pmIconPath and ns.Compat.IconMarkup(b.pmIconPath, 19) or ns.L(b.pmLabelKey))
+    b.pmTip = ns.L(b.pmLabelKey) .. " — " .. ns.L(b.pmTipKey)
   end
 
   for _, tile in ipairs(sr.profTiles) do
     local prof = ns.PROFESSION_BY_KEY[tile.pmProfKey]
     if prof then
-      tile.lbl:SetText(ns.L(prof.shortKey))
       local route = ns.ResolveProfessionRecipient(prof.key)
       local active = route.recipient ~= nil
       if type(tile.ico.SetDesaturated) == "function" then
@@ -2297,7 +2387,6 @@ function Panel:Refresh()
       if active then
         tile.pmBaseBg = COLOR.rowBg
         tile.pmBaseBd = { 0.72, 0.56, 0.26, 1 }
-        tile.lbl:SetTextColor(unpack(COLOR.cream))
         local r, g, b = ns.Compat.ClassColorRGB(route.class)
         tile.dot:SetColorTexture(r, g, b, 1)
         tile.dot:Show()

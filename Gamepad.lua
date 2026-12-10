@@ -30,6 +30,8 @@ local Gamepad = {
 ns.Gamepad = Gamepad
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
+local ROUND_BORDER = "Interface\\Tooltips\\UI-Tooltip-Border"
+local ROUND_BG = "Interface\\Tooltips\\UI-Tooltip-Background"
 local REBIND_GAP = 0.08
 local STICK_REPEAT = 0.22
 
@@ -71,6 +73,8 @@ local HANDLED_KEYS = {
   PADLTRIGGER = "PADLTRIGGER",
   PADRTRIGGER = "PADRTRIGGER",
   PADRSTICK = "PADRSTICK",
+  PADRSTICKLEFT = "PADRSTICKLEFT",
+  PADRSTICKRIGHT = "PADRSTICKRIGHT",
 }
 
 local KEY_TO_TOKEN = {
@@ -278,8 +282,20 @@ function Gamepad:EnsureCatcher()
     if type(sb.EnableGamePadStick) == "function" then
       sb:SetScript("OnGamePadStick", function(_, stick, x, y, len)
         if ns.Compat.InCombat() or shouldYieldPad() then return end
-        if stick ~= "Left" and stick ~= "Movement" then return end
         len = tonumber(len) or 0
+        x, y = tonumber(x) or 0, tonumber(y) or 0
+        if stick == "Right" or stick == "Camera" then
+          if len < 0.30 then Gamepad.rStickNextAt = 0; return end
+          if len < 0.60 then return end
+          local now = GetTime()
+          if now < (Gamepad.rStickNextAt or 0) then return end
+          if math.abs(x) >= math.abs(y) then
+            Gamepad.rStickNextAt = now + 0.24
+            Gamepad:DispatchKey(x > 0 and "PADRSTICKRIGHT" or "PADRSTICKLEFT", "stick")
+          end
+          return
+        end
+        if stick ~= "Left" and stick ~= "Movement" then return end
         if len < 0.30 then
           Gamepad.stickNextAt = 0
           return
@@ -288,7 +304,6 @@ function Gamepad:EnsureCatcher()
         local now = GetTime()
         if now < (Gamepad.stickNextAt or 0) then return end
         Gamepad.stickNextAt = now + STICK_REPEAT
-        x, y = tonumber(x) or 0, tonumber(y) or 0
         if math.abs(x) > math.abs(y) then
           Gamepad:DispatchKey(x > 0 and "PADDRIGHT" or "PADDLEFT", "stick")
         else
@@ -548,12 +563,15 @@ local function ensureMark()
   if not okTpl or type(f) ~= "table" then f = CreateFrame("Frame", nil, UIParent) end
   f:EnableMouse(false)
   if type(f.SetBackdrop) == "function" then
-    f:SetBackdrop({ edgeFile = WHITE, edgeSize = 2 })
-    f:SetBackdropBorderColor(1, 0.85, 0.28, 1)
+    f:SetBackdrop({
+      bgFile = ROUND_BG,
+      edgeFile = ROUND_BORDER,
+      tile = true, tileSize = 16, edgeSize = 11,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    f:SetBackdropColor(1.0, 0.84, 0.22, 0.16)
+    f:SetBackdropBorderColor(1.0, 0.86, 0.28, 1.0)
   end
-  f.glow = f:CreateTexture(nil, "BACKGROUND")
-  f.glow:SetAllPoints()
-  f.glow:SetColorTexture(1, 0.82, 0.20, 0.14)
 
   f.arrow = f:CreateTexture(nil, "OVERLAY")
   f.arrow:SetSize(20, 20)
@@ -626,8 +644,8 @@ function Gamepad:SelectNode(host, node)
   local m = ensureMark()
   m:SetParent(node)
   m:ClearAllPoints()
-  m:SetPoint("TOPLEFT", node, "TOPLEFT", -2, 2)
-  m:SetPoint("BOTTOMRIGHT", node, "BOTTOMRIGHT", 2, -2)
+  m:SetPoint("TOPLEFT", node, "TOPLEFT", -4, 4)
+  m:SetPoint("BOTTOMRIGHT", node, "BOTTOMRIGHT", 4, -4)
   m:SetFrameLevel((node:GetFrameLevel() or 1) + 6)
 
   m.arrow:SetShown(node.pmShowArrow == true)

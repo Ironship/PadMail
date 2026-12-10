@@ -236,6 +236,9 @@ local function isFrameVisible(f)
 end
 
 function Compat.IsAnyBagOpen()
+  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown() then
+    return true
+  end
   -- Baganator reparents Blizzard's ContainerFrameCombinedBags into a hidden parent, so
   -- IsBagOpen(0) and ContainerFrameCombinedBags:IsShown() stay true even when Baganator is closed!
   if type(_G.Baganator) == "table" then
@@ -260,6 +263,11 @@ end
 
 function Compat.OpenBags()
   if Compat.InCombat() or Compat.IsAnyBagOpen() then return false end
+  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.Open) == "function" then
+    pcall(_G.PadBagAPI.Open, true)
+    return Compat.IsAnyBagOpen()
+  end
+  if Compat.IsGamepadMode() then return false end
   if type(_G.Baganator) == "table" and type(ToggleAllBags) == "function" then
     pcall(ToggleAllBags)
     return Compat.IsAnyBagOpen()
@@ -277,6 +285,12 @@ end
 
 function Compat.CloseBags()
   if Compat.InCombat() or not Compat.IsAnyBagOpen() then return end
+  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
+      and type(_G.PadBagAPI.Close) == "function" then
+    pcall(_G.PadBagAPI.Close)
+    return
+  end
+  if Compat.IsGamepadMode() then return end
   if type(_G.Baganator) == "table" and type(ToggleAllBags) == "function" then
     pcall(ToggleAllBags)
     return
@@ -292,6 +306,11 @@ end
 
 function Compat.ToggleBags()
   if Compat.InCombat() then return end
+  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.Toggle) == "function" then
+    pcall(_G.PadBagAPI.Toggle)
+    return
+  end
+  if Compat.IsGamepadMode() then return end
   if type(ToggleAllBags) == "function" then
     pcall(ToggleAllBags)
   elseif Compat.IsAnyBagOpen() then
