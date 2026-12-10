@@ -314,6 +314,7 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   edit:SetMaxLetters(64)
   edit:SetFontObject(ns.Fonts.object.HighlightSmall or GameFontHighlightSmall)
   edit:SetTextColor(0.96, 0.92, 0.84)
+  edit.pmHighlightFrame = editBg
   edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   edit:SetScript("OnEditFocusGained", function()
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end

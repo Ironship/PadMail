@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3
+
+- **Pixel-Exact Rounded Selection Highlight Fix**:
+  - Replaced `BackdropTemplate` (`UI-Tooltip-Border`) on the gamepad selection cursor with a pure GPU-anchored `2px` rounded golden frame (`+2px` hug, `3px` smooth rounded corner bevels, subtle amber outer glow) to eliminate WoW `BackdropTemplate` stale-size / stretched-border glitches when switching between wide rows, buttons, and small slots.
+  - Parented `PadMail`'s selection highlight to the host/popup frame (never to scroll children), added `pmHighlightFrame` to `To:`, `Subject:`, multi-line `Body:` compose boxes and the Settings override input, aligned `toBox` / `subjBox` with `TOPLEFT`/`TOPRIGHT`, and added `Gamepad:SyncSelection()` on refresh so the cursor never lingers on empty/hidden rows or stale sizes.
+
 ## 0.5.2
 
 - **Mailbox Escape Reopen Fix**:

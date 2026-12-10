@@ -601,30 +601,94 @@ function Gamepad:DebugPrint()
 end
 
 ------------------------------------------------------------------------
--- Native-style gold selection highlight + WoW yellow pointer arrow
+-- Pixel-exact GPU-anchored rounded gold selection highlight + arrow
+-- (Zero BackdropTemplate stale-size bugs; exact +2px hug on any widget!)
 ------------------------------------------------------------------------
 
 local mark
 
+local function makePixelTex(parent, layer, r, g, b, a)
+  local t = parent:CreateTexture(nil, layer)
+  t:SetColorTexture(r, g, b, a)
+  if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
+  if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
+  return t
+end
+
 local function ensureMark()
   if mark then return mark end
-  local okTpl, f = pcall(CreateFrame, "Frame", nil, UIParent, "BackdropTemplate")
-  if not okTpl or type(f) ~= "table" then f = CreateFrame("Frame", nil, UIParent) end
+  local f = CreateFrame("Frame", nil, UIParent)
   f:EnableMouse(false)
-  if type(f.SetBackdrop) == "function" then
-    f:SetBackdrop({
-      bgFile = ROUND_BG,
-      edgeFile = ROUND_BORDER,
-      tile = true, tileSize = 16, edgeSize = 11,
-      insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    f:SetBackdropColor(1.0, 0.84, 0.22, 0.16)
-    f:SetBackdropBorderColor(1.0, 0.86, 0.28, 1.0)
+
+  local fill = makePixelTex(f, "BACKGROUND", 1.0, 0.85, 0.28, 0.14)
+  fill:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
+  fill:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
+  f.fill = fill
+
+  -- Soft 1px outer amber glow
+  local gTop = makePixelTex(f, "BORDER", 1.0, 0.78, 0.16, 0.42)
+  gTop:SetHeight(1)
+  gTop:SetPoint("TOPLEFT", f, "TOPLEFT", 3, 0)
+  gTop:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, 0)
+
+  local gBot = makePixelTex(f, "BORDER", 1.0, 0.78, 0.16, 0.42)
+  gBot:SetHeight(1)
+  gBot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 3, 0)
+  gBot:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 0)
+
+  local gLeft = makePixelTex(f, "BORDER", 1.0, 0.78, 0.16, 0.42)
+  gLeft:SetWidth(1)
+  gLeft:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -3)
+  gLeft:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 3)
+
+  local gRight = makePixelTex(f, "BORDER", 1.0, 0.78, 0.16, 0.42)
+  gRight:SetWidth(1)
+  gRight:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -3)
+  gRight:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 3)
+
+  -- Crisp 2px bright gold rounded border edges
+  local eTop = makePixelTex(f, "ARTWORK", 1.0, 0.88, 0.30, 1.0)
+  eTop:SetHeight(2)
+  eTop:SetPoint("TOPLEFT", f, "TOPLEFT", 3, -1)
+  eTop:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -1)
+
+  local eBot = makePixelTex(f, "ARTWORK", 1.0, 0.88, 0.30, 1.0)
+  eBot:SetHeight(2)
+  eBot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 3, 1)
+  eBot:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 1)
+
+  local eLeft = makePixelTex(f, "ARTWORK", 1.0, 0.88, 0.30, 1.0)
+  eLeft:SetWidth(2)
+  eLeft:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -3)
+  eLeft:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 3)
+
+  local eRight = makePixelTex(f, "ARTWORK", 1.0, 0.88, 0.30, 1.0)
+  eRight:SetWidth(2)
+  eRight:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -3)
+  eRight:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 3)
+
+  -- 4 smooth rounded corner bevels (2x2 core + 1x1 anti-alias pixels)
+  local corners = {
+    { "TOPLEFT",      2, -2,   1, -2,   2, -1 },
+    { "TOPRIGHT",    -2, -2,  -1, -2,  -2, -1 },
+    { "BOTTOMLEFT",   2,  2,   1,  2,   2,  1 },
+    { "BOTTOMRIGHT", -2,  2,  -1,  2,  -2,  1 },
+  }
+  for _, c in ipairs(corners) do
+    local core = makePixelTex(f, "ARTWORK", 1.0, 0.88, 0.30, 0.96)
+    core:SetSize(2, 2)
+    core:SetPoint(c[1], f, c[1], c[2], c[3])
+    local aa1 = makePixelTex(f, "BORDER", 1.0, 0.82, 0.22, 0.50)
+    aa1:SetSize(1, 1)
+    aa1:SetPoint(c[1], f, c[1], c[4], c[5])
+    local aa2 = makePixelTex(f, "BORDER", 1.0, 0.82, 0.22, 0.50)
+    aa2:SetSize(1, 1)
+    aa2:SetPoint(c[1], f, c[1], c[6], c[7])
   end
 
   f.arrow = f:CreateTexture(nil, "OVERLAY")
-  f.arrow:SetSize(20, 20)
-  f.arrow:SetPoint("LEFT", f, "LEFT", -8, 0)
+  f.arrow:SetSize(16, 16)
+  f.arrow:SetPoint("LEFT", f, "LEFT", -7, 0)
   if type(f.arrow.SetAtlas) == "function" then
     local ok = pcall(f.arrow.SetAtlas, f.arrow, "common-icon-forwardarrow")
     if not ok then
@@ -635,11 +699,45 @@ local function ensureMark()
   end
   f.arrow:SetVertexColor(1, 0.88, 0.24, 1)
 
-  f.glyph = ns.Fonts:String(f, "OVERLAY", "NormalSmall")
-  f.glyph:SetPoint("RIGHT", f, "RIGHT", -6, 0)
   f:Hide()
   mark = f
   return f
+end
+
+local function getHighlightTarget(node)
+  if type(node) ~= "table" then return node end
+  local hf = node.pmHighlightFrame
+  if type(hf) == "table" and isVisible(hf) then return hf end
+  return node
+end
+
+local function positionMark(host, node)
+  local m = ensureMark()
+  local parentFrame = (type(host.pmPopup) == "table" and isVisible(host.pmPopup)) and host.pmPopup or host
+  local targetRect = getHighlightTarget(node)
+  m:SetParent(parentFrame)
+  m:SetScale(1)
+  m:ClearAllPoints()
+  m:SetPoint("TOPLEFT", targetRect, "TOPLEFT", -2, 2)
+  m:SetPoint("BOTTOMRIGHT", targetRect, "BOTTOMRIGHT", 2, -2)
+  local baseStrata = parentFrame:GetFrameStrata() or "MEDIUM"
+  local baseLvl = math.max(targetRect:GetFrameLevel() or 1, parentFrame:GetFrameLevel() or 10) + 12
+  m:SetFrameStrata(baseStrata)
+  m:SetFrameLevel(baseLvl)
+  local showArrow = (node.pmShowArrow == true) and ((targetRect:GetWidth() or 0) >= 120)
+  m.arrow:SetShown(showArrow)
+  m:Show()
+end
+
+local function isSelectableNode(host, node)
+  if not host or not node or not isVisible(host) or not isVisible(node) then return false end
+  if node.pmSkipPad or node.pmDimmed or node.pmEmpty or node.pmPadFocus == false then return false end
+  if type(node.IsEnabled) == "function" and not node:IsEnabled() then return false end
+  local popup = (type(host.pmPopup) == "table" and isVisible(host.pmPopup)) and host.pmPopup or nil
+  if popup and not isDescendantOf(node, popup) then return false end
+  local targetRect = getHighlightTarget(node)
+  if (targetRect:GetWidth() or 0) <= 0 or (targetRect:GetHeight() or 0) <= 0 then return false end
+  return true
 end
 
 local function fireScript(node, name, ...)
@@ -655,6 +753,23 @@ function Gamepad:ClearSelection()
   self.selectedNode = nil
   self.selectedHost = nil
   if mark then mark:Hide() end
+end
+
+function Gamepad:SyncSelection()
+  if not self.selectedNode then
+    if mark and mark:IsShown() then mark:Hide() end
+    return false
+  end
+  if not ns.Compat.IsGamepadMode() or ns.Compat.InCombat() then
+    self:ClearSelection()
+    return false
+  end
+  if not isSelectableNode(self.selectedHost, self.selectedNode) then
+    self:ClearSelection()
+    return false
+  end
+  positionMark(self.selectedHost, self.selectedNode)
+  return true
 end
 
 local function scrollIntoView(node, host)
@@ -689,27 +804,8 @@ function Gamepad:SelectNode(host, node)
   if not host or not node or not isVisible(node) then return end
   self.selectedHost = host
   self.selectedNode = node
-
-  local m = ensureMark()
-  m:SetParent(node)
-  m:ClearAllPoints()
-  m:SetPoint("TOPLEFT", node, "TOPLEFT", -4, 4)
-  m:SetPoint("BOTTOMRIGHT", node, "BOTTOMRIGHT", 4, -4)
-  m:SetFrameLevel((node:GetFrameLevel() or 1) + 6)
-
-  m.arrow:SetShown(node.pmShowArrow == true)
-
-  local showGlyph = not node.pmHideFocusGlyph
-    and (type(node.IsObjectType) == "function" and node:IsObjectType("Button") == true)
-    and ((node:GetWidth() or 0) >= 88)
-  if showGlyph then
-    m.glyph:SetText(ns.Compat.KeyGlyph("PAD1", 18))
-    m.glyph:Show()
-  else
-    m.glyph:Hide()
-  end
-  m:Show()
-  scrollIntoView(node, host)
+  positionMark(host, node)
+  scrollIntoView(getHighlightTarget(node), host)
   fireScript(node, "OnEnter")
 end
 
@@ -720,14 +816,15 @@ function Gamepad:CollectNodes(host)
     if not isVisible(frame) then return end
     if frame.pmSkipPad then return end
     local enabled = (type(frame.IsEnabled) ~= "function") or frame:IsEnabled()
-    if frame.pmDimmed then enabled = false end
+    if frame.pmDimmed or frame.pmEmpty then enabled = false end
     local isSlider = type(frame.IsObjectType) == "function"
       and frame:IsObjectType("Slider") == true
       and (type(frame.GetOrientation) ~= "function" or frame:GetOrientation() == "HORIZONTAL")
     local isButton = type(frame.IsObjectType) == "function" and frame:IsObjectType("Button") == true
     local isEdit = type(frame.IsObjectType) == "function" and frame:IsObjectType("EditBox") == true
     local interactive = (isButton or isSlider or isEdit) and (frame.pmPadFocus ~= false)
-    if enabled and interactive and (frame:GetWidth() or 0) > 0 and (frame:GetHeight() or 0) > 0
+    local targetRect = getHighlightTarget(frame)
+    if enabled and interactive and (targetRect:GetWidth() or 0) > 0 and (targetRect:GetHeight() or 0) > 0
         and not (frame.IsProtected and frame:IsProtected()) then
       list[#list + 1] = frame
     end
@@ -739,8 +836,9 @@ function Gamepad:CollectNodes(host)
   end
   visit(root)
   table.sort(list, function(a, b)
-    local ax, ay = a:GetCenter()
-    local bx, by = b:GetCenter()
+    local ra, rb = getHighlightTarget(a), getHighlightTarget(b)
+    local ax, ay = ra:GetCenter()
+    local bx, by = rb:GetCenter()
     if not ay or not by then return false end
     local rowA, rowB = math.floor(ay / 10), math.floor(by / 10)
     if rowA ~= rowB then return rowA > rowB end
@@ -750,15 +848,16 @@ function Gamepad:CollectNodes(host)
 end
 
 local function nodeRect(frame)
-  local l = type(frame.GetLeft) == "function" and frame:GetLeft() or nil
-  local r = type(frame.GetRight) == "function" and frame:GetRight() or nil
-  local b = type(frame.GetBottom) == "function" and frame:GetBottom() or nil
-  local t = type(frame.GetTop) == "function" and frame:GetTop() or nil
+  local target = getHighlightTarget(frame)
+  local l = type(target.GetLeft) == "function" and target:GetLeft() or nil
+  local r = type(target.GetRight) == "function" and target:GetRight() or nil
+  local b = type(target.GetBottom) == "function" and target:GetBottom() or nil
+  local t = type(target.GetTop) == "function" and target:GetTop() or nil
   if l and r and b and t then return l, r, b, t end
-  local cx, cy = frame:GetCenter()
+  local cx, cy = target:GetCenter()
   if not cx or not cy then return nil end
-  local hw = (frame:GetWidth() or 20) * 0.5
-  local hh = (frame:GetHeight() or 20) * 0.5
+  local hw = (target:GetWidth() or 20) * 0.5
+  local hh = (target:GetHeight() or 20) * 0.5
   return cx - hw, cx + hw, cy - hh, cy + hh
 end
 

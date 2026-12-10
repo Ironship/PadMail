@@ -209,6 +209,7 @@ local function makeEditBox(parent, height, multiLine)
     end
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
   end)
+  edit.pmHighlightFrame = box
   box.edit = edit
   return box, edit
 end
@@ -853,6 +854,14 @@ function Panel:SetBagFocus(on)
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
+  if ns.Gamepad and ns.Gamepad.SyncSelection then
+    local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
+    local ok = ns.Gamepad:SyncSelection()
+    if hadSel and not ok and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and not self.bagFocus then
+      local nodes = ns.Gamepad:CollectNodes(self.frame)
+      if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+    end
+  end
 end
 
 function Panel:HandleBagsClick()
@@ -1190,13 +1199,13 @@ local function buildSendPanes(leftPane, rightPane)
     Panel:ToggleToDropdown()
     ns.Compat.PlaySound("click")
   end)
-  toDropBtn:SetPoint("RIGHT", postageText, "LEFT", -6, 0)
+  toDropBtn:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", -120, -2)
   toDropBtn.pmTip = ns.L("sendFavTip")
   ui.toDropBtn = toDropBtn
 
   local toBox, toEdit = makeEditBox(leftPane, 24, false)
-  toBox:SetPoint("TOPLEFT", toLbl, "TOPRIGHT", 6, 4)
-  toBox:SetPoint("RIGHT", toDropBtn, "LEFT", -2, 0)
+  toBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 60, -2)
+  toBox:SetPoint("TOPRIGHT", toDropBtn, "TOPLEFT", -2, 0)
   ui.toEdit = toEdit
 
   -- Click-outside transparent catcher to close the To: dropdown cleanly on mouse click outside.
@@ -1329,7 +1338,7 @@ local function buildSendPanes(leftPane, rightPane)
   ui.subjLbl = subjLbl
 
   local subjBox, subjEdit = makeEditBox(leftPane, 24, false)
-  subjBox:SetPoint("TOPLEFT", subjLbl, "TOPRIGHT", 6, 4)
+  subjBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 60, -31)
   subjBox:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", 0, -31)
   ui.subjEdit = subjEdit
 
@@ -2567,6 +2576,14 @@ function Panel:Refresh()
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
+  if ns.Gamepad and ns.Gamepad.SyncSelection then
+    local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
+    local ok = ns.Gamepad:SyncSelection()
+    if hadSel and not ok and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and not self.bagFocus then
+      local nodes = ns.Gamepad:CollectNodes(self.frame)
+      if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+    end
+  end
 end
 
 function Panel:Relocalize()
