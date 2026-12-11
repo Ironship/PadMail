@@ -112,6 +112,11 @@ def build_zip(outdir, allow_dirty):
 
 
 def install(dest):
+    dest = os.path.abspath(dest)
+    if os.path.basename(dest).lower() == "addons":
+        dest = os.path.join(dest, ADDON)
+    if os.path.basename(dest).lower() != ADDON.lower():
+        sys.exit("Refusing to install %s into %r: target folder name must be %r (or AddOns)" % (ADDON, dest, ADDON))
     files = shipped_files()
     os.makedirs(dest, exist_ok=True)
     keep = set(files)

@@ -177,19 +177,31 @@ end
 
 local PICKER_PAGE_SIZE = 5
 
+local function registerSpecialFrame(name)
+  if type(name) ~= "string" or name == "" or type(_G.UISpecialFrames) ~= "table" then return end
+  for _, existing in ipairs(_G.UISpecialFrames) do
+    if existing == name then return end
+  end
+  _G.UISpecialFrames[#_G.UISpecialFrames + 1] = name
+end
+
 local function buildOverridePicker(hostFrame, anchorParent, view)
+  -- Click-outside catcher stays on HIGH strata strictly below the DIALOG popover so
+  -- hostFrame:SetToplevel(true) can never push the picker underneath the catcher.
   local catcher = CreateFrame("Button", nil, UIParent)
   catcher:SetAllPoints(UIParent)
   catcher:SetFrameStrata("HIGH")
-  catcher:SetFrameLevel((hostFrame:GetFrameLevel() or 10) + 35)
+  catcher:SetFrameLevel(10)
   catcher:EnableMouse(true)
   catcher:Hide()
   catcher:SetScript("OnClick", function() view:ClosePicker() end)
 
-  local okP, pop = pcall(CreateFrame, "Frame", nil, hostFrame, "BackdropTemplate")
-  if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", nil, hostFrame) end
-  pop:SetFrameStrata("HIGH")
-  pop:SetFrameLevel((hostFrame:GetFrameLevel() or 10) + 40)
+  local popName = ((hostFrame and type(hostFrame.GetName) == "function" and hostFrame:GetName()) or "PadMail") .. "OverridePicker"
+  local okP, pop = pcall(CreateFrame, "Frame", popName, hostFrame, "BackdropTemplate")
+  if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", popName, hostFrame) end
+  if type(pop.SetFixedFrameStrata) == "function" then pcall(pop.SetFixedFrameStrata, pop, true) end
+  pop:SetFrameStrata("DIALOG")
+  pop:SetFrameLevel(20)
   pop:SetSize(258, 266)
   pop:SetPoint("TOPRIGHT", anchorParent, "TOPRIGHT", -2, -20)
   pop:EnableMouse(true)
@@ -199,7 +211,11 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
     pop:SetBackdropColor(0.10, 0.08, 0.05, 0.98)
     pop:SetBackdropBorderColor(0.84, 0.66, 0.28, 1)
   end
-  pop:SetScript("OnHide", function() catcher:Hide() end)
+  pop:SetScript("OnHide", function()
+    catcher:Hide()
+    if hostFrame and hostFrame.pmPopup == pop then hostFrame.pmPopup = nil end
+  end)
+  registerSpecialFrame(popName)
   pop:Hide()
   pop.catcher = catcher
   pop.altsList = {}
@@ -315,6 +331,8 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   edit:SetFontObject(ns.Fonts.object.HighlightSmall or GameFontHighlightSmall)
   edit:SetTextColor(0.96, 0.92, 0.84)
   edit.pmHighlightFrame = editBg
+  editBg:EnableMouse(true)
+  editBg:SetScript("OnMouseDown", function() edit:SetFocus() end)
   edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   edit:SetScript("OnEditFocusGained", function()
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
@@ -611,8 +629,15 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     pop.altsList = altsOnly
     self:RenderPickerPage()
 
-    if pop.catcher then pop.catcher:Show() end
+    if pop.catcher then
+      pop.catcher:SetFrameStrata("HIGH")
+      pop.catcher:SetFrameLevel(10)
+      pop.catcher:Show()
+    end
+    pop:SetFrameStrata("DIALOG")
+    pop:SetFrameLevel(20)
     pop:Show()
+    if type(pop.Raise) == "function" then pcall(pop.Raise, pop) end
     hostFrame.pmPopup = pop
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       local nodes = ns.Gamepad:CollectNodes(hostFrame)
@@ -864,29 +889,13 @@ function Settings:EnsureStandalone()
 
   w.view = self:BuildView(leftInner, rightInner, w)
 
-  if type(w.EnableKeyboard) == "function" then
-    w:SetScript("OnKeyDown", function(selfFrame, key)
-      if ns.Compat.InCombat() then return end
-      if key == "ESCAPE" then
-        if type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
-          return
-        end
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-        if w.pmPopup and w.view then w.view:ClosePicker() else w:Hide() end
-      elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
-        pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
-      end
-    end)
-  end
+  -- Register in UISpecialFrames so Esc closes PadMailSettingsWindow cleanly even in combat
+  -- without ever calling EnableKeyboard(true) or swallowing WASD / action keys.
+  registerSpecialFrame("PadMailSettingsWindow")
 
   w:SetScript("OnShow", function()
     w.pmPadActive = true
     Settings:ApplyStandaloneScale()
-    if not ns.Compat.InCombat() and type(w.EnableKeyboard) == "function" then
-      pcall(w.EnableKeyboard, w, true)
-      if type(w.SetPropagateKeyboardInput) == "function" then pcall(w.SetPropagateKeyboardInput, w, true) end
-    end
     Settings:Refresh()
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       ns.Gamepad:SyncBridge()
@@ -898,9 +907,6 @@ function Settings:EnsureStandalone()
     w.pmPadActive = false
     Settings:DisarmReset()
     if w.view then w.view:ClosePicker() end
-    if not ns.Compat.InCombat() and type(w.EnableKeyboard) == "function" then
-      pcall(w.EnableKeyboard, w, false)
-    end
     ns.Gamepad:SyncBridge()
   end)
 
@@ -934,6 +940,21 @@ function Settings:Toggle()
   end
   local w = self:EnsureStandalone()
   if w:IsShown() then w:Hide() else w:Show() end
+end
+
+function Settings:OnCombatChanged(inCombat)
+  if not inCombat then return end
+  local focus = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() or nil
+  for _, v in ipairs(self.views or {}) do
+    if v and v.picker then
+      if focus and v.picker.customEdit and focus == v.picker.customEdit then
+        if type(focus.ClearFocus) == "function" then pcall(focus.ClearFocus, focus) end
+      end
+      if v.picker:IsShown() and type(v.ClosePicker) == "function" then
+        v:ClosePicker()
+      end
+    end
+  end
 end
 
 ------------------------------------------------------------------------

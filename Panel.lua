@@ -183,6 +183,9 @@ local function makeEditBox(parent, height, multiLine)
     end)
     box:EnableMouse(true)
     box:SetScript("OnMouseDown", function() edit:SetFocus() end)
+    scroll:EnableMouse(true)
+    scroll:SetScript("OnMouseDown", function() edit:SetFocus() end)
+    edit:SetHeight(math.max(height - 10, 60))
     box.scroll = scroll
   else
     edit = CreateFrame("EditBox", nil, box)
@@ -193,6 +196,8 @@ local function makeEditBox(parent, height, multiLine)
     edit:SetFontObject(ns.Fonts.object.HighlightSmall or GameFontHighlightSmall)
     edit:SetTextColor(0.96, 0.92, 0.84)
     edit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    box:EnableMouse(true)
+    box:SetScript("OnMouseDown", function() edit:SetFocus() end)
   end
 
   edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -230,6 +235,58 @@ local function makeSlotFrame(parent, size)
   slot.count = setShadow(ns.Fonts:String(slot, "OVERLAY", "HighlightSmall"))
   slot.count:SetPoint("BOTTOMRIGHT", -2, 1)
   return slot
+end
+
+local function attachSlotHover(btn, visualParent)
+  local host = visualParent or btn
+  local hover = CreateFrame("Frame", nil, host)
+  hover:SetAllPoints(host)
+  hover:EnableMouse(false)
+  if type(hover.SetFrameStrata) == "function" and type(host.GetFrameStrata) == "function" then
+    pcall(hover.SetFrameStrata, hover, host:GetFrameStrata() or "MEDIUM")
+  end
+  if type(hover.SetFrameLevel) == "function" and type(host.GetFrameLevel) == "function" then
+    pcall(hover.SetFrameLevel, hover, (host:GetFrameLevel() or 1) + 1)
+  end
+
+  local sheen = hover:CreateTexture(nil, "OVERLAY", nil, 4)
+  sheen:SetPoint("TOPLEFT", 2, -2)
+  sheen:SetPoint("BOTTOMRIGHT", -2, 2)
+  sheen:SetColorTexture(1.0, 0.90, 0.55, 0.24)
+  if type(sheen.SetBlendMode) == "function" then pcall(sheen.SetBlendMode, sheen, "ADD") end
+
+  local function edge()
+    local t = hover:CreateTexture(nil, "OVERLAY", nil, 6)
+    t:SetColorTexture(1.0, 0.88, 0.32, 0.96)
+    if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
+    if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
+    return t
+  end
+  local top = edge()
+  top:SetHeight(2)
+  top:SetPoint("TOPLEFT", 0, 0)
+  top:SetPoint("TOPRIGHT", 0, 0)
+
+  local bot = edge()
+  bot:SetHeight(2)
+  bot:SetPoint("BOTTOMLEFT", 0, 0)
+  bot:SetPoint("BOTTOMRIGHT", 0, 0)
+
+  local left = edge()
+  left:SetWidth(2)
+  left:SetPoint("TOPLEFT", 0, -2)
+  left:SetPoint("BOTTOMLEFT", 0, 2)
+
+  local right = edge()
+  right:SetWidth(2)
+  right:SetPoint("TOPRIGHT", 0, -2)
+  right:SetPoint("BOTTOMRIGHT", 0, 2)
+
+  hover:Hide()
+  btn:HookScript("OnEnter", function() hover:Show() end)
+  btn:HookScript("OnLeave", function() hover:Hide() end)
+  btn:HookScript("OnHide", function() hover:Hide() end)
+  return hover
 end
 
 local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onClick)
@@ -1214,10 +1271,20 @@ function Panel:ToggleToDropdown(forceState)
   local want = forceState
   if want == nil then want = not ui.toMenu:IsShown() end
   if want then
+    if ui.toEdit and type(ui.toEdit.HasFocus) == "function" and ui.toEdit:HasFocus() then
+      ui.toEdit:ClearFocus()
+    end
     ui.toMenu.page = 1
     self:PopulateToDropdown()
-    if ui.toMenuCatcher then ui.toMenuCatcher:Show() end
+    if ui.toMenuCatcher then
+      ui.toMenuCatcher:SetFrameStrata("HIGH")
+      ui.toMenuCatcher:SetFrameLevel(10)
+      ui.toMenuCatcher:Show()
+    end
+    ui.toMenu:SetFrameStrata("DIALOG")
+    ui.toMenu:SetFrameLevel(20)
     ui.toMenu:Show()
+    if type(ui.toMenu.Raise) == "function" then pcall(ui.toMenu.Raise, ui.toMenu) end
     self.frame.pmPopup = ui.toMenu
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       local nodes = ns.Gamepad:CollectNodes(self.frame)
@@ -1268,22 +1335,34 @@ local function buildSendPanes(leftPane, rightPane)
   toBox:SetPoint("TOPRIGHT", toDropBtn, "TOPLEFT", -2, 0)
   ui.toEdit = toEdit
 
-  -- Click-outside transparent catcher to close the To: dropdown cleanly on mouse click outside.
+  -- Click-outside transparent catcher on HIGH strata (strictly below DIALOG dropdown) so
+  -- PadMailPanel's SetToplevel(true) can never push the dropdown below the catcher.
   local catcher = CreateFrame("Button", nil, UIParent)
   catcher:SetAllPoints(UIParent)
   catcher:SetFrameStrata("HIGH")
-  catcher:SetFrameLevel((Panel.frame:GetFrameLevel() or 20) + 38)
+  catcher:SetFrameLevel(10)
   catcher:EnableMouse(true)
   catcher:Hide()
   catcher:SetScript("OnClick", function() Panel:ToggleToDropdown(false) end)
   ui.toMenuCatcher = catcher
 
   -- Floating To: Alts & Contacts Dropdown (scrollable >6 rows, [A] select, [Y] favorite, [x] remove recent, manual typing)
-  local okM, menu = pcall(CreateFrame, "Frame", nil, Panel.frame, "BackdropTemplate")
-  if not okM or type(menu) ~= "table" then menu = CreateFrame("Frame", nil, Panel.frame) end
-  menu:SetScript("OnHide", function() catcher:Hide() end)
-  menu:SetFrameStrata("HIGH")
-  menu:SetFrameLevel((Panel.frame:GetFrameLevel() or 20) + 40)
+  local okM, menu = pcall(CreateFrame, "Frame", "PadMailToDropdown", Panel.frame, "BackdropTemplate")
+  if not okM or type(menu) ~= "table" then menu = CreateFrame("Frame", "PadMailToDropdown", Panel.frame) end
+  menu:SetScript("OnHide", function()
+    catcher:Hide()
+    if Panel.frame and Panel.frame.pmPopup == menu then Panel.frame.pmPopup = nil end
+  end)
+  if type(_G.UISpecialFrames) == "table" then
+    local found = false
+    for _, n in ipairs(_G.UISpecialFrames) do
+      if n == "PadMailToDropdown" then found = true; break end
+    end
+    if not found then _G.UISpecialFrames[#_G.UISpecialFrames + 1] = "PadMailToDropdown" end
+  end
+  if type(menu.SetFixedFrameStrata) == "function" then pcall(menu.SetFixedFrameStrata, menu, true) end
+  menu:SetFrameStrata("DIALOG")
+  menu:SetFrameLevel(20)
   menu:SetWidth(264)
   menu:SetHeight(160)
   menu:SetPoint("TOPLEFT", toBox, "BOTTOMLEFT", 0, -2)
@@ -1309,6 +1388,7 @@ local function buildSendPanes(leftPane, rightPane)
         ns.Compat.PlaySound("click")
       else
         ui.toEdit:SetText(selfBtn.pmContactName)
+        if type(ui.toEdit.SetCursorPosition) == "function" then pcall(ui.toEdit.SetCursorPosition, ui.toEdit, 0) end
         ns.Compat.PlaySound("click")
         Panel.sendFeedback = ns.L("sendRecipientSet", selfBtn.pmContactName)
         Panel:ToggleToDropdown(false)
@@ -1410,7 +1490,11 @@ local function buildSendPanes(leftPane, rightPane)
   -- Smooth keyboard compose flow: Tab / Shift+Tab cycles To -> Subject -> Body, Ctrl+Enter sends
   local function isShiftHeld() return type(IsShiftKeyDown) == "function" and IsShiftKeyDown() end
   local function isCtrlHeld() return type(IsControlKeyDown) == "function" and IsControlKeyDown() end
+  toEdit:HookScript("OnEditFocusGained", function()
+    if ui.toMenu and ui.toMenu:IsShown() then Panel:ToggleToDropdown(false) end
+  end)
   toEdit:SetScript("OnTabPressed", function()
+    if ui.toMenu and ui.toMenu:IsShown() then Panel:ToggleToDropdown(false) end
     if isShiftHeld() then bodyEdit:SetFocus() else subjEdit:SetFocus() end
   end)
   subjEdit:SetScript("OnTabPressed", function()
@@ -1425,7 +1509,7 @@ local function buildSendPanes(leftPane, rightPane)
   end)
   subjEdit:SetScript("OnEnterPressed", function(self)
     if isCtrlHeld() then self:ClearFocus(); Panel:SubmitSendMail()
-    else self:ClearFocus() end
+    else bodyEdit:SetFocus() end
   end)
   bodyEdit:HookScript("OnKeyDown", function(self, key)
     if key == "ENTER" and isCtrlHeld() then
@@ -1471,6 +1555,7 @@ local function buildSendPanes(leftPane, rightPane)
     s:SetScript("OnLeave", function()
       if GameTooltip then GameTooltip:Hide() end
     end)
+    s.pmHover = attachSlotHover(s)
     ui.attSlots[i] = s
   end
 
@@ -2021,52 +2106,8 @@ function Panel:Create()
   prompt.text:SetPoint("CENTER", 0, 0)
   self.promptBar = prompt
 
-  -- Out-of-combat Keyboard handler (Escape unwind, Ctrl+F focus recipient, Alt+1..3 tabs — never steals WASD or 1..9)
-  if type(f.EnableKeyboard) == "function" then
-    f:SetScript("OnKeyDown", function(selfFrame, key)
-      if ns.Compat.InCombat() then return end
-      local typing = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() ~= nil
-      if typing then
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
-        return
-      end
-      local ctrl = type(IsControlKeyDown) == "function" and IsControlKeyDown()
-      local alt = type(IsAltKeyDown) == "function" and IsAltKeyDown()
-      if key == "ESCAPE" then
-        if Panel:CloseActivePopup() then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-          ns.Compat.PlaySound("click")
-        elseif ns.Engine:IsRunning() then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-          ns.Engine:Stop(true)
-        elseif ns.Reader and ns.Reader:IsOpen() then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-          ns.Reader:Close()
-        else
-          Panel:CloseMailbox()
-          local mail = _G.MailFrame
-          local mailStillOpen = type(mail) == "table" and type(mail.IsShown) == "function" and mail:IsShown() == true
-          -- If Blizzard's MailFrame remained shown in Gamepad Mode (where addons avoid HideUIPanel to prevent taint),
-          -- let Escape propagate to Blizzard's untainted CloseWindows() so MailFrame closes cleanly without GameMenu.
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then
-            pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, mailStillOpen)
-          end
-        end
-      elseif ctrl and key == "F" and Panel.activeTab == "send" and Panel.sendUI and Panel.sendUI.toEdit then
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-        Panel.sendUI.toEdit:SetFocus()
-      elseif alt and (key == "1" or key == "2" or key == "3") then
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-        local idx = tonumber(key)
-        if idx and TAB_ORDER[idx] then
-          Panel:SelectTab(TAB_ORDER[idx])
-          ns.Compat.PlaySound("click")
-        end
-      elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
-        pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
-      end
-    end)
-  end
+  -- Never call EnableKeyboard(true) on PadMailPanel: Blizzard's native Escape handling closes
+  -- MailFrame cleanly (triggering OnMailClosed) and WASD / action keys are never blocked in combat.
 
   f:HookScript("OnMouseDown", function()
     if Panel.bagFocus then Panel:SetBagFocus(false) end
@@ -2093,10 +2134,6 @@ function Panel:Create()
 
   f:SetScript("OnShow", function()
     f.pmPadActive = true
-    if not ns.Compat.InCombat() and type(f.EnableKeyboard) == "function" then
-      pcall(f.EnableKeyboard, f, true)
-      if type(f.SetPropagateKeyboardInput) == "function" then pcall(f.SetPropagateKeyboardInput, f, true) end
-    end
     Panel:ApplySettings()
     Panel:ApplyPosition()
     Panel:LayoutPanes()
@@ -2108,9 +2145,7 @@ function Panel:Create()
   end)
   f:SetScript("OnHide", function()
     f.pmPadActive = false
-    if not ns.Compat.InCombat() and type(f.EnableKeyboard) == "function" then
-      pcall(f.EnableKeyboard, f, false)
-    end
+    Panel:CloseActivePopup()
     if ns.Gamepad.selectedHost == f then ns.Gamepad:ClearSelection() end
     ns.Gamepad:SyncFramePad(f)
     if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.SyncDock) == "function" then
@@ -2209,9 +2244,10 @@ function Panel:UpdateChrome()
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
   if ns.Fonts and ns.Fonts.ApplyTitle then ns.Fonts:ApplyTitle(self.frame) end
 
-  if self.focusGlow then self.focusGlow:SetShown(ns.Compat.IsGamepadMode() and not self.bagFocus) end
+  local inCombat = ns.Compat.InCombat()
+  if self.focusGlow then self.focusGlow:SetShown(ns.Compat.IsGamepadMode() and not inCombat and not self.bagFocus) end
   if type(self.frame.CloseButton) == "table" then
-    self.frame.CloseButton:SetShown(not ns.Compat.IsGamepadMode())
+    self.frame.CloseButton:SetShown((not ns.Compat.IsGamepadMode()) or inCombat)
   end
 
   paintSideTab(self.tabInbox, self.activeTab == "inbox", -84)
@@ -2771,6 +2807,26 @@ function Panel:OnMailClosed()
   if ns.Reader and ns.Reader:IsOpen() then ns.Reader:Close() end
   self:SuppressBlizzardMail(false)
   self:Hide()
+end
+
+function Panel:OnCombatChanged(inCombat)
+  if inCombat then
+    if type(GetCurrentKeyBoardFocus) == "function" then
+      local focus = GetCurrentKeyBoardFocus()
+      if focus and self.sendUI and (focus == self.sendUI.toEdit or focus == self.sendUI.subjEdit or focus == self.sendUI.bodyEdit) then
+        if type(focus.ClearFocus) == "function" then pcall(focus.ClearFocus, focus) end
+      end
+    end
+    self.bagFocus = false
+    if self.bagReturnCatcher and self.bagReturnCatcher:IsShown() then
+      self.bagReturnCatcher:Hide()
+    end
+    self:CloseActivePopup()
+  end
+  if self.frame and self.frame:IsShown() then
+    self:UpdateChrome()
+    self:UpdateTrayText()
+  end
 end
 
 function Panel:Hide()

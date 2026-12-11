@@ -25,6 +25,57 @@ local function setShadow(fs)
   return fs
 end
 
+local function attachSlotHover(btn)
+  local hover = CreateFrame("Frame", nil, btn)
+  hover:SetAllPoints(btn)
+  hover:EnableMouse(false)
+  if type(hover.SetFrameStrata) == "function" and type(btn.GetFrameStrata) == "function" then
+    pcall(hover.SetFrameStrata, hover, btn:GetFrameStrata() or "MEDIUM")
+  end
+  if type(hover.SetFrameLevel) == "function" and type(btn.GetFrameLevel) == "function" then
+    pcall(hover.SetFrameLevel, hover, (btn:GetFrameLevel() or 1) + 1)
+  end
+
+  local sheen = hover:CreateTexture(nil, "OVERLAY", nil, 4)
+  sheen:SetPoint("TOPLEFT", 2, -2)
+  sheen:SetPoint("BOTTOMRIGHT", -2, 2)
+  sheen:SetColorTexture(1.0, 0.90, 0.55, 0.24)
+  if type(sheen.SetBlendMode) == "function" then pcall(sheen.SetBlendMode, sheen, "ADD") end
+
+  local function edge()
+    local t = hover:CreateTexture(nil, "OVERLAY", nil, 6)
+    t:SetColorTexture(1.0, 0.88, 0.32, 0.96)
+    if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
+    if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
+    return t
+  end
+  local top = edge()
+  top:SetHeight(2)
+  top:SetPoint("TOPLEFT", 0, 0)
+  top:SetPoint("TOPRIGHT", 0, 0)
+
+  local bot = edge()
+  bot:SetHeight(2)
+  bot:SetPoint("BOTTOMLEFT", 0, 0)
+  bot:SetPoint("BOTTOMRIGHT", 0, 0)
+
+  local left = edge()
+  left:SetWidth(2)
+  left:SetPoint("TOPLEFT", 0, -2)
+  left:SetPoint("BOTTOMLEFT", 0, 2)
+
+  local right = edge()
+  right:SetWidth(2)
+  right:SetPoint("TOPRIGHT", 0, -2)
+  right:SetPoint("BOTTOMRIGHT", 0, 2)
+
+  hover:Hide()
+  btn:HookScript("OnEnter", function() hover:Show() end)
+  btn:HookScript("OnLeave", function() hover:Hide() end)
+  btn:HookScript("OnHide", function() hover:Hide() end)
+  return hover
+end
+
 local function makeBtn(parent, width, height, text, onClick)
   local ok, btn = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
   if not ok or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
@@ -229,6 +280,7 @@ function Reader:Create(parent)
     s:SetScript("OnLeave", function()
       if GameTooltip then GameTooltip:Hide() end
     end)
+    s.pmHover = attachSlotHover(s)
     s:Hide()
     self.slots[i] = s
   end

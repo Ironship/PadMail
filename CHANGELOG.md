@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.5
+
+- **Mouse & Keyboard Audit, Dropdown Fix & Combat Safety**:
+  - Fixed clicking recipients (alts/contacts) in the `To:` dropdown and Settings Profession Override Picker: moved the click-outside catcher to `HIGH` (`level 10`) and popups (`PadMailToDropdown`, `*OverridePicker`) to `DIALOG` (`level 20`) with `SetFixedFrameStrata(true)` and `Raise()` so `SetToplevel(true)` can never push the dropdown underneath its own invisible catcher.
+  - Removed `EnableKeyboard(true)` / `OnKeyDown` interception from `PadMailPanel` and `PadMailSettingsWindow` and registered popups and standalone settings in `UISpecialFrames` so `Esc` closes popups/windows cleanly and `WASD` / action keys are never blocked in combat.
+  - Prevented Blizzard's hidden `SendMailNameEditBox` (and other hidden `SendMailFrame` editboxes) from stealing keyboard focus when switching to Send or after `MAIL_SEND_SUCCESS` (`SendMailFrame_Reset()`).
+  - Improved compose UX: clicking empty padding inside `To:`, `Subject:`, multi-line `Message:` scroll area, and Settings custom nick box focuses the input immediately; focusing `To:` or pressing `Tab` closes the open dropdown; `Enter` in `Subject:` advances to `Message:`; entering combat clears EditBox focus, hides gamepad catchers, and dismisses open popups.
+  - Added `tip:SetOwner(WorldFrame, "ANCHOR_NONE")` before bag tooltip scanning in `Send.lua`.
+- **Item Slot Mouse Hover Highlight**:
+  - Added a crisp 2px golden hover border and soft additive icon sheen on Send Mail attachment slots and Mail Reader attachment slots so hovered items are immediately visible.
+
 ## 0.5.4
 
 - **Bottom Stats Footer & Compact Top Quick Collect Strip**:

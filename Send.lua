@@ -68,6 +68,7 @@ local function isBagItemBound(bag, slot, isBoundFlag)
 
   initBoundStrings()
   local tip = ensureScanTip()
+  tip:SetOwner(WorldFrame, "ANCHOR_NONE")
   tip:ClearLines()
   local ok = pcall(tip.SetBagItem, tip, bag, slot)
   if ok then
@@ -132,19 +133,50 @@ function Send:GetPostage()
   return 30
 end
 
+local BLIZZ_SEND_EDITS = {
+  "SendMailNameEditBox",
+  "SendMailSubjectEditBox",
+  "SendMailBodyEditBox",
+  "SendMailMoneyGold",
+  "SendMailMoneySilver",
+  "SendMailMoneyCopper",
+}
+
+local function clearHiddenBlizzMailFocus()
+  for _, name in ipairs(BLIZZ_SEND_EDITS) do
+    local eb = _G[name]
+    if type(eb) == "table" and type(eb.HasFocus) == "function" and eb:HasFocus() then
+      pcall(eb.ClearFocus, eb)
+    end
+  end
+end
+
+function Send:HookHiddenBlizzEdits()
+  self.hookedBlizzEdits = self.hookedBlizzEdits or {}
+  for _, name in ipairs(BLIZZ_SEND_EDITS) do
+    local eb = _G[name]
+    if type(eb) == "table" and type(eb.HookScript) == "function" and not self.hookedBlizzEdits[name] then
+      self.hookedBlizzEdits[name] = true
+      eb:HookScript("OnEditFocusGained", function(selfEdit)
+        if ns.Panel and ns.Panel.blizzardSuppressed and type(selfEdit.ClearFocus) == "function" then
+          pcall(selfEdit.ClearFocus, selfEdit)
+        end
+      end)
+    end
+  end
+end
+
 -- Ensures Blizzard's hidden SendMailFrame is shown in the background when on our Send tab
 -- so right-clicking items in bags automatically attaches them to the 12 send slots.
 function Send:SyncHiddenSendFrame(active)
   if not (_G.MailFrame and _G.MailFrame:IsShown()) then return end
+  self:HookHiddenBlizzEdits()
   if active then
     if _G.InboxFrame and _G.InboxFrame:IsShown() then _G.InboxFrame:Hide() end
     if _G.OpenMailFrame and _G.OpenMailFrame:IsShown() then _G.OpenMailFrame:Hide() end
     if _G.SendMailFrame and not _G.SendMailFrame:IsShown() then _G.SendMailFrame:Show() end
-    -- Clear Blizzard's hidden SendMailNameEditBox focus immediately so it never steals keyboard/pad focus!
-    local hiddenTo = _G.SendMailNameEditBox
-    if type(hiddenTo) == "table" and type(hiddenTo.HasFocus) == "function" and hiddenTo:HasFocus() then
-      pcall(hiddenTo.ClearFocus, hiddenTo)
-    end
+    -- Clear Blizzard's hidden SendMail editboxes immediately so they never steal keyboard/pad focus!
+    clearHiddenBlizzMailFocus()
   else
     if _G.SendMailFrame and _G.SendMailFrame:IsShown() then _G.SendMailFrame:Hide() end
     if _G.InboxFrame and not _G.InboxFrame:IsShown() then _G.InboxFrame:Show() end
@@ -404,6 +436,7 @@ function Send:OnSendSuccess()
     ns.RecordRecentRecipient(self.pendingRecipient)
   end
   self:ResetState()
+  clearHiddenBlizzMailFocus()
 end
 
 function Send:OnMailClosed()

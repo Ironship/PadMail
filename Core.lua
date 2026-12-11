@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.5.4"
+ns.VERSION = "0.5.5"
 
 local DEFAULTS = {
   enabled = true,
@@ -652,8 +652,15 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+    local inCombat = (event == "PLAYER_REGEN_DISABLED")
     if ns.Gamepad and ns.Gamepad.OnCombatChanged then
-      ns.Gamepad:OnCombatChanged(event == "PLAYER_REGEN_DISABLED")
+      ns.Gamepad:OnCombatChanged(inCombat)
+    end
+    if ns.Panel and ns.Panel.OnCombatChanged then
+      ns.Panel:OnCombatChanged(inCombat)
+    end
+    if ns.Settings and ns.Settings.OnCombatChanged then
+      ns.Settings:OnCombatChanged(inCombat)
     end
     return
   end
