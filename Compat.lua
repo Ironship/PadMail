@@ -1283,141 +1283,205 @@ function Compat.ApplySourceBadges(slot, entry, showBagBadge)
   if slot.srcBadgeMail then slot.srcBadgeMail:SetShown(hasMail) end
 end
 
+local realmIndexCacheKey = nil
+local realmIndexCacheList = nil
+
+local function getSourceRev(src, opts)
+  if opts.localSource == src then
+    if type(ns.GetCacheRev) == "function" then return tostring(ns.GetCacheRev()) end
+    return "0"
+  end
+  local api = src == "bag" and _G.PadBagAPI or (src == "bank" and _G.PadBankAPI or _G.PadMailAPI)
+  if type(api) == "table" and type(api.GetCacheRev) == "function" then
+    local ok, r = pcall(api.GetCacheRev)
+    if ok and r ~= nil then return tostring(r) end
+  end
+  return "none"
+end
+
 function Compat.CollectRealmItems(opts)
   opts = opts or {}
-  local q = Compat.LowerUTF8(tostring(opts.query or ""):match("^%s*(.-)%s*$") or "")
-  local charFilter = (not opts.unifyChars) and opts.charName or nil
-  local raw = {}
+  local lowerUTF8 = Compat.LowerUTF8
+  local strFind = string.find
+  local q = lowerUTF8(tostring(opts.query or ""):match("^%s*(.-)%s*$") or "")
+  local hasQ = (q ~= "")
+  local unify = (opts.unifyChars == true)
+  local charFilter = (not unify) and opts.charName or nil
 
-  local function appendFrom(src, fn)
-    if type(fn) ~= "function" then return end
-    local ok, items = pcall(fn, charFilter)
-    if not ok or type(items) ~= "table" then return end
-    for _, it in ipairs(items) do
-      if type(it) == "table" and (it.id or it.name) then
-        if q == "" or (it.name and Compat.LowerUTF8(it.name):find(q, 1, true)) then
-          raw[#raw + 1] = {
-            owner = it.owner or "?",
-            class = it.class,
-            isWarband = it.isWarband == true,
-            source = it.source or src,
-            id = it.id,
-            name = it.name or ("Item #" .. tostring(it.id or 0)),
-            icon = it.icon,
-            link = it.link,
-            quality = tonumber(it.quality) or 1,
-            count = tonumber(it.count) or 1,
-            sender = it.sender,
-            daysLeft = it.daysLeft,
-          }
+  local revBag  = opts.includeBags  and getSourceRev("bag", opts)  or "-"
+  local revBank = opts.includeBanks and getSourceRev("bank", opts) or "-"
+  local revMail = opts.includeMail  and getSourceRev("mail", opts) or "-"
+  local cacheKey = string.format("%s|%s|%s|%s|%s|%s",
+    revBag, revBank, revMail, unify and "1" or "0", tostring(charFilter or ""),
+    tostring(ns.RealmKey and ns.RealmKey() or ""))
+
+  local baseList
+  if realmIndexCacheKey == cacheKey and realmIndexCacheList then
+    baseList = realmIndexCacheList
+  else
+    local out = {}
+    local byItem = {}
+
+    local function appendFrom(src, fn)
+      if type(fn) ~= "function" then return end
+      local ok, items = pcall(fn, charFilter)
+      if not ok or type(items) ~= "table" then return end
+      for i = 1, #items do
+        local it = items[i]
+        if type(it) == "table" and (it.id or it.name) then
+          local name = it.name or ("Item #" .. tostring(it.id or 0))
+          local lowName = lowerUTF8(name)
+          local owner = it.owner or "?"
+          local itemSrc = it.source or src
+          local cnt = tonumber(it.count) or 1
+          local qual = tonumber(it.quality) or 1
+          if unify then
+            local k = it.id or lowName
+            local agg = byItem[k]
+            if not agg then
+              agg = {
+                id = it.id,
+                name = name,
+                _low = lowName,
+                icon = it.icon,
+                link = it.link,
+                quality = qual,
+                count = 0,
+                unified = true,
+                sources = { bag = 0, bank = 0, mail = 0 },
+                holders = {},
+                _hMap = {},
+              }
+              byItem[k] = agg
+              out[#out + 1] = agg
+            end
+            agg.count = agg.count + cnt
+            agg.sources[itemSrc] = (agg.sources[itemSrc] or 0) + cnt
+            local oMap = agg._hMap[owner]
+            if not oMap then
+              oMap = {}
+              agg._hMap[owner] = oMap
+            end
+            local h = oMap[itemSrc]
+            if not h then
+              h = {
+                owner = owner,
+                _lowOwner = lowerUTF8(owner),
+                class = it.class,
+                isWarband = it.isWarband == true,
+                source = itemSrc,
+                count = 0,
+                sender = it.sender,
+                daysLeft = it.daysLeft,
+              }
+              oMap[itemSrc] = h
+              agg.holders[#agg.holders + 1] = h
+            end
+            h.count = h.count + cnt
+          else
+            local oBucket = byItem[owner]
+            if not oBucket then
+              oBucket = {}
+              byItem[owner] = oBucket
+            end
+            local sBucket = oBucket[itemSrc]
+            if not sBucket then
+              sBucket = {}
+              oBucket[itemSrc] = sBucket
+            end
+            local k = it.id or lowName
+            local agg = sBucket[k]
+            if not agg then
+              agg = {
+                owner = owner,
+                class = it.class,
+                isWarband = it.isWarband == true,
+                source = itemSrc,
+                sources = { [itemSrc] = 0 },
+                id = it.id,
+                name = name,
+                _low = lowName,
+                icon = it.icon,
+                link = it.link,
+                quality = qual,
+                count = 0,
+                sender = it.sender,
+                daysLeft = it.daysLeft,
+              }
+              sBucket[k] = agg
+              out[#out + 1] = agg
+            end
+            agg.count = agg.count + cnt
+            agg.sources[itemSrc] = (agg.sources[itemSrc] or 0) + cnt
+          end
         end
       end
     end
+
+    if opts.includeBags then
+      if opts.localSource == "bag" then
+        appendFrom("bag", opts.localGetter)
+      elseif type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.GetCachedItems) == "function" then
+        appendFrom("bag", _G.PadBagAPI.GetCachedItems)
+      end
+    end
+    if opts.includeBanks then
+      if opts.localSource == "bank" then
+        appendFrom("bank", opts.localGetter)
+      elseif type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.GetCachedItems) == "function" then
+        appendFrom("bank", _G.PadBankAPI.GetCachedItems)
+      end
+    end
+    if opts.includeMail then
+      if opts.localSource == "mail" then
+        appendFrom("mail", opts.localGetter)
+      elseif type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.GetCachedItems) == "function" then
+        appendFrom("mail", _G.PadMailAPI.GetCachedItems)
+      end
+    end
+
+    if unify then
+      for i = 1, #out do
+        local agg = out[i]
+        agg._hMap = nil
+        local holders = agg.holders
+        if #holders > 1 then
+          table.sort(holders, function(a, b)
+            if a.count ~= b.count then return a.count > b.count end
+            return a._lowOwner < b._lowOwner
+          end)
+        elseif #holders == 1 then
+          local h1 = holders[1]
+          agg.owner = h1.owner
+          agg.class = h1.class
+          agg.source = h1.source
+          agg.isWarband = h1.isWarband
+        end
+      end
+    end
+
+    table.sort(out, function(a, b)
+      if a.quality ~= b.quality then return a.quality > b.quality end
+      if a.count ~= b.count then return a.count > b.count end
+      return a._low < b._low
+    end)
+
+    realmIndexCacheKey = cacheKey
+    realmIndexCacheList = out
+    baseList = out
   end
 
-  if opts.includeBags then
-    if opts.localSource == "bag" then
-      appendFrom("bag", opts.localGetter)
-    elseif type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.GetCachedItems) == "function" then
-      appendFrom("bag", _G.PadBagAPI.GetCachedItems)
+  if not hasQ then
+    return baseList
+  end
+  local filtered = {}
+  for i = 1, #baseList do
+    local entry = baseList[i]
+    if strFind(entry._low, q, 1, true) then
+      filtered[#filtered + 1] = entry
     end
   end
-  if opts.includeBanks then
-    if opts.localSource == "bank" then
-      appendFrom("bank", opts.localGetter)
-    elseif type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.GetCachedItems) == "function" then
-      appendFrom("bank", _G.PadBankAPI.GetCachedItems)
-    end
-  end
-  if opts.includeMail then
-    if opts.localSource == "mail" then
-      appendFrom("mail", opts.localGetter)
-    elseif type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.GetCachedItems) == "function" then
-      appendFrom("mail", _G.PadMailAPI.GetCachedItems)
-    end
-  end
-
-  local out = {}
-  if opts.unifyChars then
-    local byItem = {}
-    for _, it in ipairs(raw) do
-      local k = tostring(it.id or it.name)
-      local agg = byItem[k]
-      if not agg then
-        agg = {
-          id = it.id,
-          name = it.name,
-          icon = it.icon,
-          link = it.link,
-          quality = it.quality,
-          count = 0,
-          unified = true,
-          sources = { bag = 0, bank = 0, mail = 0 },
-          holders = {},
-          _holderMap = {},
-        }
-        byItem[k] = agg
-        out[#out + 1] = agg
-      end
-      agg.count = agg.count + it.count
-      agg.sources[it.source] = (agg.sources[it.source] or 0) + it.count
-      local hk = tostring(it.owner) .. "|" .. tostring(it.source)
-      local h = agg._holderMap[hk]
-      if not h then
-        h = { owner = it.owner, class = it.class, isWarband = it.isWarband, source = it.source, count = 0, sender = it.sender, daysLeft = it.daysLeft }
-        agg._holderMap[hk] = h
-        agg.holders[#agg.holders + 1] = h
-      end
-      h.count = h.count + it.count
-    end
-    for _, agg in ipairs(out) do
-      agg._holderMap = nil
-      table.sort(agg.holders, function(a, b)
-        if a.count ~= b.count then return a.count > b.count end
-        return Compat.LowerUTF8(a.owner) < Compat.LowerUTF8(b.owner)
-      end)
-      if #agg.holders == 1 then
-        agg.owner = agg.holders[1].owner
-        agg.class = agg.holders[1].class
-        agg.source = agg.holders[1].source
-        agg.isWarband = agg.holders[1].isWarband
-      end
-    end
-  else
-    local byKey = {}
-    for _, it in ipairs(raw) do
-      local k = tostring(it.owner) .. "|" .. tostring(it.source) .. "|" .. tostring(it.id or it.name)
-      local agg = byKey[k]
-      if not agg then
-        agg = {
-          owner = it.owner,
-          class = it.class,
-          isWarband = it.isWarband,
-          source = it.source,
-          sources = { [it.source] = 0 },
-          id = it.id,
-          name = it.name,
-          icon = it.icon,
-          link = it.link,
-          quality = it.quality,
-          count = 0,
-          sender = it.sender,
-          daysLeft = it.daysLeft,
-        }
-        byKey[k] = agg
-        out[#out + 1] = agg
-      end
-      agg.count = agg.count + it.count
-      agg.sources[it.source] = (agg.sources[it.source] or 0) + it.count
-    end
-  end
-
-  table.sort(out, function(a, b)
-    if (a.quality or 1) ~= (b.quality or 1) then return (a.quality or 1) > (b.quality or 1) end
-    if (a.count or 1) ~= (b.count or 1) then return (a.count or 1) > (b.count or 1) end
-    return Compat.LowerUTF8(a.name or "") < Compat.LowerUTF8(b.name or "")
-  end)
-  return out
+  return filtered
 end
 
 function Compat.AddSourceTooltipLines(tooltip, entry)

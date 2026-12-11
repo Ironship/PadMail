@@ -401,6 +401,30 @@ function Send:AttachProfession(profKey)
   return added, msg
 end
 
+function Send:CapturePendingAttachments()
+  local list = {}
+  for i = 1, ATTACH_MAX do
+    local att = self:GetAttachment(i)
+    if att then
+      local link = type(GetSendMailItemLink) == "function" and GetSendMailItemLink(i) or nil
+      local id = att.itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)"))) or nil
+      local infoName, _, infoQual, _, _, _, _, _, _, infoTex = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+      if (link or id) and ns.Compat and ns.Compat.GetItemInfo then
+        infoName, _, infoQual, _, _, _, _, _, _, infoTex = ns.Compat.GetItemInfo(link or id)
+      end
+      list[#list + 1] = {
+        id = id,
+        name = (type(att.name) == "string" and att.name ~= "" and att.name) or infoName or (type(link) == "string" and link:match("%[(.-)%]")) or ("Item #" .. tostring(id or 0)),
+        icon = att.texture or infoTex or "Interface\\Icons\\INV_Misc_QuestionMark",
+        link = link,
+        quality = tonumber(att.quality) or tonumber(infoQual) or 1,
+        count = math.max(1, tonumber(att.count) or 1),
+      }
+    end
+  end
+  return list
+end
+
 function Send:Submit(recipient, subject, body)
   recipient = tostring(recipient or ""):match("^%s*(.-)%s*$"):gsub("%s+", " ")
   subject = tostring(subject or ""):match("^%s*(.-)%s*$")
@@ -453,6 +477,7 @@ function Send:Submit(recipient, subject, body)
   self:ApplyMoneyToAPI()
   if type(SendMail) ~= "function" then return false, "SendMail API unavailable" end
   self.pendingRecipient = recipient
+  self.pendingAttachments = self:CapturePendingAttachments()
   self._padMailSending = true
   pcall(SendMail, recipient, subject, body)
   self._padMailSending = false
@@ -466,6 +491,7 @@ function Send:ResetState()
   self.moneyCopper = 0
   self.codMode = false
   self.pendingRecipient = nil
+  self.pendingAttachments = nil
   self.lastProfKey = nil
   self:DisarmConfirm()
 end
@@ -473,6 +499,9 @@ end
 function Send:OnSendSuccess()
   if self.pendingRecipient then
     ns.RecordRecentRecipient(self.pendingRecipient)
+    if self.pendingAttachments and #self.pendingAttachments > 0 and ns.RecordOptimisticAltMail then
+      ns.RecordOptimisticAltMail(self.pendingRecipient, self.pendingAttachments)
+    end
   end
   self:ResetState()
   clearHiddenBlizzMailFocus()
@@ -485,6 +514,7 @@ end
 function Send:OnUIError(_, errMsg)
   if not self.pendingRecipient then return end
   self.pendingRecipient = nil
+  self.pendingAttachments = nil
   if type(errMsg) == "string" and errMsg ~= "" then
     ns.Compat.PlaySound("warn")
     if ns.Panel then
@@ -501,6 +531,7 @@ function Send:InstallHooks()
     hooksecurefunc("SendMail", function(target)
       if not Send._padMailSending and type(target) == "string" and target ~= "" then
         Send.pendingRecipient = target
+        Send.pendingAttachments = Send:CapturePendingAttachments()
       end
     end)
   end

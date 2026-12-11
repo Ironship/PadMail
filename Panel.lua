@@ -2288,136 +2288,147 @@ end
 
 function Panel:LayoutPanes()
   if not self.inboxHero then return end
+  local tab = self.activeTab or "inbox"
 
-  -- 1. Top Quick Collect strip: 5 equal compact horizontal pills beside portrait
-  if self.topBar and self.topBar.tiles then
-    local tbW = tonumber(self.topBar:GetWidth()) or (WIN_WIDTH - 68)
-    local padX = 4
-    local gap = 4
-    local n = #self.topBar.tiles
-    local avail = math.max(200, tbW - padX * 2 - gap * (n - 1))
-    local pW = math.floor(avail / n)
-    local pRem = avail - pW * n
-    for i, t in ipairs(self.topBar.tiles) do
-      t:ClearAllPoints()
-      t:SetSize(pW + (i == n and pRem or 0), 24)
-      t:SetPoint("LEFT", self.topBar, "LEFT", padX + (i - 1) * (pW + gap), 0)
+  if tab == "inbox" then
+    -- 1. Top Quick Collect strip: 5 equal compact horizontal pills beside portrait
+    if self.topBar and self.topBar.tiles then
+      local tbW = tonumber(self.topBar:GetWidth()) or (WIN_WIDTH - 68)
+      local padX = 4
+      local gap = 4
+      local n = #self.topBar.tiles
+      local avail = math.max(200, tbW - padX * 2 - gap * (n - 1))
+      local pW = math.floor(avail / n)
+      local pRem = avail - pW * n
+      for i, t in ipairs(self.topBar.tiles) do
+        t:ClearAllPoints()
+        t:SetSize(pW + (i == n and pRem or 0), 24)
+        t:SetPoint("LEFT", self.topBar, "LEFT", padX + (i - 1) * (pW + gap), 0)
+      end
     end
-  end
 
-  -- 2. Full-Width Inbox list: 6 evenly spaced mail rows above the 24px pager
-  local hh = tonumber(self.inboxHero:GetHeight()) or 350
-  local listAvail = math.max(220, hh - 18 - 30)
-  local mGap = 4
-  local mRowH = math.max(38, math.floor((listAvail - mGap * (MAILS_PER_PAGE - 1)) / MAILS_PER_PAGE))
-  for i = 1, MAILS_PER_PAGE do
-    local r = self.inboxListBox.rows[i]
-    r:ClearAllPoints()
-    r:SetHeight(mRowH)
-    r:SetPoint("TOPLEFT", self.inboxListBox.head, "BOTTOMLEFT", 0, -(4 + (i - 1) * (mRowH + mGap)))
-    r:SetPoint("TOPRIGHT", self.inboxListBox.head, "BOTTOMRIGHT", 0, -(4 + (i - 1) * (mRowH + mGap)))
-  end
-
-  -- 3. Send Left: 6x2 PERFECTLY SQUARE (1:1) Attachment slots evenly centered across lw
-  local lw = tonumber(self.sendLeft and self.sendLeft:GetWidth()) or (WIN_WIDTH - RIGHT_PANE_W - 44)
-  local lh = tonumber(self.sendLeft and self.sendLeft:GetHeight()) or 350
-  local ui = self.sendUI
-  if ui and ui.attSlots then
-    local availH = math.max(96, lh - 160 - 44)
-    local gapY = 8
-    local maxByH = math.floor((availH - gapY) / 2)
-    local maxByW = math.floor((lw - 5 * 8) / 6)
-    local slotSz = math.max(36, math.min(50, maxByH, maxByW))
-    local gapX = math.max(6, math.floor((lw - slotSz * 6) / 5))
-    local totalW = slotSz * 6 + gapX * 5
-    local startX = math.max(0, math.floor((lw - totalW) / 2))
-    for i = 1, 12 do
-      local col = (i - 1) % 6
-      local row = math.floor((i - 1) / 6)
-      local s = ui.attSlots[i]
-      s:ClearAllPoints()
-      s:SetSize(slotSz, slotSz)
-      s:SetPoint("TOPLEFT", ui.attHead, "BOTTOMLEFT", startX + col * (slotSz + gapX), -(8 + row * (slotSz + gapY)))
+    -- 2. Full-Width Inbox list: 6 evenly spaced mail rows above the 24px pager
+    local hh = tonumber(self.inboxHero:GetHeight()) or 350
+    local listAvail = math.max(220, hh - 18 - 30)
+    local mGap = 4
+    local mRowH = math.max(38, math.floor((listAvail - mGap * (MAILS_PER_PAGE - 1)) / MAILS_PER_PAGE))
+    for i = 1, MAILS_PER_PAGE do
+      local r = self.inboxListBox.rows[i]
+      r:ClearAllPoints()
+      r:SetHeight(mRowH)
+      r:SetPoint("TOPLEFT", self.inboxListBox.head, "BOTTOMLEFT", 0, -(4 + (i - 1) * (mRowH + mGap)))
+      r:SetPoint("TOPRIGHT", self.inboxListBox.head, "BOTTOMRIGHT", 0, -(4 + (i - 1) * (mRowH + mGap)))
     end
+    return
   end
 
-  -- 4. Send Right: single-row 4-icon Quick Attach -> Profession 3x3 icon tiles + Banner -> Quick Gold
-  local rw = tonumber(self.sendRight:GetWidth()) or (RIGHT_PANE_W - 14)
-  local sr = self.sendRight
+  if tab == "send" then
+    -- 3. Send Left: 6x2 PERFECTLY SQUARE (1:1) Attachment slots evenly centered across lw
+    local lw = tonumber(self.sendLeft and self.sendLeft:GetWidth()) or (WIN_WIDTH - RIGHT_PANE_W - 44)
+    local lh = tonumber(self.sendLeft and self.sendLeft:GetHeight()) or 350
+    local ui = self.sendUI
+    if ui and ui.attSlots then
+      local availH = math.max(96, lh - 160 - 44)
+      local gapY = 8
+      local maxByH = math.floor((availH - gapY) / 2)
+      local maxByW = math.floor((lw - 5 * 8) / 6)
+      local slotSz = math.max(36, math.min(50, maxByH, maxByW))
+      local gapX = math.max(6, math.floor((lw - slotSz * 6) / 5))
+      local totalW = slotSz * 6 + gapX * 5
+      local startX = math.max(0, math.floor((lw - totalW) / 2))
+      for i = 1, 12 do
+        local col = (i - 1) % 6
+        local row = math.floor((i - 1) / 6)
+        local s = ui.attSlots[i]
+        s:ClearAllPoints()
+        s:SetSize(slotSz, slotSz)
+        s:SetPoint("TOPLEFT", ui.attHead, "BOTTOMLEFT", startX + col * (slotSz + gapX), -(8 + row * (slotSz + gapY)))
+      end
+    end
 
-  sr.attachHead:ClearAllPoints()
-  sr.attachHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, 0)
-  sr.attachHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, 0)
+    -- 4. Send Right: single-row 4-icon Quick Attach -> Profession 3x3 icon tiles + Banner -> Quick Gold
+    local rw = tonumber(self.sendRight:GetWidth()) or (RIGHT_PANE_W - 14)
+    local sr = self.sendRight
 
-  local aGapX = 4
-  local aCount = #sr.attachBtns
-  local aW = math.floor((rw - aGapX * (aCount - 1)) / aCount)
-  local aRem = rw - (aW * aCount + aGapX * (aCount - 1))
-  for i, b in ipairs(sr.attachBtns) do
-    b:ClearAllPoints()
-    b:SetSize(aW + (i == aCount and aRem or 0), 26)
-    b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", (i - 1) * (aW + aGapX), -4)
+    sr.attachHead:ClearAllPoints()
+    sr.attachHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, 0)
+    sr.attachHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, 0)
+
+    local aGapX = 4
+    local aCount = #sr.attachBtns
+    local aW = math.floor((rw - aGapX * (aCount - 1)) / aCount)
+    local aRem = rw - (aW * aCount + aGapX * (aCount - 1))
+    for i, b in ipairs(sr.attachBtns) do
+      b:ClearAllPoints()
+      b:SetSize(aW + (i == aCount and aRem or 0), 26)
+      b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", (i - 1) * (aW + aGapX), -4)
+    end
+
+    local profTopY = -(16 + 4 + 26 + 8)
+    sr.profHead:ClearAllPoints()
+    sr.profHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, profTopY)
+    sr.profHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, profTopY)
+
+    local pCols = 5
+    local pRows = math.max(1, math.ceil(#sr.profTiles / pCols))
+    local pGap = 4
+    local pW = math.floor((rw - pGap * (pCols - 1)) / pCols)
+    local pRem = rw - (pW * pCols + pGap * (pCols - 1))
+    local pH = 34
+    for i, tile in ipairs(sr.profTiles) do
+      local col = (i - 1) % pCols
+      local row = math.floor((i - 1) / pCols)
+      tile:ClearAllPoints()
+      tile:SetSize(pW + (col == (pCols - 1) and pRem or 0), pH)
+      tile:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", col * (pW + pGap), -(4 + row * (pH + pGap)))
+    end
+
+    sr.profBanner:ClearAllPoints()
+    sr.profBanner:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", 0, -(4 + pH * pRows + pGap * (pRows - 1) + 6))
+    sr.profBanner:SetPoint("TOPRIGHT", sr.profHead, "BOTTOMRIGHT", 0, -(4 + pH * pRows + pGap * (pRows - 1) + 6))
+
+    local gCount = #sr.goldBtns
+    local gGap = 4
+    local qW = math.floor((rw - gGap * (gCount - 1)) / gCount)
+    local qRem = rw - (qW * gCount + gGap * (gCount - 1))
+    for i, b in ipairs(sr.goldBtns) do
+      b:ClearAllPoints()
+      b:SetSize(qW + (i == gCount and qRem or 0), 25)
+      b:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", (i - 1) * (qW + gGap), 0)
+    end
+    sr.goldHead:ClearAllPoints()
+    sr.goldHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 28)
+    sr.goldHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, 28)
+    return
   end
 
-  local profTopY = -(16 + 4 + 26 + 8)
-  sr.profHead:ClearAllPoints()
-  sr.profHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, profTopY)
-  sr.profHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, profTopY)
-
-  local pCols = 5
-  local pRows = math.max(1, math.ceil(#sr.profTiles / pCols))
-  local pGap = 4
-  local pW = math.floor((rw - pGap * (pCols - 1)) / pCols)
-  local pRem = rw - (pW * pCols + pGap * (pCols - 1))
-  local pH = 34
-  for i, tile in ipairs(sr.profTiles) do
-    local col = (i - 1) % pCols
-    local row = math.floor((i - 1) / pCols)
-    tile:ClearAllPoints()
-    tile:SetSize(pW + (col == (pCols - 1) and pRem or 0), pH)
-    tile:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", col * (pW + pGap), -(4 + row * (pH + pGap)))
-  end
-
-  sr.profBanner:ClearAllPoints()
-  sr.profBanner:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", 0, -(4 + pH * pRows + pGap * (pRows - 1) + 6))
-  sr.profBanner:SetPoint("TOPRIGHT", sr.profHead, "BOTTOMRIGHT", 0, -(4 + pH * pRows + pGap * (pRows - 1) + 6))
-
-  local gCount = #sr.goldBtns
-  local gGap = 4
-  local qW = math.floor((rw - gGap * (gCount - 1)) / gCount)
-  local qRem = rw - (qW * gCount + gGap * (gCount - 1))
-  for i, b in ipairs(sr.goldBtns) do
-    b:ClearAllPoints()
-    b:SetSize(qW + (i == gCount and qRem or 0), 25)
-    b:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", (i - 1) * (qW + gGap), 0)
-  end
-  sr.goldHead:ClearAllPoints()
-  sr.goldHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 28)
-  sr.goldHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, 28)
-
-  -- 5. Global Search Left: responsive item grid below filter checkboxes
-  if self.searchUI and self.searchLeft then
+  -- 5. Global Search Left: responsive item grid below filter checkboxes (cached layout signature!)
+  if self.activeTab == "search" and self.searchUI and self.searchLeft then
     local slw = WIN_WIDTH - 20 - SEARCH_RIGHT_W - 10 - 14
     local fbH = layoutFilterChecks(self.searchUI.filterBar, self.searchUI.filterChecks, slw)
-    local topGridY = 16 + 4 + 22 + 4 + fbH + 6
-    local sGap = 4
-    local sCols = math.max(6, math.min(10, math.floor((slw + sGap) / (38 + sGap))))
-    local sSlot = math.max(28, math.min(42, math.floor((slw - sGap * (sCols - 1)) / sCols)))
-    local totalW = sSlot * sCols + sGap * (sCols - 1)
-    local startX = math.max(0, math.floor((slw - totalW) / 2))
-    local availH = math.max(120, WIN_HEIGHT - 125 - 14 - topGridY - 28)
-    local sRows = math.max(3, math.min(8, math.floor((availH + sGap) / (sSlot + sGap))))
-    local perPage = math.min(#self.searchUI.slots, sCols * sRows)
-    self.searchSlotsPerPage = perPage
-    for i, s in ipairs(self.searchUI.slots) do
-      if i <= perPage then
-        local col = (i - 1) % sCols
-        local row = math.floor((i - 1) / sCols)
-        s:ClearAllPoints()
-        s:SetSize(sSlot, sSlot)
-        s:SetPoint("TOPLEFT", self.searchLeft, "TOPLEFT", startX + col * (sSlot + sGap), -(topGridY + row * (sSlot + sGap)))
-      else
-        s:Hide()
+    local searchSig = string.format("%d:%d:%d", WIN_WIDTH, WIN_HEIGHT, fbH)
+    if self._lastSearchLayoutSig ~= searchSig then
+      self._lastSearchLayoutSig = searchSig
+      local topGridY = 16 + 4 + 22 + 4 + fbH + 6
+      local sGap = 4
+      local sCols = math.max(6, math.min(10, math.floor((slw + sGap) / (38 + sGap))))
+      local sSlot = math.max(28, math.min(42, math.floor((slw - sGap * (sCols - 1)) / sCols)))
+      local totalW = sSlot * sCols + sGap * (sCols - 1)
+      local startX = math.max(0, math.floor((slw - totalW) / 2))
+      local availH = math.max(120, WIN_HEIGHT - 125 - 14 - topGridY - 28)
+      local sRows = math.max(3, math.min(8, math.floor((availH + sGap) / (sSlot + sGap))))
+      local perPage = math.min(#self.searchUI.slots, sCols * sRows)
+      self.searchSlotsPerPage = perPage
+      for i, s in ipairs(self.searchUI.slots) do
+        if i <= perPage then
+          local col = (i - 1) % sCols
+          local row = math.floor((i - 1) / sCols)
+          s:ClearAllPoints()
+          s:SetSize(sSlot, sSlot)
+          s:SetPoint("TOPLEFT", self.searchLeft, "TOPLEFT", startX + col * (sSlot + sGap), -(topGridY + row * (sSlot + sGap)))
+        else
+          s:Hide()
+        end
       end
     end
   end

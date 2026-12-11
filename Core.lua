@@ -511,6 +511,10 @@ end
 function ns.SaveInboxItemSnapshot()
   ensureDB()
   if not ns.mailOpen or type(GetInboxNumItems) ~= "function" then return end
+  local rawNum = GetInboxNumItems()
+  local numItems = tonumber(rawNum) or 0
+  -- Never overwrite cached incoming mail before server inbox data has arrived (MAIL_INBOX_UPDATE)
+  if numItems == 0 and not ns.inboxLoaded then return end
   local name = ns.Compat.GetPlayerName()
   if type(name) ~= "string" or name == "" then return end
 
@@ -520,8 +524,6 @@ function ns.SaveInboxItemSnapshot()
     if ns.Compat.IsReadable(tok) and type(tok) == "string" and tok ~= "" then classToken = tok end
   end
 
-  local rawNum = GetInboxNumItems()
-  local numItems = tonumber(rawNum) or 0
   local attachMax = ATTACHMENTS_MAX_RECEIVE or 16
   local items = {}
   for mailIdx = 1, numItems do
@@ -565,6 +567,9 @@ function ns.SaveInboxItemSnapshot()
 
   local key = ns.RealmKey()
   ns.db.inboxCache[key] = ns.db.inboxCache[key] or {}
+  ns._inboxDirty = false
+  ns._inboxSnapQueued = false
+  ns._cacheRev = (ns._cacheRev or 0) + 1
   ns.db.inboxCache[key][name] = {
     class = classToken,
     lastSeen = type(time) == "function" and time() or 0,
@@ -572,8 +577,89 @@ function ns.SaveInboxItemSnapshot()
   }
 end
 
+-- Records mailed attachments into an own alt's inboxCache immediately upon MAIL_SEND_SUCCESS,
+-- preventing items from appearing "missing in transit" before that alt logs in and visits a mailbox.
+-- Replaced automatically by authoritative server data on that alt's next MAIL_INBOX_UPDATE.
+function ns.RecordOptimisticAltMail(recipient, attachments)
+  ensureDB()
+  if type(recipient) ~= "string" or recipient == "" or type(attachments) ~= "table" or #attachments == 0 then return end
+  local key = ns.RealmKey()
+  local targetLow = ns.Compat.LowerUTF8(recipient:match("^%s*(.-)%s*$") or "")
+  if targetLow == "" then return end
+
+  local matchedName, matchedClass = nil, nil
+  local altsBucket = ns.db.alts and ns.db.alts[key]
+  if type(altsBucket) == "table" then
+    for altName, info in pairs(altsBucket) do
+      if ns.Compat.LowerUTF8(altName) == targetLow then
+        matchedName = altName
+        matchedClass = type(info) == "table" and info.class or nil
+        break
+      end
+    end
+  end
+  if not matchedName and type(_G.PadBagDB) == "table" and type(_G.PadBagDB.chars) == "table" and type(_G.PadBagDB.chars[key]) == "table" then
+    for altName, info in pairs(_G.PadBagDB.chars[key]) do
+      if ns.Compat.LowerUTF8(altName) == targetLow then
+        matchedName = altName
+        matchedClass = type(info) == "table" and info.class or nil
+        break
+      end
+    end
+  end
+  if not matchedName and type(_G.PadBankDB) == "table" and type(_G.PadBankDB.banks) == "table" and type(_G.PadBankDB.banks[key]) == "table" then
+    for altName, info in pairs(_G.PadBankDB.banks[key]) do
+      if ns.Compat.LowerUTF8(altName) == targetLow then
+        matchedName = altName
+        matchedClass = type(info) == "table" and info.class or nil
+        break
+      end
+    end
+  end
+  if not matchedName then return end
+
+  ns.db.inboxCache[key] = ns.db.inboxCache[key] or {}
+  local entry = ns.db.inboxCache[key][matchedName]
+  if type(entry) ~= "table" then
+    entry = { class = matchedClass or "PRIEST", lastSeen = type(time) == "function" and time() or 0, items = {} }
+    ns.db.inboxCache[key][matchedName] = entry
+  elseif type(entry.items) ~= "table" then
+    entry.items = {}
+  end
+  if matchedClass and not entry.class then entry.class = matchedClass end
+  local senderName = ns.Compat.GetPlayerName()
+  for _, att in ipairs(attachments) do
+    if type(att) == "table" and (att.id or att.name) then
+      entry.items[#entry.items + 1] = {
+        id = att.id,
+        name = att.name,
+        icon = att.icon,
+        link = att.link,
+        quality = tonumber(att.quality) or 1,
+        count = math.max(1, tonumber(att.count) or 1),
+        sender = senderName,
+        daysLeft = 30,
+        optimistic = true,
+      }
+    end
+  end
+  ns._cacheRev = (ns._cacheRev or 0) + 1
+end
+
+function ns.GetCacheRev()
+  if ns.mailOpen and ns.inboxLoaded and (ns._inboxDirty or ns._inboxSnapQueued) then
+    ns.SaveInboxItemSnapshot()
+  end
+  local b = ns.db and ns.db.inboxCache and ns.db.inboxCache[ns.RealmKey()]
+  return tostring(ns._cacheRev or 0) .. ":" .. tostring(b)
+end
+
 function ns.GetCachedMailItems(charName)
   ensureDB()
+  -- Atomic flush: never serve stale inbox data while mailbox is open and loaded!
+  if ns.mailOpen and ns.inboxLoaded and (ns._inboxDirty or ns._inboxSnapQueued) then
+    ns.SaveInboxItemSnapshot()
+  end
   local out = {}
   local bucket = ns.db and ns.db.inboxCache and ns.db.inboxCache[ns.RealmKey()] or {}
   local targetLow = type(charName) == "string" and charName ~= "" and ns.Compat.LowerUTF8(charName) or nil
@@ -602,11 +688,13 @@ function ns.GetCachedMailItems(charName)
 end
 
 local function queueInboxSnapshot()
-  if not ns.mailOpen or ns._inboxSnapQueued then return end
+  if not ns.mailOpen or not ns.inboxLoaded then return end
+  ns._inboxDirty = true
+  if ns._inboxSnapQueued then return end
   ns._inboxSnapQueued = true
-  ns.ScheduleOnce("pm_inbox_snap", 0.25, function()
+  ns.ScheduleOnce("pm_inbox_snap", 0.20, function()
     ns._inboxSnapQueued = false
-    if ns.mailOpen then ns.SaveInboxItemSnapshot() end
+    if ns.mailOpen and ns.inboxLoaded then ns.SaveInboxItemSnapshot() end
   end)
 end
 
@@ -619,6 +707,7 @@ local registeredEvents = {
   "ADDON_LOADED",
   "PLAYER_LOGIN",
   "PLAYER_ENTERING_WORLD",
+  "PLAYER_LOGOUT",
   "SKILL_LINES_CHANGED",
   "TRADE_SKILL_SHOW",
   "MAIL_SHOW",
@@ -690,10 +779,26 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     return interType == mailType
   end
 
+  if event == "PLAYER_LOGOUT" then
+    if ns.mailOpen and ns.inboxLoaded and (ns._inboxDirty or ns._inboxSnapQueued) then
+      local rawNum = type(GetInboxNumItems) == "function" and GetInboxNumItems() or 0
+      if (tonumber(rawNum) or 0) > 0 then
+        ns.SaveInboxItemSnapshot()
+      end
+    end
+    return
+  end
+
   if event == "MAIL_SHOW" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and isMailInteraction(arg1)) then
     local alreadyShown = ns.mailOpen and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
     ns.mailOpen = true
-    ns.SaveInboxItemSnapshot()
+    ns.inboxLoaded = false
+    ns._inboxDirty = false
+    local rawNum = type(GetInboxNumItems) == "function" and GetInboxNumItems() or 0
+    if (tonumber(rawNum) or 0) > 0 then
+      ns.inboxLoaded = true
+      ns.SaveInboxItemSnapshot()
+    end
     if alreadyShown then
       if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
       return
@@ -716,8 +821,19 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "MAIL_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and isMailInteraction(arg1)) then
-    if ns.mailOpen then ns.SaveInboxItemSnapshot() end
+    -- Do NOT blindly re-read GetInboxNumItems() during MAIL_CLOSED (Blizzard often clears the inbox
+    -- buffer before MAIL_CLOSED, which would wipe unlooted mail cache). MAIL_INBOX_UPDATE already
+    -- saved the authoritative live state on every open/loot/delete!
+    if ns.mailOpen and ns.inboxLoaded and (ns._inboxDirty or ns._inboxSnapQueued) then
+      local rawNum = type(GetInboxNumItems) == "function" and GetInboxNumItems() or 0
+      if (tonumber(rawNum) or 0) > 0 then
+        ns.SaveInboxItemSnapshot()
+      end
+    end
     ns.mailOpen = false
+    ns.inboxLoaded = false
+    ns._inboxDirty = false
+    ns._inboxSnapQueued = false
     ns.warnedThisOpen = false
     if ns.Engine and ns.Engine.OnMailClosed then ns.Engine:OnMailClosed() end
     if ns.Send and ns.Send.OnMailClosed then ns.Send:OnMailClosed() end
@@ -726,7 +842,10 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "MAIL_INBOX_UPDATE" then
-    if ns.mailOpen then queueInboxSnapshot() end
+    if ns.mailOpen then
+      ns.inboxLoaded = true
+      ns.SaveInboxItemSnapshot()
+    end
     if ns.Engine and ns.Engine.OnInboxUpdate then ns.Engine:OnInboxUpdate() end
     if ns.mailOpen and ns.db and ns.db.enabled and ns.db.warnExpiring and not ns.warnedThisOpen then
       local stats = ns.Engine and ns.Engine.stats
@@ -917,6 +1036,9 @@ _G.PadMailAPI = {
   end,
   GetCachedItems = function(charName)
     return ns.GetCachedMailItems(charName)
+  end,
+  GetCacheRev = function()
+    return ns.GetCacheRev()
   end,
   IsEnabled = function()
     ensureDB()
