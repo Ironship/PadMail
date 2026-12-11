@@ -38,6 +38,7 @@ local DEFAULTS = {
   recent = {},              -- [realmKey] = { name1, name2, ... }
   favorites = {},           -- [realmKey] = { [name] = true }
   profOverrides = {},       -- [realmKey] = { [profKey] = "Recipient Name" }
+  inboxCache = {},          -- [realmKey][charName] = { class, lastSeen, items = { ... } }
 }
 
 ns.DEFAULTS = DEFAULTS
@@ -61,6 +62,7 @@ local function ensureDB()
   if type(PadMailDB.recent) ~= "table" then PadMailDB.recent = {} end
   if type(PadMailDB.favorites) ~= "table" then PadMailDB.favorites = {} end
   if type(PadMailDB.profOverrides) ~= "table" then PadMailDB.profOverrides = {} end
+  if type(PadMailDB.inboxCache) ~= "table" then PadMailDB.inboxCache = {} end
   PadMailDB._padDiag = nil
   ns.db = PadMailDB
 end
@@ -449,6 +451,15 @@ end
 -- Settings mutation & reset
 ------------------------------------------------------------------------
 
+function ns.UpdateInputHints()
+  if ns.Panel and ns.Panel.UpdateInputHints then
+    ns.Panel:UpdateInputHints()
+  end
+  if ns.Settings and ns.Settings.UpdateInputHints then
+    ns.Settings:UpdateInputHints()
+  end
+end
+
 function ns.Set(key, value)
   if not ns.db then return end
   ns.db[key] = value
@@ -456,6 +467,8 @@ function ns.Set(key, value)
     ns.UpdateLanguage()
     if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
     if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
+  elseif key == "alwaysShowHints" then
+    ns.UpdateInputHints()
   elseif key == "enabled" then
     if not value then
       if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end
@@ -475,8 +488,9 @@ function ns.ResetDefaults()
   local keepRecent = ns.db.recent
   local keepFavs = ns.db.favorites
   local keepOvr = ns.db.profOverrides
+  local keepInbox = ns.db.inboxCache
   for k, v in pairs(DEFAULTS) do
-    if k ~= "alts" and k ~= "recent" and k ~= "favorites" and k ~= "profOverrides" then
+    if k ~= "alts" and k ~= "recent" and k ~= "favorites" and k ~= "profOverrides" and k ~= "inboxCache" then
       ns.db[k] = type(v) == "table" and copyTable(v) or v
     end
   end
@@ -484,12 +498,116 @@ function ns.ResetDefaults()
   ns.db.recent = keepRecent
   ns.db.favorites = keepFavs
   ns.db.profOverrides = keepOvr
+  ns.db.inboxCache = keepInbox
   ns.UpdateLanguage()
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
   if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
   if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+  ns.UpdateInputHints()
+end
+
+function ns.SaveInboxItemSnapshot()
+  ensureDB()
+  if not ns.mailOpen or type(GetInboxNumItems) ~= "function" then return end
+  local name = ns.Compat.GetPlayerName()
+  if type(name) ~= "string" or name == "" then return end
+
+  local classToken = "PRIEST"
+  if type(UnitClass) == "function" then
+    local _, tok = UnitClass("player")
+    if ns.Compat.IsReadable(tok) and type(tok) == "string" and tok ~= "" then classToken = tok end
+  end
+
+  local rawNum = GetInboxNumItems()
+  local numItems = tonumber(rawNum) or 0
+  local attachMax = ATTACHMENTS_MAX_RECEIVE or 16
+  local items = {}
+  for mailIdx = 1, numItems do
+    local sender, daysLeft, hasItem
+    if type(GetInboxHeaderInfo) == "function" then
+      local _, _, s, _, _, _, d, h = GetInboxHeaderInfo(mailIdx)
+      sender, daysLeft, hasItem = s, d, h
+    end
+    if (tonumber(hasItem) or 0) > 0 and type(GetInboxItem) == "function" then
+      for aSlot = 1, attachMax do
+        local iName, iID, iTex, iCount, iQual = GetInboxItem(mailIdx, aSlot)
+        local iLink = type(GetInboxItemLink) == "function" and GetInboxItemLink(mailIdx, aSlot) or nil
+        if (type(iName) == "string" and iName ~= "") or (type(iID) == "number" and iID > 0) or iLink then
+          if type(iID) ~= "number" then
+            iQual = iCount
+            iCount = iTex
+            iTex = iID
+            iID = type(iLink) == "string" and tonumber(iLink:match("item:(%d+)")) or nil
+          end
+          if not iID and type(iLink) == "string" then
+            iID = tonumber(iLink:match("item:(%d+)"))
+          end
+          local infoName, _, infoQual, _, _, _, _, _, _, infoTex = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+          if (iLink or iID) and ns.Compat.GetItemInfo then
+            infoName, _, infoQual, _, _, _, _, _, _, infoTex = ns.Compat.GetItemInfo(iLink or iID)
+          end
+          items[#items + 1] = {
+            id = iID,
+            name = (type(iName) == "string" and iName ~= "" and iName) or (type(infoName) == "string" and infoName) or (type(iLink) == "string" and iLink:match("%[(.-)%]")) or ("Item #" .. tostring(iID or 0)),
+            icon = iTex or infoTex or "Interface\\Icons\\INV_Misc_QuestionMark",
+            link = iLink,
+            quality = tonumber(iQual) or tonumber(infoQual) or 1,
+            count = math.max(1, tonumber(iCount) or 1),
+            sender = type(sender) == "string" and sender or nil,
+            daysLeft = tonumber(daysLeft),
+          }
+        end
+      end
+    end
+  end
+
+  local key = ns.RealmKey()
+  ns.db.inboxCache[key] = ns.db.inboxCache[key] or {}
+  ns.db.inboxCache[key][name] = {
+    class = classToken,
+    lastSeen = type(time) == "function" and time() or 0,
+    items = items,
+  }
+end
+
+function ns.GetCachedMailItems(charName)
+  ensureDB()
+  local out = {}
+  local bucket = ns.db and ns.db.inboxCache and ns.db.inboxCache[ns.RealmKey()] or {}
+  local targetLow = type(charName) == "string" and charName ~= "" and ns.Compat.LowerUTF8(charName) or nil
+  for name, data in pairs(bucket) do
+    if type(data) == "table" and (not targetLow or ns.Compat.LowerUTF8(name) == targetLow) then
+      for _, it in ipairs(data.items or {}) do
+        if type(it) == "table" and (it.id or it.name) then
+          out[#out + 1] = {
+            owner = name,
+            class = data.class or "PRIEST",
+            source = "mail",
+            id = it.id,
+            name = it.name,
+            icon = it.icon,
+            link = it.link,
+            quality = tonumber(it.quality) or 1,
+            count = tonumber(it.count) or 1,
+            sender = it.sender,
+            daysLeft = it.daysLeft,
+          }
+        end
+      end
+    end
+  end
+  return out
+end
+
+local function queueInboxSnapshot()
+  if not ns.mailOpen or ns._inboxSnapQueued then return end
+  ns._inboxSnapQueued = true
+  ns.ScheduleOnce("pm_inbox_snap", 0.25, function()
+    ns._inboxSnapQueued = false
+    if ns.mailOpen then ns.SaveInboxItemSnapshot() end
+  end)
 end
 
 ------------------------------------------------------------------------
@@ -541,6 +659,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
     ensureDB()
     ns.UpdateLanguage()
+    if ns.Compat and ns.Compat.livePadActive == nil and ns.Compat.InitInputMode then
+      ns.Compat.InitInputMode()
+    end
     ns.RecordCurrentCharacter()
     return
   end
@@ -572,6 +693,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "MAIL_SHOW" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" and isMailInteraction(arg1)) then
     local alreadyShown = ns.mailOpen and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
     ns.mailOpen = true
+    ns.SaveInboxItemSnapshot()
     if alreadyShown then
       if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
       return
@@ -594,6 +716,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "MAIL_CLOSED" or (event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" and isMailInteraction(arg1)) then
+    if ns.mailOpen then ns.SaveInboxItemSnapshot() end
     ns.mailOpen = false
     ns.warnedThisOpen = false
     if ns.Engine and ns.Engine.OnMailClosed then ns.Engine:OnMailClosed() end
@@ -603,6 +726,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "MAIL_INBOX_UPDATE" then
+    if ns.mailOpen then queueInboxSnapshot() end
     if ns.Engine and ns.Engine.OnInboxUpdate then ns.Engine:OnInboxUpdate() end
     if ns.mailOpen and ns.db and ns.db.enabled and ns.db.warnExpiring and not ns.warnedThisOpen then
       local stats = ns.Engine and ns.Engine.stats
@@ -616,6 +740,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "MAIL_SUCCESS" or event == "MAIL_FAILED" then
+    if event == "MAIL_SUCCESS" and ns.mailOpen then queueInboxSnapshot() end
     if ns.Engine and ns.Engine.OnMailResult then ns.Engine:OnMailResult(event == "MAIL_SUCCESS") end
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return
@@ -667,13 +792,16 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 
   if event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
     if event == "GAME_PAD_ACTIVE_CHANGED" and ns.Compat.SetLiveGamepadActive then
-      ns.Compat.SetLiveGamepadActive(arg1)
+      ns.Compat.SetLiveGamepadActive(arg1 == true)
+    elseif ns.Compat and ns.Compat.IsGamepadMode then
+      ns.Compat.IsGamepadMode()
     end
     if ns.Panel and ns.Panel.OnInputModeChanged then
       ns.Panel:OnInputModeChanged()
     elseif ns.Panel and ns.Panel.Refresh then
       ns.Panel:Refresh()
     end
+    ns.UpdateInputHints()
     if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
     return
   end
@@ -759,3 +887,60 @@ function PadMail_OnAddonCompartmentClick()
   ensureDB()
   if ns.Settings and ns.Settings.Toggle then ns.Settings:Toggle() end
 end
+
+------------------------------------------------------------------------
+-- Public Cross-Addon API (for PadBag / PadBank integration)
+------------------------------------------------------------------------
+
+_G.PadMailAPI = {
+  Open = function()
+    ensureDB()
+    if ns.mailOpen and ns.Panel and ns.Panel.ShowForMailbox then
+      ns.Panel:ShowForMailbox()
+    elseif ns.Settings and ns.Settings.Open then
+      ns.Settings:Open()
+    end
+  end,
+  Close = function()
+    if ns.Panel and ns.Panel.Hide then ns.Panel:Hide() end
+  end,
+  Toggle = function()
+    ensureDB()
+    if ns.mailOpen and ns.Panel and ns.Panel.frame then
+      if ns.Panel.frame:IsShown() then ns.Panel:Hide() else ns.Panel:ShowForMailbox() end
+    elseif ns.Settings and ns.Settings.Toggle then
+      ns.Settings:Toggle()
+    end
+  end,
+  IsShown = function()
+    return ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() == true or false
+  end,
+  GetCachedItems = function(charName)
+    return ns.GetCachedMailItems(charName)
+  end,
+  IsEnabled = function()
+    ensureDB()
+    return ns.db and ns.db.enabled == true and ns.db.autoOpen ~= false
+  end,
+  IsLiveOpen = function()
+    return ns.mailOpen == true
+  end,
+  AttachBagSlot = function(bag, slot)
+    if not ns.mailOpen or not ns.Send or not ns.Send.AttachBagSlot then return false end
+    return ns.Send:AttachBagSlot(bag, slot)
+  end,
+  SetPadActive = function(on)
+    if not (ns.Panel and ns.Panel.frame) then return end
+    if ns.Panel.SetBagFocus then
+      ns.Panel:SetBagFocus(not (on == true), true)
+    end
+  end,
+  Focus = function()
+    if ns.Panel and ns.Panel.FocusSelf then ns.Panel:FocusSelf() end
+  end,
+  SyncDock = function()
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.ApplyPosition then
+      ns.Panel:ApplyPosition()
+    end
+  end,
+}

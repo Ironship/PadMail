@@ -84,6 +84,9 @@ local function makeBtn(parent, width, height, text, onClick)
   ns.Fonts:Button(btn, true)
   btn.pmHideFocusGlyph = true
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   return btn
 end
 
@@ -180,19 +183,26 @@ function Reader:Create(parent)
   local content = CreateFrame("Frame", nil, scroll)
   content:SetSize(360, 100)
   scroll:SetScrollChild(content)
-  local bodyText = ns.Fonts:String(content, "OVERLAY", "HighlightSmall")
+  local bodyText = ns.Fonts:Ink(content, "OVERLAY", "HighlightSmall")
   bodyText:SetPoint("TOPLEFT", 0, 0)
   bodyText:SetPoint("RIGHT", 0, 0)
   bodyText:SetJustifyH("LEFT")
   bodyText:SetJustifyV("TOP")
   bodyText:SetWordWrap(true)
-  bodyText:SetTextColor(0.16, 0.09, 0.03)
 
-  local scrollUpBtn = makeBtn(bodyBox, 20, 20, "^", function() Reader:ScrollBody(-48) end)
+  local scrollUpBtn = ns.Compat.CreateScrollButton(bodyBox, "up", 20, function() Reader:ScrollBody(-48) end)
   scrollUpBtn:SetPoint("TOPRIGHT", bodyBox, "TOPRIGHT", -3, -3)
+  scrollUpBtn.pmHideFocusGlyph = true
+  scrollUpBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   scrollUpBtn:Hide()
-  local scrollDownBtn = makeBtn(bodyBox, 20, 20, "v", function() Reader:ScrollBody(48) end)
+  local scrollDownBtn = ns.Compat.CreateScrollButton(bodyBox, "down", 20, function() Reader:ScrollBody(48) end)
   scrollDownBtn:SetPoint("BOTTOMRIGHT", bodyBox, "BOTTOMRIGHT", -3, 3)
+  scrollDownBtn.pmHideFocusGlyph = true
+  scrollDownBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   scrollDownBtn:Hide()
 
   scroll:SetScript("OnMouseWheel", function(_, delta)
@@ -239,7 +249,7 @@ function Reader:Create(parent)
     s.icon:SetPoint("TOPLEFT", 2, -2)
     s.icon:SetPoint("BOTTOMRIGHT", -2, 2)
     s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "HighlightSmall"))
+    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
     s.count:SetPoint("BOTTOMRIGHT", -3, 2)
     s.pmHideFocusGlyph = true
     s.pmSlotIdx = i
@@ -525,7 +535,8 @@ function Reader:Refresh()
       self.codBanner:SetText(ns.L("readerCodConfirmItem", ns.Compat.FormatMoney(cod)))
       self.codBanner:SetTextColor(1, 0.85, 0.25)
     else
-      self.codBanner:SetText(ns.L("readerCodWarn", ns.Compat.FormatMoney(cod)))
+      local codKey = ns.Compat.ShouldShowGamepadHints() and "readerCodWarnPad" or "readerCodWarn"
+      self.codBanner:SetText(ns.L(codKey, ns.Compat.FormatMoney(cod)))
       self.codBanner:SetTextColor(1, 0.35, 0.32)
     end
     self.codBanner:Show()

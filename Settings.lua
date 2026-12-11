@@ -11,22 +11,22 @@ local Settings = {
 ns.Settings = Settings
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local WIN_W = 714
+local WIN_W = 724
 local WIN_H = 474
-local RIGHT_W = 276
+local RIGHT_W = 336
 
 local COLOR = {
   gold    = { 1.00, 0.85, 0.30, 1.00 },
   cream   = { 0.96, 0.92, 0.84, 1.00 },
-  muted   = { 0.68, 0.63, 0.54, 1.00 },
+  muted   = { 0.85, 0.80, 0.70, 1.00 },
   green   = { 0.36, 0.92, 0.42, 1.00 },
   rowBg   = { 0.19, 0.14, 0.09, 0.96 },
   rowHov  = { 0.31, 0.23, 0.10, 0.98 },
   rowBd   = { 0.42, 0.32, 0.18, 1.00 },
   hotBg   = { 0.26, 0.18, 0.09, 0.98 },
   hotBd   = { 0.80, 0.62, 0.28, 1.00 },
-  ink     = { 0.24, 0.14, 0.04, 1.00 },
-  inkRule = { 0.30, 0.19, 0.08, 0.55 },
+  ink     = { 0.14, 0.08, 0.02, 1.00 },
+  inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
 
 -- Language choices come directly from ns.LOCALE_LIST (single source of truth in Locale.lua).
@@ -42,10 +42,9 @@ end
 local function makeSection(parent, text)
   local row = CreateFrame("Frame", nil, parent)
   row:SetHeight(15)
-  row.label = ns.Fonts:String(row, "OVERLAY", "NormalSmall")
+  row.label = ns.Fonts:Ink(row, "OVERLAY", "NormalSmall")
   row.label:SetPoint("LEFT", 0, 0)
   row.label:SetText(text)
-  row.label:SetTextColor(unpack(COLOR.ink))
   row.rule = row:CreateTexture(nil, "ARTWORK")
   row.rule:SetColorTexture(unpack(COLOR.inkRule))
   row.rule:SetHeight(1)
@@ -62,7 +61,21 @@ local function makeWoWButton(parent, w, h, text, onClick)
   ns.Fonts:Button(btn, h <= 22)
   btn.pmHideFocusGlyph = true
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   return btn
+end
+
+local function setRowHovered(row, hovered)
+  if type(row.SetBackdropColor) ~= "function" then return end
+  if hovered then
+    row:SetBackdropColor(unpack(COLOR.rowHov))
+    row:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+  else
+    row:SetBackdropColor(unpack(row.pmBaseBg))
+    row:SetBackdropBorderColor(unpack(row.pmBaseBd))
+  end
 end
 
 local function makeRowButton(parent, height, isHighlight, onClick)
@@ -78,87 +91,136 @@ local function makeRowButton(parent, height, isHighlight, onClick)
   end
   btn.pmHideFocusGlyph = true
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   btn:SetScript("OnEnter", function(self)
-    if type(self.SetBackdropColor) == "function" then
-      self:SetBackdropColor(unpack(COLOR.rowHov))
-      self:SetBackdropBorderColor(1, 0.85, 0.30, 1)
-    end
+    setRowHovered(self, true)
   end)
   btn:SetScript("OnLeave", function(self)
-    if type(self.SetBackdropColor) == "function" then
-      self:SetBackdropColor(unpack(self.pmBaseBg))
-      self:SetBackdropBorderColor(unpack(self.pmBaseBd))
-    end
+    setRowHovered(self, false)
   end)
   return btn
 end
 
 local function makeToggleRow(parent, height, isHighlight, labelKey, getVal, setVal)
-  local row = makeRowButton(parent, height, isHighlight, function()
+  local chk
+  local function toggleValue()
     setVal(not getVal())
+    if chk and type(chk.SetChecked) == "function" then
+      chk:SetChecked(getVal() == true)
+    end
     ns.Compat.PlaySound("click")
-  end)
+  end
+
+  local row = makeRowButton(parent, height, isHighlight, toggleValue)
   row.label = setShadow(ns.Fonts:String(row, "OVERLAY", "HighlightSmall"))
   row.label:SetPoint("LEFT", 8, 0)
-  row.label:SetPoint("RIGHT", -32, 0)
+  row.label:SetPoint("RIGHT", -34, 0)
   row.label:SetJustifyH("LEFT")
   row.label:SetMaxLines(1)
   row.label:SetWordWrap(false)
   row.label:SetTextColor(unpack(isHighlight and COLOR.gold or COLOR.cream))
   row.pmLabelKey = labelKey
 
-  local okBox, chk = pcall(CreateFrame, "Frame", nil, row, "BackdropTemplate")
-  if not okBox or type(chk) ~= "table" then chk = CreateFrame("Frame", nil, row) end
-  chk:SetSize(16, 16)
-  chk:SetPoint("RIGHT", -8, 0)
-  if type(chk.SetBackdrop) == "function" then
-    chk:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    chk:SetBackdropColor(0.08, 0.06, 0.04, 1)
-    chk:SetBackdropBorderColor(0.68, 0.54, 0.30, 1)
-  end
-  chk.mark = setShadow(ns.Fonts:String(chk, "OVERLAY", "NormalSmall"))
-  chk.mark:SetPoint("CENTER", 0, 0)
-  chk.mark:SetTextColor(unpack(COLOR.green))
+  chk = ns.Compat.CreateCheckButton(row, 24)
+  chk:SetPoint("RIGHT", row, "RIGHT", -5, 0)
+  chk.pmSkipPad = true
+  chk.pmPadFocus = false
+  chk:SetScript("OnClick", toggleValue)
+  chk:SetScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  chk:SetScript("OnEnter", function()
+    setRowHovered(row, true)
+  end)
+  chk:SetScript("OnLeave", function()
+    if not (type(row.IsMouseOver) == "function" and row:IsMouseOver()) then
+      setRowHovered(row, false)
+    end
+  end)
+  row:HookScript("OnEnter", function()
+    if type(chk.LockHighlight) == "function" then chk:LockHighlight() end
+  end)
+  row:HookScript("OnLeave", function()
+    if type(chk.UnlockHighlight) == "function" then chk:UnlockHighlight() end
+  end)
   row.chk = chk
 
   -- Intentionally no pmStepChoice: [A] toggles, while D-Pad Left/Right crosses cleanly between panes.
   row.pmRefresh = function()
     row.label:SetText(ns.L(labelKey))
-    chk.mark:SetText(getVal() and "X" or "")
+    if type(chk.SetChecked) == "function" then
+      chk:SetChecked(getVal() == true)
+    end
   end
   return row
 end
 
-local function makeStepperRow(parent, height, labelKey, stepFn, formatFn)
+local function makeStepperRow(parent, height, labelKey, stepFn, formatFn, canStepFn)
   local row = makeRowButton(parent, height, false, function(_, mouseBtn)
     stepFn(mouseBtn == "RightButton" and -1 or 1)
     ns.Compat.PlaySound("click")
   end)
   row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
-  row.label = setShadow(ns.Fonts:String(row, "OVERLAY", "HighlightSmall"))
-  row.label:SetPoint("LEFT", 8, 0)
-  row.label:SetPoint("RIGHT", -124, 0)
-  row.label:SetJustifyH("LEFT")
-  row.label:SetMaxLines(1)
-  row.label:SetWordWrap(false)
-  row.label:SetTextColor(unpack(COLOR.cream))
+  local nextBtn = ns.Compat.CreateArrowButton(row, "right", 20, function()
+    stepFn(1)
+    ns.Compat.PlaySound("click")
+  end)
+  nextBtn:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+  nextBtn.pmSkipPad = true
+  nextBtn.pmPadFocus = false
 
   local okP, pill = pcall(CreateFrame, "Frame", nil, row, "BackdropTemplate")
   if not okP or type(pill) ~= "table" then pill = CreateFrame("Frame", nil, row) end
-  pill:SetSize(106, 18)
-  pill:SetPoint("RIGHT", -7, 0)
+  pill:SetSize(74, 18)
+  pill:SetPoint("RIGHT", nextBtn, "LEFT", -2, 0)
   if type(pill.SetBackdrop) == "function" then
     pill:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     pill:SetBackdropColor(0.09, 0.07, 0.05, 1)
     pill:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
   end
   pill.text = setShadow(ns.Fonts:String(pill, "OVERLAY", "HighlightSmall"))
-  pill.text:SetPoint("CENTER", 0, 0)
+  pill.text:SetPoint("LEFT", 3, 0)
+  pill.text:SetPoint("RIGHT", -3, 0)
+  pill.text:SetJustifyH("CENTER")
   pill.text:SetMaxLines(1)
   pill.text:SetWordWrap(false)
   pill.text:SetTextColor(unpack(COLOR.gold))
   row.pill = pill
+
+  local prevBtn = ns.Compat.CreateArrowButton(row, "left", 20, function()
+    stepFn(-1)
+    ns.Compat.PlaySound("click")
+  end)
+  prevBtn:SetPoint("RIGHT", pill, "LEFT", -2, 0)
+  prevBtn.pmSkipPad = true
+  prevBtn.pmPadFocus = false
+
+  for _, ab in ipairs({ prevBtn, nextBtn }) do
+    ab:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
+    ab:HookScript("OnEnter", function()
+      setRowHovered(row, true)
+    end)
+    ab:HookScript("OnLeave", function()
+      if not (type(row.IsMouseOver) == "function" and row:IsMouseOver()) then
+        setRowHovered(row, false)
+      end
+    end)
+  end
+  row.prevBtn = prevBtn
+  row.nextBtn = nextBtn
+
+  row.label = setShadow(ns.Fonts:String(row, "OVERLAY", "HighlightSmall"))
+  row.label:SetPoint("LEFT", 8, 0)
+  row.label:SetPoint("RIGHT", prevBtn, "LEFT", -6, 0)
+  row.label:SetJustifyH("LEFT")
+  row.label:SetMaxLines(1)
+  row.label:SetWordWrap(false)
+  row.label:SetTextColor(unpack(COLOR.cream))
 
   row.pmStepChoice = function(dir)
     stepFn(dir)
@@ -166,7 +228,14 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn)
   end
   row.pmRefresh = function()
     row.label:SetText(ns.L(labelKey))
-    pill.text:SetText("<  " .. tostring(formatFn()) .. "  >")
+    pill.text:SetText(tostring(formatFn()))
+    if type(canStepFn) == "function" then
+      prevBtn:SetEnabled(canStepFn(-1) == true)
+      nextBtn:SetEnabled(canStepFn(1) == true)
+    else
+      prevBtn:SetEnabled(true)
+      nextBtn:SetEnabled(true)
+    end
   end
   return row
 end
@@ -248,10 +317,11 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   pop.title:SetWordWrap(false)
   pop.title:SetTextColor(unpack(COLOR.gold))
 
-  local closeBtn = makeWoWButton(pop, 22, 18, "X", function()
+  local closeBtn = ns.Compat.CreateCloseButton(pop, 22, function()
     view:ClosePicker()
   end)
-  closeBtn:SetPoint("TOPRIGHT", -5, -5)
+  closeBtn:SetPoint("TOPRIGHT", -2, -2)
+  closeBtn.pmSkipPad = true
   closeBtn.pmPadFocus = false
   pop.closeBtn = closeBtn
 
@@ -299,16 +369,22 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
     pop.altBtns[i] = b
   end
 
-  pop.prevBtn = makeWoWButton(pop, 32, 18, "<", function()
+  pop.prevBtn = ns.Compat.CreateArrowButton(pop, "left", 22, function()
     view:StepPickerPage(-1)
   end)
-  pop.prevBtn:SetPoint("TOPLEFT", 6, -180)
+  pop.prevBtn:SetPoint("TOPLEFT", 6, -179)
+  pop.prevBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   pop.prevBtn:Hide()
 
-  pop.nextBtn = makeWoWButton(pop, 32, 18, ">", function()
+  pop.nextBtn = ns.Compat.CreateArrowButton(pop, "right", 22, function()
     view:StepPickerPage(1)
   end)
-  pop.nextBtn:SetPoint("TOPRIGHT", -6, -180)
+  pop.nextBtn:SetPoint("TOPRIGHT", -6, -179)
+  pop.nextBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   pop.nextBtn:Hide()
 
   pop.pageText = setShadow(ns.Fonts:String(pop, "OVERLAY", "HighlightSmall"))
@@ -355,6 +431,14 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   editBg:SetScript("OnMouseDown", function() edit:SetFocus() end)
   pop.editBg = editBg
   edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  edit:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  edit:HookScript("OnKeyDown", function()
+    if ns.Compat and not ns.Compat.OnScreenKeyboardOpen() and ns.Compat.NotifyInputActivity then
+      ns.Compat.NotifyInputActivity(false)
+    end
+  end)
   edit:SetScript("OnEditFocusGained", function()
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
   end)
@@ -410,14 +494,26 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   local leftDefs = {
     { kind = "step", key = "setExpiringDays",
       step = function(d) ns.Set("expiringDays", math.max(1, math.min(29, (ns.db.expiringDays or 3) + d))) end,
+      canStep = function(d)
+        local cur = ns.db and ns.db.expiringDays or 3
+        return (d < 0 and cur > 1) or (d > 0 and cur < 29)
+      end,
       fmt  = function() return tostring(ns.db and ns.db.expiringDays or 3) .. ns.L("unitDays") end },
     { kind = "step", key = "setKeepFreeSlots",
       step = function(d) ns.Set("keepFreeSlots", math.max(0, math.min(16, (ns.db.keepFreeSlots or 0) + d))) end,
+      canStep = function(d)
+        local cur = ns.db and ns.db.keepFreeSlots or 0
+        return (d < 0 and cur > 0) or (d > 0 and cur < 16)
+      end,
       fmt  = function() return tostring(ns.db and ns.db.keepFreeSlots or 0) end },
     { kind = "step", key = "setLootSpeed",
       step = function(d)
         local v = math.floor(((ns.db.lootInterval or 0.25) + d * 0.05) * 100 + 0.5) / 100
         ns.Set("lootInterval", math.max(0.15, math.min(0.60, v)))
+      end,
+      canStep = function(d)
+        local cur = ns.db and ns.db.lootInterval or 0.25
+        return (d < 0 and cur > 0.155) or (d > 0 and cur < 0.595)
       end,
       fmt  = function() return string.format("%.2fs", ns.db and ns.db.lootInterval or 0.25) end },
     { kind = "toggle", key = "setReplaceBlizzard",
@@ -440,7 +536,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   local y = -16
   for _, d in ipairs(leftDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(leftPane, 24, d.key, d.step, d.fmt)
+      and makeStepperRow(leftPane, 24, d.key, d.step, d.fmt, d.canStep)
       or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
@@ -478,6 +574,10 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       end },
     { kind = "step", key = "setPanelScale",
       step = function(d) ns.Set("panelScale", math.max(75, math.min(135, (ns.db.panelScale or 100) + d * 5))) end,
+      canStep = function(d)
+        local cur = ns.db and ns.db.panelScale or 100
+        return (d < 0 and cur > 75) or (d > 0 and cur < 135)
+      end,
       fmt  = function() return tostring(ns.db and ns.db.panelScale or 100) .. "%" end },
     { kind = "toggle", key = "setAlwaysShowHints",
       get = function() return ns.db and ns.db.alwaysShowHints == true end,
@@ -489,7 +589,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
 
   for _, d in ipairs(uiDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(leftPane, 24, d.key, d.step, d.fmt)
+      and makeStepperRow(leftPane, 24, d.key, d.step, d.fmt, d.canStep)
       or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
@@ -524,15 +624,15 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     py = py - 27
 
     local ico = row:CreateTexture(nil, "ARTWORK")
-    ico:SetSize(18, 18)
-    ico:SetPoint("LEFT", 5, 0)
+    ico:SetSize(16, 16)
+    ico:SetPoint("LEFT", 4, 0)
     ico:SetTexture(prof.icon)
     ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     row.ico = ico
 
     row.profText = setShadow(ns.Fonts:String(row, "OVERLAY", "HighlightSmall"))
-    row.profText:SetPoint("LEFT", ico, "RIGHT", 5, 0)
-    row.profText:SetWidth(84)
+    row.profText:SetPoint("LEFT", ico, "RIGHT", 4, 0)
+    row.profText:SetWidth(94)
     row.profText:SetJustifyH("LEFT")
     row.profText:SetMaxLines(1)
     row.profText:SetWordWrap(false)
@@ -540,36 +640,33 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
 
     local okV, valBox = pcall(CreateFrame, "Frame", nil, row, "BackdropTemplate")
     if not okV or type(valBox) ~= "table" then valBox = CreateFrame("Frame", nil, row) end
-    valBox:SetPoint("LEFT", row.profText, "RIGHT", 4, 0)
-    valBox:SetPoint("RIGHT", -5, 0)
-    valBox:SetHeight(18)
+    valBox:SetPoint("LEFT", row.profText, "RIGHT", 3, 0)
+    valBox:SetPoint("RIGHT", -4, 0)
+    valBox:SetHeight(19)
     if type(valBox.SetBackdrop) == "function" then
       valBox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       valBox:SetBackdropColor(0.08, 0.06, 0.04, 1)
       valBox:SetBackdropBorderColor(0.45, 0.35, 0.20, 1)
     end
+    valBox.arrow = ns.Compat.CreateDropdownArrowTexture(valBox, 16)
+    valBox.arrow:SetPoint("RIGHT", valBox, "RIGHT", -1, 0)
     valBox.text = setShadow(ns.Fonts:String(valBox, "OVERLAY", "HighlightSmall"))
     valBox.text:SetPoint("LEFT", 5, 0)
-    valBox.text:SetPoint("RIGHT", -14, 0)
+    valBox.text:SetPoint("RIGHT", valBox.arrow, "LEFT", -2, 0)
     valBox.text:SetJustifyH("LEFT")
     valBox.text:SetMaxLines(1)
     valBox.text:SetWordWrap(false)
-    valBox.arrow = setShadow(ns.Fonts:String(valBox, "OVERLAY", "HighlightSmall"))
-    valBox.arrow:SetPoint("RIGHT", -4, 0)
-    valBox.arrow:SetText("v")
-    valBox.arrow:SetTextColor(unpack(COLOR.gold))
     row.valBox = valBox
     row.pmProfKey = prof.key
 
     view.profRows[#view.profRows + 1] = row
   end
 
-  view.hintText = ns.Fonts:String(rightPane, "OVERLAY", "HighlightSmall")
+  view.hintText = ns.Fonts:Ink(rightPane, "OVERLAY", "HighlightSmall")
   view.hintText:SetPoint("BOTTOMLEFT", 2, 2)
   view.hintText:SetPoint("BOTTOMRIGHT", -2, 2)
   view.hintText:SetJustifyH("LEFT")
   view.hintText:SetWordWrap(true)
-  view.hintText:SetTextColor(unpack(COLOR.ink))
 
   function view:RenderPickerPage()
     local pop = self.picker
@@ -682,11 +779,21 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     end
   end
 
+  function view:UpdateInputHints()
+    if self.hintText then
+      if ns.Compat.ShouldShowGamepadHints() then
+        self.hintText:SetText(ns.L("optOverrideProfHintPad", ns.Compat.KeyGlyph("PAD1", 15)))
+      else
+        self.hintText:SetText(ns.L("optOverrideProfHintMKB"))
+      end
+    end
+  end
+
   function view:Refresh()
     self.secCol.label:SetText(ns.L("setSecCollection"))
     self.secUI.label:SetText(ns.L("setSecAppearance"))
     self.secProf.label:SetText(ns.L("secProfRouting"))
-    self.hintText:SetText(ns.L("optOverrideProfHint"))
+    self:UpdateInputHints()
     for _, r in ipairs(self.rows) do
       if r.pmRefresh then r.pmRefresh() end
     end
@@ -707,7 +814,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
           local lbl = route.rank
             and ns.L("profRouteAuto", "|cff" .. hex .. route.recipient .. "|r", route.rank)
             or ns.L("profRouteAutoShort", "|cff" .. hex .. route.recipient .. "|r")
-          r.valBox.text:SetText("|cff9d927e" .. lbl .. "|r")
+          r.valBox.text:SetText("|cffc4baa6" .. lbl .. "|r")
         else
           r.valBox.text:SetText("|cff776e5e" .. ns.L("profRouteAutoNone") .. "|r")
         end
@@ -760,6 +867,15 @@ function Settings:ApplyStandaloneScale()
   end
 end
 
+function Settings:UpdateInputHints()
+  for _, v in ipairs(self.views) do
+    if v.UpdateInputHints then v:UpdateInputHints() end
+  end
+  if self.window and self.window:IsShown() then
+    self:RefreshStandaloneChrome()
+  end
+end
+
 function Settings:Refresh()
   for _, v in ipairs(self.views) do
     v:Refresh()
@@ -781,22 +897,7 @@ end
 ------------------------------------------------------------------------
 
 local function makeParchment(parent)
-  local ok, p = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
-  if not ok or type(p) ~= "table" then p = CreateFrame("Frame", nil, parent) end
-  if type(p.SetBackdrop) == "function" then
-    p:SetBackdrop({ edgeFile = WHITE, edgeSize = 1 })
-    p:SetBackdropBorderColor(0.30, 0.22, 0.12, 1)
-  end
-  local bg = p:CreateTexture(nil, "BACKGROUND", nil, 1)
-  bg:SetPoint("TOPLEFT", 1, -1)
-  bg:SetPoint("BOTTOMRIGHT", -1, 1)
-  local okA = type(bg.SetAtlas) == "function" and pcall(bg.SetAtlas, bg, "QuestBG-Parchment")
-  if not okA then
-    bg:SetTexture("Interface\\QuestFrame\\QuestBG")
-    bg:SetTexCoord(0.02, 0.62, 0.02, 0.72)
-  end
-  bg:SetVertexColor(0.95, 0.90, 0.78, 1)
-  return p
+  return ns.Compat.CreateParchmentPane(parent)
 end
 
 function Settings:RefreshStandaloneChrome()
@@ -812,7 +913,8 @@ function Settings:RefreshStandaloneChrome()
     ns.VERSION, ns.RealmKey(), ns.L("settingsAltsCount", altsCount)))
   local armed = self:IsResetArmed()
   w.resetBtn:SetText(armed and ns.L("resetArmedBtn") or ns.L("btnReset"))
-  w.trayText:SetText(armed and ("|cffff6655" .. ns.L("resetArmedMsg") .. "|r") or ns.L("settingsTrayHint"))
+  local trayHint = ns.Compat.ShouldShowGamepadHints() and ns.L("settingsTrayHint") or ns.L("settingsTrayHintMKB")
+  w.trayText:SetText(armed and ("|cffff6655" .. ns.L("resetArmedMsg") .. "|r") or trayHint)
 end
 
 function Settings:EnsureStandalone()
@@ -846,10 +948,18 @@ function Settings:EnsureStandalone()
   elseif type(w.PortraitContainer) == "table" and type(w.PortraitContainer.portrait) == "table" and type(SetPortraitToTexture) == "function" then
     pcall(SetPortraitToTexture, w.PortraitContainer.portrait, "Interface\\Icons\\INV_Misc_Gear_01")
   end
-  if type(w.CloseButton) == "table" then
+  if type(w.CloseButton) ~= "table" then
+    w.CloseButton = ns.Compat.CreateCloseButton(w, nil, function() w:Hide() end)
+    w.CloseButton:SetPoint("TOPRIGHT", w, "TOPRIGHT", -2, -2)
+  else
     w.CloseButton:SetScript("OnClick", function() w:Hide() end)
-    w.CloseButton.pmPadFocus = false
   end
+  w.CloseButton.pmSkipPad = true
+  w.CloseButton.pmPadFocus = false
+
+  w:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
 
   local okS, strip = pcall(CreateFrame, "Frame", nil, w, "BackdropTemplate")
   if not okS or type(strip) ~= "table" then strip = CreateFrame("Frame", nil, w) end
@@ -874,13 +984,19 @@ function Settings:EnsureStandalone()
   leftOuter:SetPoint("BOTTOMLEFT", 10, 44)
   leftOuter:SetPoint("RIGHT", rightOuter, "LEFT", -8, 0)
 
-  local leftInner = CreateFrame("Frame", nil, leftOuter)
-  leftInner:SetPoint("TOPLEFT", 7, -7)
-  leftInner:SetPoint("BOTTOMRIGHT", -7, 7)
+  local function makeInner(outer)
+    local c = CreateFrame("Frame", nil, outer)
+    c:SetPoint("TOPLEFT", 7, -7)
+    c:SetPoint("BOTTOMRIGHT", -7, 7)
+    local nsLvl = (type(outer.NineSlice) == "table" and type(outer.NineSlice.GetFrameLevel) == "function")
+      and (outer.NineSlice:GetFrameLevel() or 12) or 0
+    c:SetFrameLevel(math.max((outer:GetFrameLevel() or 11) + 2, nsLvl + 1))
+    if type(c.SetClipsChildren) == "function" then c:SetClipsChildren(true) end
+    return c
+  end
 
-  local rightInner = CreateFrame("Frame", nil, rightOuter)
-  rightInner:SetPoint("TOPLEFT", 7, -7)
-  rightInner:SetPoint("BOTTOMRIGHT", -7, 7)
+  local leftInner = makeInner(leftOuter)
+  local rightInner = makeInner(rightOuter)
 
   local okT, tray = pcall(CreateFrame, "Frame", nil, w, "BackdropTemplate")
   if not okT or type(tray) ~= "table" then tray = CreateFrame("Frame", nil, w) end

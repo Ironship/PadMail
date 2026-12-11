@@ -349,6 +349,45 @@ function Send:AttachCategory(category)
   end, ns.L("sendNothingAttach"))
 end
 
+function Send:AttachBagSlot(bag, slot)
+  if not ns.mailOpen or ns.Compat.InCombat() then return false end
+  if self:CountAttachments() >= ATTACH_MAX then
+    ns.Compat.PlaySound("warn")
+    return false
+  end
+  local itemID, _, _, locked, isBound = ns.Compat.GetBagItemInfo(bag, slot)
+  if not itemID or locked or isBagItemBound(bag, slot, isBound) then
+    return false
+  end
+  if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab ~= "send" then
+    ns.Panel:SelectTab("send")
+  else
+    self:SyncHiddenSendFrame(true)
+  end
+  if type(ClearCursor) == "function" then pcall(ClearCursor) end
+  ns.Compat.PickupBagItem(bag, slot)
+  local attached = false
+  if (type(CursorHasItem) ~= "function" or CursorHasItem()) and type(ClickSendMailItemButton) == "function" then
+    local before = self:CountAttachments()
+    pcall(ClickSendMailItemButton)
+    local after = self:CountAttachments()
+    attached = (after > before)
+  end
+  if type(ClearCursor) == "function" and type(CursorHasItem) == "function" and CursorHasItem() then
+    pcall(ClearCursor)
+  end
+  if attached then
+    if ns.Panel and ns.Panel.sendUI and ns.Panel.sendUI.subjEdit and ns.Panel.sendUI.subjEdit:GetText() == "" then
+      local first = self:FirstAttachmentName()
+      if first then ns.Panel.sendUI.subjEdit:SetText(first) end
+    end
+    if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh()
+    elseif ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+    ns.Compat.PlaySound("click")
+  end
+  return attached
+end
+
 function Send:AttachProfession(profKey)
   local prof = ns.PROFESSION_BY_KEY and ns.PROFESSION_BY_KEY[profKey]
   if not prof then return 0, ns.L("sendNothingAttach") end

@@ -5,8 +5,15 @@ local _, ns = ...
 
 local Panel = {
   frame = nil,
-  activeTab = "inbox", -- "inbox" | "send"
+  activeTab = "inbox", -- "inbox" | "send" | "search" | "settings"
   inboxPageNum = 1,
+  searchQuery = "",
+  searchGridPage = 1,
+  searchListPage = 1,
+  searchIncMail = true,
+  searchIncBanks = true,
+  searchIncBags = true,
+  searchUnifyChars = true,
   cleanArmedUntil = 0,
   sendFeedback = nil,
   hoverTip = nil,
@@ -17,15 +24,18 @@ local Panel = {
 ns.Panel = Panel
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local WIN_WIDTH = 680
+local WIN_WIDTH = 724
 local WIN_HEIGHT = 474
-local RIGHT_PANE_W = 266
+local RIGHT_PANE_W = 282
+local SETTINGS_RIGHT_W = 336
+local SEARCH_RIGHT_W = 258
 local MAILS_PER_PAGE = 6
+local SEARCH_RESULTS_PER_PAGE = 5
 
 local COLOR = {
   gold    = { 1.00, 0.85, 0.30, 1.00 },
   cream   = { 0.96, 0.92, 0.84, 1.00 },
-  muted   = { 0.68, 0.63, 0.54, 1.00 },
+  muted   = { 0.85, 0.80, 0.70, 1.00 },
   green   = { 0.36, 0.92, 0.42, 1.00 },
   amber   = { 1.00, 0.68, 0.18, 1.00 },
   red     = { 0.96, 0.34, 0.32, 1.00 },
@@ -40,8 +50,8 @@ local COLOR = {
   emptyBd = { 0.32, 0.22, 0.10, 0.42 },
   slotBg  = { 0.10, 0.07, 0.04, 1.00 },
   slotBd  = { 0.58, 0.46, 0.26, 1.00 },
-  ink     = { 0.24, 0.14, 0.04, 1.00 },
-  inkRule = { 0.30, 0.19, 0.08, 0.55 },
+  ink     = { 0.14, 0.08, 0.02, 1.00 },
+  inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
 
 local VALID_POINTS = {
@@ -70,6 +80,9 @@ local function makeWoWButton(parent, width, height, text, onClick)
   ns.Fonts:Button(btn, height <= 22)
   btn.pmHideFocusGlyph = true
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   btn:HookScript("OnEnter", function(self)
     if self.pmTip then
       Panel.hoverTip = self.pmTip
@@ -92,36 +105,15 @@ local function makeWoWButton(parent, width, height, text, onClick)
 end
 
 local function makeParchmentPane(parent)
-  local okTpl, pane = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
-  if not okTpl or type(pane) ~= "table" then pane = CreateFrame("Frame", nil, parent) end
-  if type(pane.SetBackdrop) == "function" then
-    pane:SetBackdrop({ edgeFile = WHITE, edgeSize = 1 })
-    pane:SetBackdropBorderColor(0.30, 0.22, 0.12, 1)
-  end
-  local bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
-  bg:SetPoint("TOPLEFT", 1, -1)
-  bg:SetPoint("BOTTOMRIGHT", -1, 1)
-  local okAtlas = type(bg.SetAtlas) == "function" and pcall(bg.SetAtlas, bg, "QuestBG-Parchment")
-  if not okAtlas then
-    bg:SetTexture("Interface\\QuestFrame\\QuestBG")
-    bg:SetTexCoord(0.02, 0.62, 0.02, 0.72)
-  end
-  bg:SetVertexColor(0.95, 0.90, 0.78, 1.0)
-  pane.parchment = bg
-  return pane
+  return ns.Compat.CreateParchmentPane(parent)
 end
 
 local function makeSection(parent, text)
   local row = CreateFrame("Frame", nil, parent)
   row:SetHeight(16)
-  row.label = ns.Fonts:String(row, "OVERLAY", "NormalSmall")
+  row.label = ns.Fonts:Ink(row, "OVERLAY", "NormalSmall")
   row.label:SetPoint("LEFT", 0, 0)
   row.label:SetText(text)
-  row.label:SetTextColor(unpack(COLOR.ink))
-  if type(row.label.SetShadowOffset) == "function" then
-    row.label:SetShadowOffset(0, -1)
-    row.label:SetShadowColor(1, 0.92, 0.72, 0.35)
-  end
   row.rule = row:CreateTexture(nil, "ARTWORK")
   row.rule:SetColorTexture(unpack(COLOR.inkRule))
   row.rule:SetHeight(1)
@@ -201,6 +193,14 @@ local function makeEditBox(parent, height, multiLine)
   end
 
   edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  edit:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  edit:HookScript("OnKeyDown", function()
+    if ns.Compat and not ns.Compat.OnScreenKeyboardOpen() and ns.Compat.NotifyInputActivity then
+      ns.Compat.NotifyInputActivity(false)
+    end
+  end)
   edit:SetScript("OnEditFocusGained", function()
     if type(box.SetBackdropBorderColor) == "function" then
       box:SetBackdropBorderColor(1, 0.85, 0.30, 1)
@@ -219,6 +219,152 @@ local function makeEditBox(parent, height, multiLine)
   return box, edit
 end
 
+local function qualityBorder(quality)
+  if type(quality) == "number" and quality >= 2 then
+    local r, g, b = ns.Compat.GetItemQualityColor(quality)
+    if r and g and b then return r, g, b, 1 end
+  end
+  return unpack(COLOR.slotBd)
+end
+
+local function makeSearchBox(parent, placeholder, onChanged)
+  local okBg, box = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
+  if not okBg or type(box) ~= "table" then box = CreateFrame("Frame", nil, parent) end
+  box:SetHeight(24)
+  if type(box.SetBackdrop) == "function" then
+    box:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    box:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
+    box:SetBackdropBorderColor(0.42, 0.32, 0.18, 1)
+  end
+
+  local clearBtn = ns.Compat.CreateClearButton(box, 16)
+  clearBtn:SetPoint("RIGHT", -3, 0)
+  clearBtn.pmSkipPad = true
+  clearBtn.pmPadFocus = false
+  clearBtn:Hide()
+
+  local mag = box:CreateTexture(nil, "ARTWORK")
+  mag:SetSize(12, 12)
+  mag:SetPoint("LEFT", 6, -1)
+  mag:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
+  mag:SetVertexColor(0.82, 0.74, 0.56, 0.85)
+
+  local edit = CreateFrame("EditBox", nil, box)
+  edit:SetPoint("TOPLEFT", 21, -2)
+  edit:SetPoint("BOTTOMRIGHT", -22, 2)
+  edit:SetAutoFocus(false)
+  edit:SetMaxLetters(48)
+  edit:SetFontObject(ns.Fonts.object.HighlightSmall or GameFontHighlightSmall)
+  edit:SetTextColor(0.96, 0.92, 0.84)
+  edit.pmHighlightFrame = box
+  edit:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  edit:HookScript("OnKeyDown", function(_, key)
+    if type(key) == "string" and not key:match("^PAD") then
+      if ns.Compat and not ns.Compat.OnScreenKeyboardOpen() and ns.Compat.NotifyInputActivity then
+        ns.Compat.NotifyInputActivity(false)
+      end
+    end
+  end)
+
+  local ph = setShadow(ns.Fonts:String(box, "OVERLAY", "HighlightSmall"))
+  ph:SetPoint("LEFT", 22, 0)
+  ph:SetPoint("RIGHT", -22, 0)
+  ph:SetJustifyH("LEFT")
+  ph:SetMaxLines(1)
+  ph:SetWordWrap(false)
+  ph:SetTextColor(unpack(COLOR.muted))
+  ph:SetText(placeholder or "")
+
+  edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  edit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  edit:SetScript("OnEditFocusGained", function()
+    if type(box.SetBackdropBorderColor) == "function" then box:SetBackdropBorderColor(1, 0.85, 0.30, 1) end
+    if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
+  end)
+  edit:SetScript("OnEditFocusLost", function()
+    if type(box.SetBackdropBorderColor) == "function" then box:SetBackdropBorderColor(0.42, 0.32, 0.18, 1) end
+    if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
+  end)
+  edit:SetScript("OnTextChanged", function(self)
+    local txt = self:GetText() or ""
+    ph:SetShown(txt == "")
+    clearBtn:SetShown(txt ~= "")
+    if type(onChanged) == "function" then onChanged(txt) end
+  end)
+  clearBtn:SetScript("OnClick", function()
+    edit:SetText("")
+    edit:ClearFocus()
+    ns.Compat.PlaySound("click")
+  end)
+
+  box.edit = edit
+  box.placeholder = ph
+  return box, edit
+end
+
+local function formatRealmResultSub(it)
+  local function srcTag(src)
+    local hex = (ns.Compat.SOURCE_HEX and ns.Compat.SOURCE_HEX[src]) or "ffdc28"
+    local lbl = src == "bank" and ns.L("srcBank") or (src == "mail" and ns.L("srcMail") or ns.L("srcBag"))
+    return "|cff" .. hex .. lbl .. "|r"
+  end
+  if it.unified and type(it.holders) == "table" and #it.holders > 1 then
+    local tags = {}
+    if it.sources then
+      if (it.sources.bag or 0) > 0 then tags[#tags + 1] = srcTag("bag") end
+      if (it.sources.bank or 0) > 0 then tags[#tags + 1] = srcTag("bank") end
+      if (it.sources.mail or 0) > 0 then tags[#tags + 1] = srcTag("mail") end
+    end
+    local seen, owners = {}, {}
+    for _, h in ipairs(it.holders) do
+      if not seen[h.owner] then
+        seen[h.owner] = true
+        owners[#owners + 1] = h.owner
+      end
+    end
+    local who
+    if #owners == 1 then
+      local h1 = it.holders[1]
+      local hex = h1.isWarband and "6bc8ff" or ns.Compat.ClassColorHex(h1.class)
+      who = "|cff" .. hex .. owners[1] .. "|r"
+    else
+      who = ns.L("lblCharsCount", #owners)
+    end
+    return who .. " · " .. table.concat(tags, "/")
+  end
+  local ownerHex = it.isWarband and "6bc8ff" or ns.Compat.ClassColorHex(it.class)
+  local src = it.source or "mail"
+  return string.format("|cff%s%s|r · %s", ownerHex, tostring(it.owner or "?"), srcTag(src))
+end
+
+local function layoutFilterChecks(bar, checks, maxW)
+  if not bar or not checks then return 0 end
+  local x, y, rows = 0, 0, 1
+  local rowH = 19
+  local gapX = 6
+  local shownAny = false
+  for _, chk in ipairs(checks) do
+    if chk and chk:IsShown() then
+      shownAny = true
+      local w = chk:GetWidth() or 60
+      if x > 0 and (x + w) > maxW then
+        x = 0
+        y = y + rowH
+        rows = rows + 1
+      end
+      chk:ClearAllPoints()
+      chk:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -y)
+      x = x + w + gapX
+    end
+  end
+  local h = shownAny and (rows * rowH) or 0
+  bar:SetHeight(math.max(1, h))
+  bar:SetShown(shownAny)
+  return h
+end
+
 local function makeSlotFrame(parent, size)
   local okS, slot = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
   if not okS or type(slot) ~= "table" then slot = CreateFrame("Frame", nil, parent) end
@@ -232,7 +378,7 @@ local function makeSlotFrame(parent, size)
   slot.icon:SetPoint("TOPLEFT", 2, -2)
   slot.icon:SetPoint("BOTTOMRIGHT", -2, 2)
   slot.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-  slot.count = setShadow(ns.Fonts:String(slot, "OVERLAY", "HighlightSmall"))
+  slot.count = setShadow(ns.Fonts:String(slot, "OVERLAY", "Number"))
   slot.count:SetPoint("BOTTOMRIGHT", -2, 1)
   return slot
 end
@@ -317,12 +463,16 @@ local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onC
   btn.title:SetPoint("TOPLEFT", slot, "TOPRIGHT", 9, -1)
   btn.title:SetPoint("RIGHT", btn.topRight, "LEFT", -6, 0)
   btn.title:SetJustifyH("LEFT")
+  btn.title:SetMaxLines(1)
+  btn.title:SetWordWrap(false)
   btn.title:SetTextColor(1, 0.88, 0.42)
 
   btn.sub = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
   btn.sub:SetPoint("BOTTOMLEFT", slot, "BOTTOMRIGHT", 9, 1)
   btn.sub:SetPoint("RIGHT", btn.botRight, "LEFT", -6, 0)
   btn.sub:SetJustifyH("LEFT")
+  btn.sub:SetMaxLines(1)
+  btn.sub:SetWordWrap(false)
   btn.sub:SetTextColor(unpack(COLOR.cream))
 
   btn.pmHideFocusGlyph = true
@@ -379,6 +529,9 @@ local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onC
     if GameTooltip then GameTooltip:Hide() end
   end)
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   return btn
 end
 
@@ -429,6 +582,9 @@ local function makeAltRow(parent, onClick)
     end
   end)
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   return btn
 end
 
@@ -461,6 +617,9 @@ local function makeSideTab(parent, iconPath, tipKey, onClick)
   btn.pmTipKey = tipKey
   btn.pmPadFocus = false
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   btn:SetScript("OnEnter", function(selfBtn)
     local tip = ns.L(selfBtn.pmTipKey)
     Panel.hoverTip = tip
@@ -631,6 +790,7 @@ end
 function Panel:OnInputModeChanged()
   if not self.frame then return end
   local isPad = ns.Compat.IsGamepadMode()
+  self._lastPadMode = isPad
   if not isPad then
     if self.bagFocus then self:SetBagFocus(false) end
     if ns.Gamepad then
@@ -640,6 +800,7 @@ function Panel:OnInputModeChanged()
   else
     if GameTooltip and GameTooltip:IsShown() then GameTooltip:Hide() end
   end
+  self:UpdateInputHints()
   if self.frame:IsShown() then
     self:LayoutPanes()
     self:Refresh()
@@ -650,6 +811,47 @@ function Panel:OnInputModeChanged()
         if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
       end
     end
+  end
+end
+
+function Panel:UpdateInputHints()
+  if not self.frame then return end
+  self:UpdateChrome()
+  self:UpdateTrayText()
+  self:UpdatePromptBar()
+  local showPad = ns.Compat.ShouldShowGamepadHints()
+  local G = ns.Compat.KeyGlyph
+  if self.sendUI then
+    if self.sendUI.attHead and self.sendUI.attHead.label then
+      self.sendUI.attHead.label:SetText(showPad and ns.L("secAttachmentsPad", G("PAD1", 14)) or ns.L("secAttachmentsMKB"))
+    end
+    if self.sendUI.toDropBtn then
+      self.sendUI.toDropBtn.pmTip = showPad
+        and ns.L("sendFavTipPad", G("PAD1", 14), G("PAD4", 14))
+        or ns.L("sendFavTipMKB")
+    end
+    if self.sendUI.sendBtn then
+      local sendPrefix = showPad and (G("PAD3", 18) .. " ") or ""
+      if ns.Send and ns.Send:IsConfirmArmed() then
+        local confKey = ns.Send.codMode and "sendConfirmCod" or "sendConfirmGold"
+        self.sendUI.sendBtn:SetText(sendPrefix .. ns.L(confKey, ns.Compat.FormatMoneyCompact(ns.Send.moneyCopper)))
+      else
+        self.sendUI.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
+      end
+    end
+  end
+  if self.sendRight and self.sendRight.profBanner and type(self.UpdateProfBanner) == "function" then
+    self:UpdateProfBanner(self.hoveredProf)
+  end
+  if self.inboxListBox and self.inboxListBox.pager then
+    local s = ns.Engine and ns.Engine.stats or {}
+    local num = s.numItems or 0
+    local maxPage = math.max(1, math.ceil(num / MAILS_PER_PAGE))
+    local rsHint = (showPad and maxPage > 1) and (G("PADRSTICK", 15) .. " ") or ""
+    self.inboxListBox.pager.label:SetText(rsHint .. ns.L("pageLabel", self.inboxPageNum or 1, maxPage, num))
+  end
+  if ns.Reader and ns.Reader:IsOpen() then
+    ns.Reader:Refresh()
   end
 end
 
@@ -675,14 +877,29 @@ function Panel:ApplyPosition()
   local f = self.frame
   if not f then return end
   f:ClearAllPoints()
+  local scale = (type(f.GetScale) == "function" and f:GetScale()) or 1
+  if scale <= 0 then scale = 1 end
   local p = ns.db and ns.db.panelPos
   if type(p) == "table" and VALID_POINTS[p.point] and type(p.x) == "number" and type(p.y) == "number" then
     f:SetPoint(p.point, UIParent, VALID_POINTS[p.relPoint] and p.relPoint or p.point, p.x, p.y)
-  elseif ns.Compat.IsAnyBagOpen() then
-    f:SetPoint("RIGHT", UIParent, "CENTER", -8, 20)
-  else
-    f:SetPoint("CENTER", UIParent, "CENTER", 0, 36)
+    ns.Compat.ClampFrameToViewport(f, 48, 8, 8, 48)
+    return
   end
+  -- Smart viewport-aware side-by-side centering (mirrors PadBank so PadMail + PadBag never overlap!)
+  if ns.Compat.IsAnyBagOpen() then
+    local screenW = (type(UIParent) == "table" and type(UIParent.GetWidth) == "function" and UIParent:GetWidth()) or 1366
+    local mailW = (f:GetWidth() or WIN_WIDTH) * scale
+    local bagF = _G.PadBagPanel
+    local bagScale = (bagF and type(bagF.GetScale) == "function" and bagF:GetScale()) or 1
+    if bagScale <= 0 then bagScale = 1 end
+    local bagW = ((bagF and type(bagF.GetWidth) == "function" and bagF:GetWidth()) or 584) * bagScale
+    local gap = math.floor(52 * bagScale)
+    local leftPx = math.max(math.floor(48 * scale), math.floor((screenW - (mailW + gap + bagW)) / 2))
+    f:SetPoint("LEFT", UIParent, "LEFT", math.floor(leftPx / scale), 20)
+  else
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+  end
+  ns.Compat.ClampFrameToViewport(f, 48, 8, 8, 48)
 end
 
 ------------------------------------------------------------------------
@@ -776,7 +993,7 @@ function Panel:HandleCleanClick()
   end)
 end
 
-local TAB_ORDER = { "inbox", "send", "settings" }
+local TAB_ORDER = { "inbox", "send", "search", "settings" }
 
 function Panel:CloseActivePopup()
   if self.sendUI and self.sendUI.toMenu and self.sendUI.toMenu:IsShown() then
@@ -791,7 +1008,7 @@ function Panel:CloseActivePopup()
 end
 
 function Panel:SelectTab(tab)
-  if tab ~= "inbox" and tab ~= "send" and tab ~= "settings" then tab = "inbox" end
+  if tab ~= "inbox" and tab ~= "send" and tab ~= "search" and tab ~= "settings" then tab = "inbox" end
   self:CloseActivePopup()
   self.activeTab = tab
   self.cleanArmedUntil = 0
@@ -804,10 +1021,18 @@ function Panel:SelectTab(tab)
   if self.topBar then self.topBar:SetShown(isInbox) end
   if self.heroOuter then self.heroOuter:SetShown(isInbox) end
   if self.inboxHero then self.inboxHero:SetShown(isInbox) end
-  if self.leftOuter then self.leftOuter:SetShown(not isInbox) end
+  if self.leftOuter then
+    local rw = (tab == "settings") and SETTINGS_RIGHT_W or (tab == "search" and SEARCH_RIGHT_W or RIGHT_PANE_W)
+    self.leftOuter:ClearAllPoints()
+    self.leftOuter:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 10, -64)
+    self.leftOuter:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -(10 + rw + 10), 44)
+    self.leftOuter:SetShown(not isInbox)
+  end
   if self.rightOuter then self.rightOuter:SetShown(not isInbox) end
   if self.sendLeft then self.sendLeft:SetShown(tab == "send") end
   if self.sendRight then self.sendRight:SetShown(tab == "send") end
+  if self.searchLeft then self.searchLeft:SetShown(tab == "search") end
+  if self.searchRight then self.searchRight:SetShown(tab == "search") end
   if self.settingsLeft then self.settingsLeft:SetShown(tab == "settings") end
   if self.settingsRight then self.settingsRight:SetShown(tab == "settings") end
   self:LayoutPanes()
@@ -882,12 +1107,12 @@ function Panel:EnsureBagReturnCatcher()
   return c
 end
 
-function Panel:SetBagFocus(on)
+function Panel:SetBagFocus(on, skipBagNotify)
   if not self.frame then return end
   local padBagOpen = type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
-  on = (on == true) and ns.Compat.IsGamepadMode() and (not ns.Compat.InCombat())
+  on = (on == true) and (not ns.Compat.InCombat())
   if on then
-    if not ns.Compat.IsAnyBagOpen() then
+    if not skipBagNotify and not ns.Compat.IsAnyBagOpen() then
       ns.Compat.OpenBags()
       padBagOpen = type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
     end
@@ -895,16 +1120,26 @@ function Panel:SetBagFocus(on)
     self.frame.pmPadActive = false
     ns.Gamepad:ClearSelection()
     ns.Gamepad:SyncBridge()
-    if padBagOpen and type(_G.PadBagAPI.SetPadActive) == "function" then
-      pcall(_G.PadBagAPI.SetPadActive, true)
+    if padBagOpen then
+      -- PadBag owns gamepad + handles [LT/RT] to jump straight back to PadMail!
+      if self.bagReturnCatcher and self.bagReturnCatcher:IsShown() then
+        if not ns.Compat.InCombat() and type(self.bagReturnCatcher.EnableGamePadButton) == "function" then
+          pcall(self.bagReturnCatcher.EnableGamePadButton, self.bagReturnCatcher, false)
+        end
+        self.bagReturnCatcher:Hide()
+      end
+      if not skipBagNotify and type(_G.PadBagAPI.SetPadActive) == "function" then
+        pcall(_G.PadBagAPI.SetPadActive, true)
+      end
+    elseif ns.Compat.IsGamepadMode() then
+      local c = self:EnsureBagReturnCatcher()
+      c:Show()
+      if type(c.EnableGamePadButton) == "function" then pcall(c.EnableGamePadButton, c, true) end
+      if type(c.SetPropagateKeyboardInput) == "function" then pcall(c.SetPropagateKeyboardInput, c, true) end
     end
-    local c = self:EnsureBagReturnCatcher()
-    c:Show()
-    if type(c.EnableGamePadButton) == "function" then pcall(c.EnableGamePadButton, c, true) end
-    if type(c.SetPropagateKeyboardInput) == "function" then pcall(c.SetPropagateKeyboardInput, c, true) end
   else
     self.bagFocus = false
-    if padBagOpen and type(_G.PadBagAPI.SetPadActive) == "function" then
+    if not skipBagNotify and padBagOpen and type(_G.PadBagAPI.SetPadActive) == "function" then
       pcall(_G.PadBagAPI.SetPadActive, false)
     end
     if self.bagReturnCatcher and self.bagReturnCatcher:IsShown() then
@@ -932,6 +1167,13 @@ function Panel:SetBagFocus(on)
       local nodes = ns.Gamepad:CollectNodes(self.frame)
       if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
     end
+  end
+end
+
+function Panel:FocusSelf()
+  if not (self.frame and self.frame:IsShown()) then return end
+  if self.bagFocus or self.frame.pmPadActive == false then
+    self:SetBagFocus(false, false)
   end
 end
 
@@ -979,11 +1221,19 @@ function Panel:OnPadButton(key)
   elseif key == "PADRSTICKLEFT" then
     if self.activeTab == "inbox" and not (ns.Reader and ns.Reader:IsOpen()) then
       self:PageStep(-1)
+    elseif self.activeTab == "search" then
+      self.searchGridPage = math.max(1, (self.searchGridPage or 1) - 1)
+      ns.Compat.PlaySound("click")
+      self:Refresh()
     end
     return true
   elseif key == "PADRSTICKRIGHT" then
     if self.activeTab == "inbox" and not (ns.Reader and ns.Reader:IsOpen()) then
       self:PageStep(1)
+    elseif self.activeTab == "search" then
+      self.searchGridPage = (self.searchGridPage or 1) + 1
+      ns.Compat.PlaySound("click")
+      self:Refresh()
     end
     return true
   elseif key == "PAD3" then
@@ -1080,6 +1330,9 @@ local function makeQuickPill(parent, iconPath, shortcutKey, onClick)
     if GameTooltip then GameTooltip:Hide() end
   end)
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   return btn
 end
 
@@ -1137,13 +1390,50 @@ local function buildInboxPanes(heroPane, topBar)
   pager:SetHeight(24)
   pager:SetPoint("BOTTOMLEFT", 0, 0)
   pager:SetPoint("BOTTOMRIGHT", 0, 0)
-  pager.prevBtn = makeWoWButton(pager, 78, 22, ns.L("btnPrev"), function() Panel:PageStep(-1) end)
-  pager.prevBtn:SetPoint("LEFT", 0, 0)
-  pager.nextBtn = makeWoWButton(pager, 78, 22, ns.L("btnNext"), function() Panel:PageStep(1) end)
-  pager.nextBtn:SetPoint("RIGHT", 0, 0)
-  pager.label = ns.Fonts:String(pager, "OVERLAY", "NormalSmall")
+  pager.prevBtn = ns.Compat.CreateArrowButton(pager, "left", 24, function() Panel:PageStep(-1) end)
+  pager.prevBtn:SetPoint("LEFT", 2, 0)
+  pager.prevBtn.pmHideFocusGlyph = true
+  pager.prevBtn.pmTip = ns.L("btnPrev")
+  pager.prevBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  pager.prevBtn:HookScript("OnEnter", function(selfBtn)
+    Panel.hoverTip = ns.L("btnPrev")
+    Panel:UpdateTrayText()
+    if GameTooltip and not ns.Compat.IsGamepadMode() then
+      GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+      GameTooltip:SetText(ns.L("btnPrev"), 1, 0.85, 0.30)
+      GameTooltip:Show()
+    end
+  end)
+  pager.prevBtn:HookScript("OnLeave", function()
+    if Panel.hoverTip == ns.L("btnPrev") then Panel.hoverTip = nil; Panel:UpdateTrayText() end
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+
+  pager.nextBtn = ns.Compat.CreateArrowButton(pager, "right", 24, function() Panel:PageStep(1) end)
+  pager.nextBtn:SetPoint("RIGHT", -2, 0)
+  pager.nextBtn.pmHideFocusGlyph = true
+  pager.nextBtn.pmTip = ns.L("btnNext")
+  pager.nextBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  pager.nextBtn:HookScript("OnEnter", function(selfBtn)
+    Panel.hoverTip = ns.L("btnNext")
+    Panel:UpdateTrayText()
+    if GameTooltip and not ns.Compat.IsGamepadMode() then
+      GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+      GameTooltip:SetText(ns.L("btnNext"), 1, 0.85, 0.30)
+      GameTooltip:Show()
+    end
+  end)
+  pager.nextBtn:HookScript("OnLeave", function()
+    if Panel.hoverTip == ns.L("btnNext") then Panel.hoverTip = nil; Panel:UpdateTrayText() end
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+
+  pager.label = ns.Fonts:Ink(pager, "OVERLAY", "NormalSmall")
   pager.label:SetPoint("CENTER", 0, 0)
-  pager.label:SetTextColor(unpack(COLOR.ink))
   listBox.pager = pager
 
   -- Inline Mail Reader inside the exact same Full-Width Pane
@@ -1164,6 +1454,13 @@ local function buildInboxPanes(heroPane, topBar)
     topBar.tiles[d.key] = t
     topBar.tiles[#topBar.tiles + 1] = t
   end
+end
+
+local function getProfBannerHintText(profName)
+  if ns.Compat.ShouldShowGamepadHints() then
+    return ns.L("profBannerHintPad", ns.Compat.KeyGlyph("PAD1", 14), profName)
+  end
+  return ns.L("profBannerHintMKB", profName)
 end
 
 local function updateProfBanner(profKey)
@@ -1189,7 +1486,7 @@ local function updateProfBanner(profKey)
       suffix = " |cff5ceb6b(" .. tostring(route.rank) .. ")|r"
     end
     sr.profBanner.head:SetText("|cffffd966" .. profName .. "|r  ->  |cff" .. hex .. route.recipient .. "|r" .. suffix)
-    sr.profBanner.sub:SetText(ns.L("profBannerHint", profName))
+    sr.profBanner.sub:SetText(getProfBannerHintText(profName))
   elseif route.isSelfOverride then
     sr.profBanner.head:SetText("|cffffad2e" .. ns.L("profBannerSelfOvr", route.overrideName or "") .. "|r")
     sr.profBanner.sub:SetText(ns.L("profBannerNoAltSub", profName))
@@ -1200,6 +1497,10 @@ local function updateProfBanner(profKey)
     sr.profBanner.head:SetText("|cffb0a48e" .. ns.L("profBannerNoAlt", profName) .. "|r")
     sr.profBanner.sub:SetText(ns.L("profBannerNoAltSub", profName))
   end
+end
+
+function Panel:UpdateProfBanner(profKey)
+  updateProfBanner(profKey)
 end
 
 local TO_PAGE_SIZE = 6
@@ -1323,28 +1624,49 @@ local function buildSendPanes(leftPane, rightPane)
   local ui = {}
   Panel.sendUI = ui
 
-  local toLbl = ns.Fonts:String(leftPane, "OVERLAY", "NormalSmall")
+  local toLbl = ns.Fonts:Ink(leftPane, "OVERLAY", "NormalSmall")
   toLbl:SetPoint("TOPLEFT", 2, -6)
   toLbl:SetWidth(52)
   toLbl:SetJustifyH("RIGHT")
-  toLbl:SetTextColor(unpack(COLOR.ink))
   ui.toLbl = toLbl
 
-  local postageText = ns.Fonts:String(leftPane, "OVERLAY", "NormalSmall")
+  local postageText = ns.Fonts:Ink(leftPane, "OVERLAY", "NormalSmall")
   postageText:SetPoint("TOPRIGHT", -2, -6)
   postageText:SetWidth(112)
   postageText:SetJustifyH("RIGHT")
   postageText:SetWordWrap(false)
   if type(postageText.SetMaxLines) == "function" then postageText:SetMaxLines(1) end
-  postageText:SetTextColor(unpack(COLOR.ink))
   ui.postageText = postageText
 
-  local toDropBtn = makeWoWButton(leftPane, 24, 24, "v", function()
+  local toDropBtn = ns.Compat.CreateDropdownButton(leftPane, 24, function()
     Panel:ToggleToDropdown()
     ns.Compat.PlaySound("click")
   end)
   toDropBtn:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", -120, -2)
-  toDropBtn.pmTip = ns.L("sendFavTip")
+  toDropBtn.pmHideFocusGlyph = true
+  toDropBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  toDropBtn:HookScript("OnEnter", function(selfBtn)
+    local tip = ns.Compat.ShouldShowGamepadHints()
+      and ns.L("sendFavTipPad", ns.Compat.KeyGlyph("PAD1", 14), ns.Compat.KeyGlyph("PAD4", 14))
+      or ns.L("sendFavTipMKB")
+    selfBtn.pmTip = tip
+    Panel.hoverTip = tip
+    Panel:UpdateTrayText()
+    if GameTooltip and not ns.Compat.IsGamepadMode() then
+      GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+      GameTooltip:SetText(tip, 1, 0.85, 0.30, 1, true)
+      GameTooltip:Show()
+    end
+  end)
+  toDropBtn:HookScript("OnLeave", function(selfBtn)
+    if Panel.hoverTip == selfBtn.pmTip then
+      Panel.hoverTip = nil
+      Panel:UpdateTrayText()
+    end
+    if GameTooltip then GameTooltip:Hide() end
+  end)
   ui.toDropBtn = toDropBtn
 
   local toBox, toEdit = makeEditBox(leftPane, 24, false)
@@ -1416,29 +1738,26 @@ local function buildSendPanes(leftPane, rightPane)
     r:SetHeight(23)
     r:SetPoint("TOPLEFT", 5, -(5 + (i - 1) * 25))
     r:SetPoint("TOPRIGHT", -5, -(5 + (i - 1) * 25))
-    local del = CreateFrame("Button", nil, r)
-    del:SetSize(18, 18)
-    del:SetPoint("RIGHT", -4, 0)
-    del.pmSkipPad = true
-    del.lbl = setShadow(ns.Fonts:String(del, "OVERLAY", "HighlightSmall"))
-    del.lbl:SetPoint("CENTER", 0, 0)
-    del.lbl:SetText("|cffff6666x|r")
-    del:SetScript("OnEnter", function(selfDel)
-      selfDel.lbl:SetText("|cffffaaaaX|r")
-      Panel.hoverTip = ns.L("toDropdownRemoveTip")
-      Panel:UpdateTrayText()
-    end)
-    del:SetScript("OnLeave", function(selfDel)
-      selfDel.lbl:SetText("|cffff6666x|r")
-      if Panel.hoverTip == ns.L("toDropdownRemoveTip") then
-        Panel.hoverTip = nil
-        Panel:UpdateTrayText()
-      end
-    end)
-    del:SetScript("OnClick", function(selfDel)
+    local del = ns.Compat.CreateClearButton(r, 16, function(selfDel)
       if selfDel.pmDelName and ns.RemoveRecentRecipient(selfDel.pmDelName) then
         ns.Compat.PlaySound("click")
         Panel:PopulateToDropdown()
+      end
+    end)
+    del:SetPoint("RIGHT", -4, 0)
+    del.pmSkipPad = true
+    del.pmPadFocus = false
+    del:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
+    del:HookScript("OnEnter", function()
+      Panel.hoverTip = ns.L("toDropdownRemoveTip")
+      Panel:UpdateTrayText()
+    end)
+    del:HookScript("OnLeave", function()
+      if Panel.hoverTip == ns.L("toDropdownRemoveTip") then
+        Panel.hoverTip = nil
+        Panel:UpdateTrayText()
       end
     end)
     del:Hide()
@@ -1452,20 +1771,26 @@ local function buildSendPanes(leftPane, rightPane)
   menu.emptyText:SetTextColor(unpack(COLOR.muted))
   menu.emptyText:Hide()
 
-  menu.prevBtn = makeWoWButton(menu, 42, 20, "<", function()
+  menu.prevBtn = ns.Compat.CreateArrowButton(menu, "left", 22, function()
     menu.page = (menu.page or 1) - 1
     Panel:PopulateToDropdown()
     ns.Compat.PlaySound("click")
   end)
-  menu.prevBtn:SetPoint("BOTTOMLEFT", 5, 30)
+  menu.prevBtn:SetPoint("BOTTOMLEFT", 6, 29)
+  menu.prevBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   menu.prevBtn:Hide()
 
-  menu.nextBtn = makeWoWButton(menu, 42, 20, ">", function()
+  menu.nextBtn = ns.Compat.CreateArrowButton(menu, "right", 22, function()
     menu.page = (menu.page or 1) + 1
     Panel:PopulateToDropdown()
     ns.Compat.PlaySound("click")
   end)
-  menu.nextBtn:SetPoint("BOTTOMRIGHT", -5, 30)
+  menu.nextBtn:SetPoint("BOTTOMRIGHT", -6, 29)
+  menu.nextBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   menu.nextBtn:Hide()
 
   menu.pageLbl = setShadow(ns.Fonts:String(menu, "OVERLAY", "HighlightSmall"))
@@ -1488,11 +1813,10 @@ local function buildSendPanes(leftPane, rightPane)
   menu.manualBtn = manualBtn
   ui.toMenu = menu
 
-  local subjLbl = ns.Fonts:String(leftPane, "OVERLAY", "NormalSmall")
+  local subjLbl = ns.Fonts:Ink(leftPane, "OVERLAY", "NormalSmall")
   subjLbl:SetPoint("TOPLEFT", 2, -35)
   subjLbl:SetWidth(52)
   subjLbl:SetJustifyH("RIGHT")
-  subjLbl:SetTextColor(unpack(COLOR.ink))
   ui.subjLbl = subjLbl
 
   local subjBox, subjEdit = makeEditBox(leftPane, 24, false)
@@ -1555,13 +1879,16 @@ local function buildSendPanes(leftPane, rightPane)
     s.icon:SetPoint("TOPLEFT", 2, -2)
     s.icon:SetPoint("BOTTOMRIGHT", -2, 2)
     s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "HighlightSmall"))
+    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
     s.count:SetPoint("BOTTOMRIGHT", -3, 2)
     s.pmHideFocusGlyph = true
     s.pmSendSlot = i
     s:SetScript("OnClick", function(selfBtn)
       ns.Send:ClickSlot(selfBtn.pmSendSlot)
       Panel:Refresh()
+    end)
+    s:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
     end)
     s:SetScript("OnEnter", function(selfBtn)
       if GameTooltip and ns.Send:GetAttachment(selfBtn.pmSendSlot) then
@@ -1681,7 +2008,7 @@ local function buildSendPanes(leftPane, rightPane)
         GameTooltip:SetText(pName, 1, 0.85, 0.30)
         if route.recipient then
           GameTooltip:AddLine(route.recipient .. (route.rank and (" (" .. route.rank .. ")") or ""), 0.45, 0.94, 0.50)
-          GameTooltip:AddLine(ns.L("profBannerHint", pName), 0.85, 0.82, 0.74, true)
+          GameTooltip:AddLine(getProfBannerHintText(pName), 0.85, 0.82, 0.74, true)
         elseif route.isSelfOverride then
           GameTooltip:AddLine(ns.L("profBannerSelfOvr", route.overrideName or ""), 1, 0.68, 0.18, true)
         else
@@ -1729,29 +2056,33 @@ local function buildSendPanes(leftPane, rightPane)
       updateProfBanner(selfBtn.pmProfKey)
       Panel:Refresh()
     end)
+    tile:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
     rightPane.profTiles[i] = tile
   end
 
   local okB, banner = pcall(CreateFrame, "Frame", nil, rightPane, "BackdropTemplate")
   if not okB or type(banner) ~= "table" then banner = CreateFrame("Frame", nil, rightPane) end
-  banner:SetHeight(40)
+  banner:SetHeight(56)
   if type(banner.SetBackdrop) == "function" then
     banner:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     banner:SetBackdropColor(0.12, 0.09, 0.06, 0.96)
     banner:SetBackdropBorderColor(0.46, 0.36, 0.20, 1)
   end
   banner.head = setShadow(ns.Fonts:String(banner, "OVERLAY", "HighlightSmall"))
-  banner.head:SetPoint("TOPLEFT", 7, -5)
-  banner.head:SetPoint("TOPRIGHT", -7, -5)
+  banner.head:SetPoint("TOPLEFT", 7, -6)
+  banner.head:SetPoint("TOPRIGHT", -7, -6)
   banner.head:SetJustifyH("LEFT")
   banner.head:SetWordWrap(false)
   if type(banner.head.SetMaxLines) == "function" then banner.head:SetMaxLines(1) end
   banner.sub = setShadow(ns.Fonts:String(banner, "OVERLAY", "HighlightSmall"))
-  banner.sub:SetPoint("BOTTOMLEFT", 7, 5)
-  banner.sub:SetPoint("BOTTOMRIGHT", -7, 5)
+  banner.sub:SetPoint("TOPLEFT", banner.head, "BOTTOMLEFT", 0, -4)
+  banner.sub:SetPoint("BOTTOMRIGHT", banner, "BOTTOMRIGHT", -7, 5)
   banner.sub:SetJustifyH("LEFT")
-  banner.sub:SetWordWrap(false)
-  if type(banner.sub.SetMaxLines) == "function" then banner.sub:SetMaxLines(1) end
+  banner.sub:SetJustifyV("TOP")
+  banner.sub:SetWordWrap(true)
+  if type(banner.sub.SetMaxLines) == "function" then banner.sub:SetMaxLines(3) end
   banner.sub:SetTextColor(unpack(COLOR.muted))
   rightPane.profBanner = banner
 
@@ -1771,6 +2102,188 @@ local function buildSendPanes(leftPane, rightPane)
       Panel:Refresh()
     end)
   end
+end
+
+local function buildSearchPanes(leftPane, rightPane)
+  local ui = {}
+  Panel.searchUI = ui
+
+  -- LEFT: Cross-Source Realm Item Grid (Incoming Mail + Banks + Bags, Unified or Per-Character)
+  leftPane:EnableMouseWheel(true)
+  leftPane:SetScript("OnMouseWheel", function(_, delta)
+    Panel.searchGridPage = math.max(1, (Panel.searchGridPage or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
+
+  ui.head = makeSection(leftPane, ns.L("secRealmItems"))
+  ui.head:SetPoint("TOPLEFT", 0, 0)
+  ui.head:SetPoint("TOPRIGHT", 0, 0)
+
+  local sBox, sEdit = makeSearchBox(leftPane, ns.L("globalSearchPh"), function(txt)
+    Panel.searchQuery = txt
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end)
+  sBox:SetHeight(22)
+  sBox:SetPoint("TOPLEFT", ui.head, "BOTTOMLEFT", 0, -4)
+  sBox:SetPoint("TOPRIGHT", ui.head, "BOTTOMRIGHT", 0, -4)
+  ui.searchBox = sBox
+  ui.searchEdit = sEdit
+
+  local fBar = CreateFrame("Frame", nil, leftPane)
+  fBar:SetPoint("TOPLEFT", sBox, "BOTTOMLEFT", 0, -4)
+  fBar:SetPoint("TOPRIGHT", sBox, "BOTTOMRIGHT", 0, -4)
+  fBar:SetHeight(19)
+  ui.filterBar = fBar
+
+  ui.chkUnify = ns.Compat.CreateMiniCheck(fBar, ns.L("chkUnifyChars"), function(on)
+    Panel.searchUnifyChars = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end)
+  ui.chkMail = ns.Compat.CreateMiniCheck(fBar, ns.L("chkSearchMail"), function(on)
+    Panel.searchIncMail = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end, "mail")
+  ui.chkBanks = ns.Compat.CreateMiniCheck(fBar, ns.L("chkSearchBanks"), function(on)
+    Panel.searchIncBanks = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end, "bank")
+  ui.chkBags = ns.Compat.CreateMiniCheck(fBar, ns.L("chkSearchBags"), function(on)
+    Panel.searchIncBags = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end, "bag")
+  ui.filterChecks = { ui.chkUnify, ui.chkMail, ui.chkBanks, ui.chkBags }
+
+  ui.slots = {}
+  for i = 1, 64 do
+    local okS, s = pcall(CreateFrame, "Button", nil, leftPane, "BackdropTemplate")
+    if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, leftPane) end
+    s:SetSize(40, 40)
+    if type(s.SetBackdrop) == "function" then
+      s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+      s:SetBackdropColor(unpack(COLOR.slotBg))
+      s:SetBackdropBorderColor(unpack(COLOR.slotBd))
+    end
+    s.icon = s:CreateTexture(nil, "ARTWORK")
+    s.icon:SetPoint("TOPLEFT", 2, -2)
+    s.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
+    s.count:SetPoint("BOTTOMRIGHT", -3, 2)
+    ns.Compat.AttachSourceBadges(s)
+    s:SetScript("OnClick", function(selfBtn)
+      if selfBtn.pmLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
+        pcall(ChatEdit_InsertLink, selfBtn.pmLink)
+      end
+    end)
+    s:SetScript("OnEnter", function(selfBtn)
+      if GameTooltip and (selfBtn.pmLink or selfBtn.pmEntry) then
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        if selfBtn.pmLink then
+          pcall(GameTooltip.SetHyperlink, GameTooltip, selfBtn.pmLink)
+        elseif selfBtn.pmEntry and selfBtn.pmEntry.name then
+          GameTooltip:SetText(selfBtn.pmEntry.name, 1, 1, 1)
+        end
+        ns.Compat.AddSourceTooltipLines(GameTooltip, selfBtn.pmEntry)
+        GameTooltip:Show()
+      end
+    end)
+    s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    s.pmHover = attachSlotHover(s)
+    ui.slots[i] = s
+  end
+
+  local gpager = CreateFrame("Frame", nil, leftPane)
+  gpager:SetHeight(24)
+  gpager:SetPoint("BOTTOMLEFT", 0, 0)
+  gpager:SetPoint("BOTTOMRIGHT", 0, 0)
+  gpager.prevBtn = makeWoWButton(gpager, 76, 22, ns.L("btnPrev"), function()
+    Panel.searchGridPage = math.max(1, (Panel.searchGridPage or 1) - 1)
+    Panel:Refresh()
+  end)
+  gpager.prevBtn:SetPoint("LEFT", 0, 0)
+  gpager.nextBtn = makeWoWButton(gpager, 76, 22, ns.L("btnNext"), function()
+    Panel.searchGridPage = (Panel.searchGridPage or 1) + 1
+    Panel:Refresh()
+  end)
+  gpager.nextBtn:SetPoint("RIGHT", 0, 0)
+  gpager.label = ns.Fonts:Ink(gpager, "OVERLAY", "NormalSmall")
+  gpager.label:SetPoint("CENTER", 0, 0)
+  ui.pager = gpager
+
+  -- RIGHT: Matching Results Breakdown List
+  rightPane:EnableMouseWheel(true)
+  rightPane:SetScript("OnMouseWheel", function(_, delta)
+    Panel.searchListPage = math.max(1, (Panel.searchListPage or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
+  rightPane.head = makeSection(rightPane, ns.L("secGlobalSearchAll"))
+  rightPane.head:SetPoint("TOPLEFT", 0, 0)
+  rightPane.head:SetPoint("TOPRIGHT", 0, 0)
+
+  rightPane.rows = {}
+  for i = 1, SEARCH_RESULTS_PER_PAGE do
+    local r = makeSolidRow(rightPane, 38, 26, "Interface\\Icons\\INV_Misc_QuestionMark", nil, function(selfBtn)
+      if selfBtn.pmLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
+        pcall(ChatEdit_InsertLink, selfBtn.pmLink)
+      end
+    end)
+    ns.Compat.AttachSourceBadges(r.slot)
+    r:SetPoint("TOPLEFT", rightPane.head, "BOTTOMLEFT", 0, -(6 + (i - 1) * 42))
+    r:SetPoint("TOPRIGHT", rightPane.head, "BOTTOMRIGHT", 0, -(6 + (i - 1) * 42))
+    r:HookScript("OnEnter", function(selfBtn)
+      if GameTooltip and (selfBtn.pmLink or selfBtn.pmEntry) then
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        if selfBtn.pmLink then
+          pcall(GameTooltip.SetHyperlink, GameTooltip, selfBtn.pmLink)
+        elseif selfBtn.pmEntry and selfBtn.pmEntry.name then
+          GameTooltip:SetText(selfBtn.pmEntry.name, 1, 1, 1)
+        end
+        ns.Compat.AddSourceTooltipLines(GameTooltip, selfBtn.pmEntry)
+        GameTooltip:Show()
+      end
+    end)
+    r:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    rightPane.rows[i] = r
+  end
+
+  rightPane.hintText = ns.Fonts:Ink(rightPane, "OVERLAY", "HighlightSmall")
+  rightPane.hintText:SetPoint("TOPLEFT", rightPane.head, "BOTTOMLEFT", 4, -14)
+  rightPane.hintText:SetPoint("TOPRIGHT", rightPane.head, "BOTTOMRIGHT", -4, -14)
+  rightPane.hintText:SetWordWrap(true)
+
+  local spager = CreateFrame("Frame", nil, rightPane)
+  spager:SetHeight(24)
+  spager:SetPoint("BOTTOMLEFT", 0, 0)
+  spager:SetPoint("BOTTOMRIGHT", 0, 0)
+  spager.prevBtn = ns.Compat.CreateArrowButton(spager, "left", 24, function()
+    Panel.searchListPage = math.max(1, (Panel.searchListPage or 1) - 1)
+    Panel:Refresh()
+  end)
+  spager.prevBtn:SetPoint("LEFT", 2, 0)
+  spager.prevBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  spager.nextBtn = ns.Compat.CreateArrowButton(spager, "right", 24, function()
+    Panel.searchListPage = (Panel.searchListPage or 1) + 1
+    Panel:Refresh()
+  end)
+  spager.nextBtn:SetPoint("RIGHT", -2, 0)
+  spager.nextBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  spager.label = ns.Fonts:Ink(spager, "OVERLAY", "NormalSmall")
+  spager.label:SetPoint("CENTER", 0, 0)
+  rightPane.pager = spager
 end
 
 function Panel:LayoutPanes()
@@ -1881,6 +2394,33 @@ function Panel:LayoutPanes()
   sr.goldHead:ClearAllPoints()
   sr.goldHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 28)
   sr.goldHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, 28)
+
+  -- 5. Global Search Left: responsive item grid below filter checkboxes
+  if self.searchUI and self.searchLeft then
+    local slw = WIN_WIDTH - 20 - SEARCH_RIGHT_W - 10 - 14
+    local fbH = layoutFilterChecks(self.searchUI.filterBar, self.searchUI.filterChecks, slw)
+    local topGridY = 16 + 4 + 22 + 4 + fbH + 6
+    local sGap = 4
+    local sCols = math.max(6, math.min(10, math.floor((slw + sGap) / (38 + sGap))))
+    local sSlot = math.max(28, math.min(42, math.floor((slw - sGap * (sCols - 1)) / sCols)))
+    local totalW = sSlot * sCols + sGap * (sCols - 1)
+    local startX = math.max(0, math.floor((slw - totalW) / 2))
+    local availH = math.max(120, WIN_HEIGHT - 125 - 14 - topGridY - 28)
+    local sRows = math.max(3, math.min(8, math.floor((availH + sGap) / (sSlot + sGap))))
+    local perPage = math.min(#self.searchUI.slots, sCols * sRows)
+    self.searchSlotsPerPage = perPage
+    for i, s in ipairs(self.searchUI.slots) do
+      if i <= perPage then
+        local col = (i - 1) % sCols
+        local row = math.floor((i - 1) / sCols)
+        s:ClearAllPoints()
+        s:SetSize(sSlot, sSlot)
+        s:SetPoint("TOPLEFT", self.searchLeft, "TOPLEFT", startX + col * (sSlot + sGap), -(topGridY + row * (sSlot + sGap)))
+      else
+        s:Hide()
+      end
+    end
+  end
 end
 
 ------------------------------------------------------------------------
@@ -1905,6 +2445,9 @@ function Panel:Create()
       f:SetBackdropColor(0.11, 0.09, 0.07, 0.98)
       f:SetBackdropBorderColor(0.60, 0.48, 0.28, 1)
     end
+    f.CloseButton = ns.Compat.CreateCloseButton(f, nil, function() Panel:CloseMailbox() end)
+    f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+    f.CloseButton.pmSkipPad = true
   else
     if type(ButtonFrameTemplate_ShowPortrait) == "function" then pcall(ButtonFrameTemplate_ShowPortrait, f) end
     if type(ButtonFrameTemplate_HideButtonBar) == "function" then pcall(ButtonFrameTemplate_HideButtonBar, f) end
@@ -1921,10 +2464,13 @@ function Panel:Create()
         end
       end
     end
-    if type(f.CloseButton) == "table" then
-      f.CloseButton.pmSkipPad = true
+    if type(f.CloseButton) ~= "table" then
+      f.CloseButton = ns.Compat.CreateCloseButton(f, nil, function() Panel:CloseMailbox() end)
+      f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+    else
       f.CloseButton:SetScript("OnClick", function() Panel:CloseMailbox() end)
     end
+    f.CloseButton.pmSkipPad = true
   end
 
   f:SetSize(WIN_WIDTH, WIN_HEIGHT)
@@ -1972,15 +2518,25 @@ function Panel:Create()
   end
   self.topBar = topBar
 
+  local function makeInner(outer, hidden)
+    local c = CreateFrame("Frame", nil, outer)
+    c:SetPoint("TOPLEFT", 7, -7)
+    c:SetPoint("BOTTOMRIGHT", -7, 7)
+    local nsLvl = (type(outer.NineSlice) == "table" and type(outer.NineSlice.GetFrameLevel) == "function")
+      and (outer.NineSlice:GetFrameLevel() or 12) or 0
+    c:SetFrameLevel(math.max((outer:GetFrameLevel() or 11) + 2, nsLvl + 1))
+    if type(c.SetClipsChildren) == "function" then c:SetClipsChildren(true) end
+    if hidden then c:Hide() end
+    return c
+  end
+
   -- Full-width hero parchment pane (Inbox) + Dual parchment panes (Send / Settings)
   local heroOuter = makeParchmentPane(f)
   heroOuter:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -64)
   heroOuter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 44)
   self.heroOuter = heroOuter
 
-  local inboxHero = CreateFrame("Frame", nil, heroOuter)
-  inboxHero:SetPoint("TOPLEFT", 7, -7)
-  inboxHero:SetPoint("BOTTOMRIGHT", -7, 7)
+  local inboxHero = makeInner(heroOuter, false)
   self.inboxHero = inboxHero
 
   local leftOuter = makeParchmentPane(f)
@@ -1995,32 +2551,27 @@ function Panel:Create()
   rightOuter:Hide()
   self.rightOuter = rightOuter
 
-  local sendLeft = CreateFrame("Frame", nil, leftOuter)
-  sendLeft:SetPoint("TOPLEFT", 7, -7)
-  sendLeft:SetPoint("BOTTOMRIGHT", -7, 7)
-  sendLeft:Hide()
+  local sendLeft = makeInner(leftOuter, true)
   self.sendLeft = sendLeft
 
-  local sendRight = CreateFrame("Frame", nil, rightOuter)
-  sendRight:SetPoint("TOPLEFT", 7, -7)
-  sendRight:SetPoint("BOTTOMRIGHT", -7, 7)
-  sendRight:Hide()
+  local sendRight = makeInner(rightOuter, true)
   self.sendRight = sendRight
 
-  local settingsLeft = CreateFrame("Frame", nil, leftOuter)
-  settingsLeft:SetPoint("TOPLEFT", 7, -7)
-  settingsLeft:SetPoint("BOTTOMRIGHT", -7, 7)
-  settingsLeft:Hide()
+  local searchLeft = makeInner(leftOuter, true)
+  self.searchLeft = searchLeft
+
+  local searchRight = makeInner(rightOuter, true)
+  self.searchRight = searchRight
+
+  local settingsLeft = makeInner(leftOuter, true)
   self.settingsLeft = settingsLeft
 
-  local settingsRight = CreateFrame("Frame", nil, rightOuter)
-  settingsRight:SetPoint("TOPLEFT", 7, -7)
-  settingsRight:SetPoint("BOTTOMRIGHT", -7, 7)
-  settingsRight:Hide()
+  local settingsRight = makeInner(rightOuter, true)
   self.settingsRight = settingsRight
 
   buildInboxPanes(inboxHero, topBar)
   buildSendPanes(sendLeft, sendRight)
+  buildSearchPanes(searchLeft, searchRight)
   if ns.Settings and ns.Settings.BuildView then
     self.settingsView = ns.Settings:BuildView(settingsLeft, settingsRight, f)
   end
@@ -2094,9 +2645,10 @@ function Panel:Create()
   tray.stopBtn:SetPoint("RIGHT", -5, 0)
   tray.stopBtn:Hide()
 
-  -- Baganator-style Left Side Icon Tabs (Inbox | Send Mail | Settings)
+  -- Baganator-style Left Side Icon Tabs (Inbox | Send Mail | Global Search | Settings)
   self.tabInbox = makeSideTab(f, "Interface\\Icons\\INV_Letter_15", "tabInbox", function() Panel:SelectTab("inbox") end)
   self.tabSend = makeSideTab(f, "Interface\\Icons\\INV_Letter_17", "tabSend", function() Panel:SelectTab("send") end)
+  self.tabSearch = makeSideTab(f, "Interface\\Icons\\INV_Misc_Spyglass_03", "tabSearch", function() Panel:SelectTab("search") end)
   self.tabSettings = makeSideTab(f, "Interface\\Icons\\Trade_Engineering", "tabSettings", function() Panel:SelectTab("settings") end)
 
   local lbGlyph = setShadow(ns.Fonts:String(f, "OVERLAY", "Normal"))
@@ -2131,11 +2683,13 @@ function Panel:Create()
   -- MailFrame cleanly (triggering OnMailClosed) and WASD / action keys are never blocked in combat.
 
   f:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
     if Panel.bagFocus then Panel:SetBagFocus(false) end
   end)
 
   -- Auto-hide watchdog + Secure Pad Bridge sync (reclaims after Blizzard InputBindingManager & yields to OSK)
   local watchAcc = 0
+  local padCursorX, padCursorY = nil, nil
   f:SetScript("OnUpdate", function(_, elapsed)
     watchAcc = watchAcc + (elapsed or 0)
     if watchAcc < 0.25 then return end
@@ -2144,6 +2698,33 @@ function Panel:Create()
     if not ns.mailOpen or (type(mail) == "table" and not mail:IsShown()) then
       Panel:OnMailClosed()
       return
+    end
+    local padNow = ns.Compat.IsGamepadMode()
+    if padNow and not (type(C_InputInterfaceStyle) == "table" and type(C_InputInterfaceStyle.GetCurrentStyle) == "function") then
+      local gpCur = type(IsGamePadCursorControlEnabled) == "function" and IsGamePadCursorControlEnabled()
+      local gpFree = type(IsGamePadFreelookEnabled) == "function" and IsGamePadFreelookEnabled()
+      if not gpCur and not gpFree and type(GetCursorPosition) == "function" then
+        local cx, cy = GetCursorPosition()
+        if padCursorX and padCursorY and cx and cy
+            and (math.abs(cx - padCursorX) > 8 or math.abs(cy - padCursorY) > 8) then
+          padCursorX, padCursorY = nil, nil
+          ns.Compat.NotifyInputActivity(false)
+          padNow = ns.Compat.IsGamepadMode()
+        else
+          padCursorX, padCursorY = cx, cy
+        end
+      else
+        padCursorX, padCursorY = nil, nil
+      end
+    else
+      padCursorX, padCursorY = nil, nil
+    end
+    if Panel._lastPadMode ~= nil and Panel._lastPadMode ~= padNow then
+      Panel._lastPadMode = padNow
+      Panel:OnInputModeChanged()
+      if type(ns.UpdateInputHints) == "function" then ns.UpdateInputHints() end
+    else
+      Panel._lastPadMode = padNow
     end
     if Panel.bagFocus and not ns.Compat.IsAnyBagOpen() then
       Panel:SetBagFocus(false)
@@ -2154,33 +2735,35 @@ function Panel:Create()
   end)
 
   f:SetScript("OnShow", function()
+    Panel.bagFocus = false
     f.pmPadActive = true
     Panel:ApplySettings()
     Panel:ApplyPosition()
     Panel:LayoutPanes()
     Panel:Refresh()
-    ns.Gamepad:SyncFramePad(f)
-    if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.SyncDock) == "function" then
-      pcall(_G.PadBagAPI.SyncDock)
+    if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown() then
+      if type(_G.PadBagAPI.SetPadActive) == "function" then pcall(_G.PadBagAPI.SetPadActive, false) end
+      if type(_G.PadBagAPI.SyncDock) == "function" then pcall(_G.PadBagAPI.SyncDock) end
     end
+    ns.Gamepad:SyncFramePad(f)
   end)
   f:SetScript("OnHide", function()
     f.pmPadActive = false
+    Panel.bagFocus = false
+    if Panel.bagReturnCatcher and Panel.bagReturnCatcher:IsShown() then
+      if not ns.Compat.InCombat() and type(Panel.bagReturnCatcher.EnableGamePadButton) == "function" then
+        pcall(Panel.bagReturnCatcher.EnableGamePadButton, Panel.bagReturnCatcher, false)
+      end
+      Panel.bagReturnCatcher:Hide()
+    end
     Panel:CloseActivePopup()
     if ns.Gamepad.selectedHost == f then ns.Gamepad:ClearSelection() end
     ns.Gamepad:SyncFramePad(f)
-    if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.SyncDock) == "function" then
-      pcall(_G.PadBagAPI.SyncDock)
+    if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown() then
+      if type(_G.PadBagAPI.Focus) == "function" then pcall(_G.PadBagAPI.Focus) end
+      if type(_G.PadBagAPI.SyncDock) == "function" then pcall(_G.PadBagAPI.SyncDock) end
     end
   end)
-
-  _G.PadMailAPI = _G.PadMailAPI or {}
-  _G.PadMailAPI.IsShown = function()
-    return Panel.frame and Panel.frame:IsShown() == true or false
-  end
-  _G.PadMailAPI.SyncDock = function()
-    if Panel.frame and Panel.frame:IsShown() then Panel:ApplyPosition() end
-  end
 
   ns.Gamepad:Attach(f, function(_, key) return Panel:OnPadButton(key) end)
 
@@ -2260,7 +2843,8 @@ function Panel:UpdateChrome()
   if not self.frame then return end
   local showPad = ns.Compat.ShouldShowGamepadHints()
   local titleStr = self.activeTab == "send" and ns.L("titleSend")
-    or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleInbox"))
+    or (self.activeTab == "search" and ns.L("titleSearch")
+    or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleInbox")))
   if type(self.frame.SetTitle) == "function" then self.frame:SetTitle(titleStr)
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
   if ns.Fonts and ns.Fonts.ApplyTitle then ns.Fonts:ApplyTitle(self.frame) end
@@ -2273,7 +2857,8 @@ function Panel:UpdateChrome()
 
   paintSideTab(self.tabInbox, self.activeTab == "inbox", -84)
   paintSideTab(self.tabSend, self.activeTab == "send", -128)
-  paintSideTab(self.tabSettings, self.activeTab == "settings", -172)
+  paintSideTab(self.tabSearch, self.activeTab == "search", -172)
+  paintSideTab(self.tabSettings, self.activeTab == "settings", -216)
 
   if self.lbGlyph and self.rbGlyph then
     if showPad then
@@ -2346,6 +2931,9 @@ function Panel:UpdateTrayText()
   elseif self.activeTab == "send" then
     self.tray.status:SetText(self.sendFeedback or "")
     self.tray.status:SetTextColor(0.75, 0.92, 0.78)
+  elseif self.activeTab == "search" then
+    self.tray.status:SetText(ns.Compat.ShouldShowMouseHints() and ns.L("hintMouseSearch") or "")
+    self.tray.status:SetTextColor(unpack(COLOR.muted))
   elseif eng.lastSummary then
     self.tray.status:SetText(ns.L("statusLastRun", eng.lastSummary))
     self.tray.status:SetTextColor(0.68, 0.94, 0.70)
@@ -2356,7 +2944,7 @@ function Panel:UpdateTrayText()
     self.tray.status:SetText(ns.L("statusEmpty"))
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   else
-    self.tray.status:SetText(ns.Compat.ShouldShowGamepadHints() and "" or "L-Click Open · R-Click Loot")
+    self.tray.status:SetText(ns.Compat.ShouldShowMouseHints() and ns.L("hintMouseInbox") or "")
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   end
 end
@@ -2388,6 +2976,8 @@ function Panel:UpdatePromptBar()
       G("PADRTRIGGER", 22), ns.L("btnBags"),
       G("PADLSHOULDER", 24), G("PADRSHOULDER", 24),
       G("PAD2", 24), ns.L("hintBack")))
+  elseif self.activeTab == "search" then
+    self.promptBar.text:SetText(ns.L("hintUnifiedSearch", G("PAD1", 24), G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), G("PAD2", 24)))
   elseif self.activeTab == "settings" then
     self.promptBar.text:SetText(string.format("%s %s    %s/%s %s    %s/%s %s    %s %s",
       G("PAD1", 24), ns.L("promptTogglePick"),
@@ -2475,6 +3065,15 @@ function Panel:Refresh()
     self:UpdateTrayText()
     self:UpdatePromptBar()
     return
+  elseif tab == "search" then
+    local contacts = ns.GetContacts()
+    local altN = 0
+    for _, c in ipairs(contacts) do if c.isAlt then altN = altN + 1 end end
+    if self.tray and self.tray.statsLeft then
+      self.tray.statsLeft:SetText(string.format("%s |cffe2be68%s|r   %s |cff5ceb6b%d|r",
+        ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Spyglass_03", 13), ns.L("tabSearch"),
+        ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 13), math.max(1, altN + 1)))
+    end
   elseif tab == "send" then
     local attCount = ns.Send:CountAttachments()
     local postage = ns.Compat.FormatMoney(ns.Send:GetPostage())
@@ -2596,12 +3195,10 @@ function Panel:Refresh()
   end
 
   local pager = self.inboxListBox.pager
-  local rsGlyph = showPad and ns.Compat.KeyGlyph("PADRSTICK", 16) or ""
-  pager.prevBtn:SetText(showPad and ("< " .. rsGlyph) or ("< " .. ns.L("btnPrev")))
-  pager.nextBtn:SetText(showPad and (rsGlyph .. " >") or (ns.L("btnNext") .. " >"))
+  local rsHint = (showPad and maxPage > 1) and (ns.Compat.KeyGlyph("PADRSTICK", 15) .. " ") or ""
   pager.prevBtn:SetEnabled(self.inboxPageNum > 1)
   pager.nextBtn:SetEnabled(self.inboxPageNum < maxPage)
-  pager.label:SetText(ns.L("pageLabel", self.inboxPageNum, maxPage, num))
+  pager.label:SetText(rsHint .. ns.L("pageLabel", self.inboxPageNum, maxPage, num))
 
   if ns.Reader and ns.Reader:IsOpen() then
     ns.Reader:Refresh()
@@ -2631,7 +3228,7 @@ function Panel:Refresh()
   ui.toLbl:SetText(ns.L("sendToLabel"))
   ui.subjLbl:SetText(ns.L("sendSubjectLabel"))
   ui.postageText:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 12) .. " " .. ns.Compat.FormatMoney(ns.Send:GetPostage()))
-  ui.attHead.label:SetText(ns.L("secAttachments"))
+  ui.attHead.label:SetText(showPad and ns.L("secAttachmentsPad", ns.Compat.KeyGlyph("PAD1", 14)) or ns.L("secAttachmentsMKB"))
 
   for i = 1, 12 do
     local slotBtn = ui.attSlots[i]
@@ -2719,7 +3316,116 @@ function Panel:Refresh()
   if ui.toMenu and ui.toMenu:IsShown() then
     self:PopulateToDropdown()
   end
-  end -- if tab == "inbox" / "send"
+  elseif tab == "search" then
+    local ui = self.searchUI
+    local rp = self.searchRight
+    local hasPadBank = type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.GetCachedItems) == "function"
+    local hasPadBag = type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.GetCachedItems) == "function"
+    local hasCompanions = hasPadBank or hasPadBag
+
+    ui.head.label:SetText(ns.L("secRealmItems"))
+    ui.searchBox.placeholder:SetText(ns.L("globalSearchPh"))
+    ui.chkUnify:SetLabel(ns.L("chkUnifyChars"))
+    ui.chkUnify:SetChecked(self.searchUnifyChars == true)
+    ui.chkUnify:Show()
+    ui.chkMail:SetLabel(ns.L("chkSearchMail"))
+    ui.chkMail:SetChecked(self.searchIncMail == true)
+    ui.chkMail:SetShown(hasCompanions)
+    ui.chkBanks:SetLabel(ns.L("chkSearchBanks"))
+    ui.chkBanks:SetChecked(self.searchIncBanks == true)
+    ui.chkBanks:SetShown(hasPadBank)
+    ui.chkBags:SetLabel(ns.L("chkSearchBags"))
+    ui.chkBags:SetChecked(self.searchIncBags == true)
+    ui.chkBags:SetShown(hasPadBag)
+    self:LayoutPanes()
+
+    local list = ns.Compat.CollectRealmItems({
+      query = self.searchQuery,
+      unifyChars = self.searchUnifyChars == true,
+      includeMail = (not hasCompanions) or (self.searchIncMail == true),
+      includeBanks = hasPadBank and (self.searchIncBanks == true),
+      includeBags = hasPadBag and (self.searchIncBags == true),
+      localSource = "mail",
+      localGetter = ns.GetCachedMailItems,
+    })
+
+    local perPage = self.searchSlotsPerPage or 35
+    local maxP = math.max(1, math.ceil(#list / perPage))
+    if self.searchGridPage > maxP then self.searchGridPage = maxP end
+    local gStart = (self.searchGridPage - 1) * perPage
+    for i = 1, #ui.slots do
+      local s = ui.slots[i]
+      local it = (i <= perPage) and list[gStart + i] or nil
+      if it then
+        s.pmLink = it.link
+        s.pmEntry = it
+        s.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+        s.icon:Show()
+        s.count:SetText((tonumber(it.count) or 1) > 1 and tostring(it.count) or "")
+        if type(s.SetBackdropBorderColor) == "function" then
+          s:SetBackdropBorderColor(qualityBorder(it.quality))
+        end
+        ns.Compat.ApplySourceBadges(s, it, true)
+        s:Show()
+      else
+        s.pmLink = nil
+        s.pmEntry = nil
+        ns.Compat.ApplySourceBadges(s, nil)
+        s:Hide()
+      end
+    end
+    ui.pager.prevBtn:SetText(ns.L("btnPrev"))
+    ui.pager.nextBtn:SetText(ns.L("btnNext"))
+    ui.pager.prevBtn:SetEnabled(self.searchGridPage > 1)
+    ui.pager.nextBtn:SetEnabled(self.searchGridPage < maxP)
+    ui.pager.label:SetText(ns.L("pageLabel", self.searchGridPage, maxP, #list))
+
+    -- Right Pane: Matching Results List
+    rp.head.label:SetText(ns.L("secGlobalSearchAll"))
+    local maxLP = math.max(1, math.ceil(#list / SEARCH_RESULTS_PER_PAGE))
+    if self.searchListPage > maxLP then self.searchListPage = maxLP end
+    local rStart = (self.searchListPage - 1) * SEARCH_RESULTS_PER_PAGE
+    for i = 1, SEARCH_RESULTS_PER_PAGE do
+      local r = rp.rows[i]
+      local it = list[rStart + i]
+      if it then
+        local qr, qg, qb = ns.Compat.GetItemQualityColor(it.quality)
+        r.pmEmpty = false
+        r.pmMailIndex = nil
+        r.pmLink = it.link
+        r.pmEntry = it
+        r.pmPadFocus = true
+        r:EnableMouse(true)
+        r.slot:Show()
+        r.slot.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+        ns.Compat.ApplySourceBadges(r.slot, it, true)
+        r.title:SetText(it.name or "")
+        r.title:SetTextColor(qr or 1, qg or 1, qb or 1)
+        r.sub:SetText(formatRealmResultSub(it))
+        r.topRight:SetText("x" .. tostring(it.count))
+        r.topRight:SetTextColor(unpack(COLOR.gold))
+        r.botRight:SetText("")
+        r:Show()
+      else
+        r.pmEmpty = true
+        r.pmLink = nil
+        r.pmEntry = nil
+        ns.Compat.ApplySourceBadges(r.slot, nil)
+        r:Hide()
+      end
+    end
+    local hasQuery = (tostring(self.searchQuery or ""):match("^%s*(.-)%s*$") or "") ~= ""
+    if #list == 0 then
+      rp.hintText:SetText(hasQuery and ns.L("globalSearchNone") or ns.L("globalSearchAllHint"))
+      rp.hintText:Show()
+    else
+      rp.hintText:Hide()
+    end
+    rp.pager:SetShown(maxLP > 1)
+    rp.pager.prevBtn:SetEnabled(self.searchListPage > 1)
+    rp.pager.nextBtn:SetEnabled(self.searchListPage < maxLP)
+    rp.pager.label:SetText(string.format("%d / %d", self.searchListPage, maxLP))
+  end -- if tab == "inbox" / "send" / "search"
 
   self:UpdateChrome()
   self:UpdateTrayText()
@@ -2802,8 +3508,9 @@ function Panel:ShowForMailbox()
         end
         if ns.db and ns.db.autoOpenBags ~= false and not ns.Compat.IsAnyBagOpen() then
           Panel.autoOpenedBags = ns.Compat.OpenBags()
+          Panel:ApplyPosition()
         end
-        if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+        if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and not Panel.bagFocus then
           ns.Gamepad:SyncBridge()
           local nodes = ns.Gamepad:CollectNodes(Panel.frame)
           if nodes[1] then ns.Gamepad:SelectNode(Panel.frame, nodes[1]) end
@@ -2812,6 +3519,7 @@ function Panel:ShowForMailbox()
     end)
   elseif ns.db and ns.db.autoOpenBags ~= false and not ns.Compat.IsAnyBagOpen() then
     self.autoOpenedBags = ns.Compat.OpenBags()
+    self:ApplyPosition()
   end
 end
 
@@ -2834,7 +3542,8 @@ function Panel:OnCombatChanged(inCombat)
   if inCombat then
     if type(GetCurrentKeyBoardFocus) == "function" then
       local focus = GetCurrentKeyBoardFocus()
-      if focus and self.sendUI and (focus == self.sendUI.toEdit or focus == self.sendUI.subjEdit or focus == self.sendUI.bodyEdit) then
+      if focus and ((self.sendUI and (focus == self.sendUI.toEdit or focus == self.sendUI.subjEdit or focus == self.sendUI.bodyEdit))
+          or (self.searchUI and focus == self.searchUI.searchEdit)) then
         if type(focus.ClearFocus) == "function" then pcall(focus.ClearFocus, focus) end
       end
     end

@@ -16,6 +16,7 @@ local BASES = {
   HighlightSmall = "GameFontHighlightSmall",
   Disable = "GameFontDisable",
   DisableSmall = "GameFontDisableSmall",
+  Number = "NumberFontNormalSmall",
 }
 
 local entries = {}
@@ -121,6 +122,14 @@ function Fonts:String(parent, layer, key)
   local base = BASES[key] or "GameFontHighlight"
   local fs = parent:CreateFontString(nil, layer or "OVERLAY", base)
   if self.object[key] then fs:SetFontObject(self.object[key]) end
+  return fs
+end
+
+function Fonts:Ink(parent, layer, key)
+  local fs = self:String(parent, layer, key or "NormalSmall")
+  if type(fs.SetShadowOffset) == "function" then fs:SetShadowOffset(0, 0) end
+  if type(fs.SetShadowColor) == "function" then fs:SetShadowColor(0, 0, 0, 0) end
+  if type(fs.SetTextColor) == "function" then fs:SetTextColor(0.14, 0.08, 0.02, 1.0) end
   return fs
 end
 

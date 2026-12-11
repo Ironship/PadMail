@@ -5,6 +5,7 @@
 ## Version: 0.5.6
 ## Category: Inventory
 ## SavedVariables: PadMailDB
+## OptionalDeps: PadBag, ConsolePort
 ## IconTexture: Interface\Icons\INV_Letter_15
 ## AddonCompartmentFunc: PadMail_OnAddonCompartmentClick
 ## X-Website: https://github.com/Ironship/PadMail
