@@ -185,23 +185,35 @@ local function registerSpecialFrame(name)
   _G.UISpecialFrames[#_G.UISpecialFrames + 1] = name
 end
 
-local function buildOverridePicker(hostFrame, anchorParent, view)
-  -- Click-outside catcher stays on HIGH strata strictly below the DIALOG popover so
-  -- hostFrame:SetToplevel(true) can never push the picker underneath the catcher.
-  local catcher = CreateFrame("Button", nil, UIParent)
-  catcher:SetAllPoints(UIParent)
-  catcher:SetFrameStrata("HIGH")
-  catcher:SetFrameLevel(10)
-  catcher:EnableMouse(true)
-  catcher:Hide()
-  catcher:SetScript("OnClick", function() view:ClosePicker() end)
+local function syncPickerTreeLayers(pop, strata, baseLevel)
+  if type(pop) ~= "table" then return end
+  pcall(pop.SetFrameStrata, pop, strata)
+  pcall(pop.SetFrameLevel, pop, baseLevel)
+  for _, btn in ipairs({ pop.closeBtn, pop.autoBtn, pop.prevBtn, pop.nextBtn, pop.saveBtn, pop.editBg }) do
+    if type(btn) == "table" then
+      pcall(btn.SetFrameStrata, btn, strata)
+      pcall(btn.SetFrameLevel, btn, baseLevel + 5)
+    end
+  end
+  for _, btn in ipairs(pop.altBtns or {}) do
+    pcall(btn.SetFrameStrata, btn, strata)
+    pcall(btn.SetFrameLevel, btn, baseLevel + 5)
+    pcall(btn.EnableMouse, btn, true)
+  end
+  if pop.customEdit then
+    pcall(pop.customEdit.SetFrameStrata, pop.customEdit, strata)
+    pcall(pop.customEdit.SetFrameLevel, pop.customEdit, baseLevel + 8)
+  end
+end
 
+local function buildOverridePicker(hostFrame, anchorParent, view)
+  -- Parent directly to UIParent on DIALOG strata with GLOBAL_MOUSE_DOWN click-outside dismissal
+  -- so hostFrame:SetToplevel(true) or a full-screen catcher can never intercept picker clicks.
   local popName = ((hostFrame and type(hostFrame.GetName) == "function" and hostFrame:GetName()) or "PadMail") .. "OverridePicker"
-  local okP, pop = pcall(CreateFrame, "Frame", popName, hostFrame, "BackdropTemplate")
-  if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", popName, hostFrame) end
-  if type(pop.SetFixedFrameStrata) == "function" then pcall(pop.SetFixedFrameStrata, pop, true) end
+  local okP, pop = pcall(CreateFrame, "Frame", popName, UIParent, "BackdropTemplate")
+  if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", popName, UIParent) end
   pop:SetFrameStrata("DIALOG")
-  pop:SetFrameLevel(20)
+  pop:SetFrameLevel(100)
   pop:SetSize(258, 266)
   pop:SetPoint("TOPRIGHT", anchorParent, "TOPRIGHT", -2, -20)
   pop:EnableMouse(true)
@@ -212,14 +224,21 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
     pop:SetBackdropBorderColor(0.84, 0.66, 0.28, 1)
   end
   pop:SetScript("OnHide", function()
-    catcher:Hide()
     if hostFrame and hostFrame.pmPopup == pop then hostFrame.pmPopup = nil end
   end)
   registerSpecialFrame(popName)
   pop:Hide()
-  pop.catcher = catcher
   pop.altsList = {}
   pop.page = 1
+
+  local clickWatcher = CreateFrame("Frame", nil, UIParent)
+  pcall(clickWatcher.RegisterEvent, clickWatcher, "GLOBAL_MOUSE_DOWN")
+  clickWatcher:SetScript("OnEvent", function()
+    if not pop:IsShown() then return end
+    if pop:IsMouseOver() then return end
+    if view.pickerAnchorRow and type(view.pickerAnchorRow.IsMouseOver) == "function" and view.pickerAnchorRow:IsMouseOver() then return end
+    view:ClosePicker()
+  end)
 
   pop.title = setShadow(ns.Fonts:String(pop, "OVERLAY", "NormalSmall"))
   pop.title:SetPoint("TOPLEFT", 8, -7)
@@ -234,6 +253,7 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   end)
   closeBtn:SetPoint("TOPRIGHT", -5, -5)
   closeBtn.pmPadFocus = false
+  pop.closeBtn = closeBtn
 
   local autoBtn = makeRowButton(pop, 23, true, function()
     if pop.profKey then
@@ -333,6 +353,7 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   edit.pmHighlightFrame = editBg
   editBg:EnableMouse(true)
   editBg:SetScript("OnMouseDown", function() edit:SetFocus() end)
+  pop.editBg = editBg
   edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   edit:SetScript("OnEditFocusGained", function()
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
@@ -629,15 +650,11 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     pop.altsList = altsOnly
     self:RenderPickerPage()
 
-    if pop.catcher then
-      pop.catcher:SetFrameStrata("HIGH")
-      pop.catcher:SetFrameLevel(10)
-      pop.catcher:Show()
+    if hostFrame and type(hostFrame.GetScale) == "function" then
+      pcall(pop.SetScale, pop, hostFrame:GetScale() or 1)
     end
-    pop:SetFrameStrata("DIALOG")
-    pop:SetFrameLevel(20)
+    syncPickerTreeLayers(pop, "DIALOG", 100)
     pop:Show()
-    if type(pop.Raise) == "function" then pcall(pop.Raise, pop) end
     hostFrame.pmPopup = pop
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       local nodes = ns.Gamepad:CollectNodes(hostFrame)
@@ -650,7 +667,6 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       if self.picker.customEdit and self.picker.customEdit:HasFocus() then
         self.picker.customEdit:ClearFocus()
       end
-      if self.picker.catcher then self.picker.catcher:Hide() end
       self.picker:Hide()
     end
     if hostFrame.pmPopup == self.picker then

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.6
+
+- **To: Dropdown & Profession Override Picker Click Fix (WoW Forever 16001 / Retail)**:
+  - Removed the full-screen invisible click-outside catcher `Button` entirely and replaced it with a `GLOBAL_MOUSE_DOWN` click-outside watcher so nothing can ever sit above dropdown rows and swallow hover/clicks.
+  - Reparented `PadMailToDropdown` and `*OverridePicker` directly to `UIParent` on `DIALOG` strata (`level 100`, scale-synced to host window) and explicitly synchronized every interactive child button/row to `DIALOG` (`level 105`, remove button `level 110`) on open.
+  - Closed active popups automatically when dragging `PadMailPanel`, and added `/pm dbgdrop` diagnostic command.
+
 ## 0.5.5
 
 - **Mouse & Keyboard Audit, Dropdown Fix & Combat Safety**:

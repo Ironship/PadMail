@@ -1265,6 +1265,28 @@ function Panel:PopulateToDropdown()
   menu:SetHeight(rowsH + pagerH + 30)
 end
 
+local function syncDropdownTreeLayers(menu, strata, baseLevel)
+  if type(menu) ~= "table" then return end
+  if type(menu.SetFrameStrata) == "function" then pcall(menu.SetFrameStrata, menu, strata) end
+  if type(menu.SetFrameLevel) == "function" then pcall(menu.SetFrameLevel, menu, baseLevel) end
+  for _, row in ipairs(menu.rows or {}) do
+    pcall(row.SetFrameStrata, row, strata)
+    pcall(row.SetFrameLevel, row, baseLevel + 5)
+    pcall(row.EnableMouse, row, true)
+    if row.delBtn then
+      pcall(row.delBtn.SetFrameStrata, row.delBtn, strata)
+      pcall(row.delBtn.SetFrameLevel, row.delBtn, baseLevel + 10)
+    end
+  end
+  for _, btn in ipairs({ menu.prevBtn, menu.nextBtn, menu.manualBtn }) do
+    if type(btn) == "table" then
+      pcall(btn.SetFrameStrata, btn, strata)
+      pcall(btn.SetFrameLevel, btn, baseLevel + 5)
+      pcall(btn.EnableMouse, btn, true)
+    end
+  end
+end
+
 function Panel:ToggleToDropdown(forceState)
   local ui = self.sendUI
   if not ui or not ui.toMenu then return end
@@ -1276,15 +1298,11 @@ function Panel:ToggleToDropdown(forceState)
     end
     ui.toMenu.page = 1
     self:PopulateToDropdown()
-    if ui.toMenuCatcher then
-      ui.toMenuCatcher:SetFrameStrata("HIGH")
-      ui.toMenuCatcher:SetFrameLevel(10)
-      ui.toMenuCatcher:Show()
+    if self.frame and type(self.frame.GetScale) == "function" then
+      pcall(ui.toMenu.SetScale, ui.toMenu, self.frame:GetScale() or 1)
     end
-    ui.toMenu:SetFrameStrata("DIALOG")
-    ui.toMenu:SetFrameLevel(20)
+    syncDropdownTreeLayers(ui.toMenu, "DIALOG", 100)
     ui.toMenu:Show()
-    if type(ui.toMenu.Raise) == "function" then pcall(ui.toMenu.Raise, ui.toMenu) end
     self.frame.pmPopup = ui.toMenu
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       local nodes = ns.Gamepad:CollectNodes(self.frame)
@@ -1292,7 +1310,6 @@ function Panel:ToggleToDropdown(forceState)
     end
   else
     ui.toMenu:Hide()
-    if ui.toMenuCatcher then ui.toMenuCatcher:Hide() end
     if self.frame.pmPopup == ui.toMenu then self.frame.pmPopup = nil end
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       local nodes = ns.Gamepad:CollectNodes(self.frame)
@@ -1335,22 +1352,12 @@ local function buildSendPanes(leftPane, rightPane)
   toBox:SetPoint("TOPRIGHT", toDropBtn, "TOPLEFT", -2, 0)
   ui.toEdit = toEdit
 
-  -- Click-outside transparent catcher on HIGH strata (strictly below DIALOG dropdown) so
-  -- PadMailPanel's SetToplevel(true) can never push the dropdown below the catcher.
-  local catcher = CreateFrame("Button", nil, UIParent)
-  catcher:SetAllPoints(UIParent)
-  catcher:SetFrameStrata("HIGH")
-  catcher:SetFrameLevel(10)
-  catcher:EnableMouse(true)
-  catcher:Hide()
-  catcher:SetScript("OnClick", function() Panel:ToggleToDropdown(false) end)
-  ui.toMenuCatcher = catcher
-
-  -- Floating To: Alts & Contacts Dropdown (scrollable >6 rows, [A] select, [Y] favorite, [x] remove recent, manual typing)
-  local okM, menu = pcall(CreateFrame, "Frame", "PadMailToDropdown", Panel.frame, "BackdropTemplate")
-  if not okM or type(menu) ~= "table" then menu = CreateFrame("Frame", "PadMailToDropdown", Panel.frame) end
+  -- Floating To: Alts & Contacts Dropdown (parented directly to UIParent on DIALOG strata so
+  -- PadMailPanel's SetToplevel(true) or a full-screen catcher can NEVER intercept row clicks;
+  -- click-outside closes cleanly via GLOBAL_MOUSE_DOWN).
+  local okM, menu = pcall(CreateFrame, "Frame", "PadMailToDropdown", UIParent, "BackdropTemplate")
+  if not okM or type(menu) ~= "table" then menu = CreateFrame("Frame", "PadMailToDropdown", UIParent) end
   menu:SetScript("OnHide", function()
-    catcher:Hide()
     if Panel.frame and Panel.frame.pmPopup == menu then Panel.frame.pmPopup = nil end
   end)
   if type(_G.UISpecialFrames) == "table" then
@@ -1360,9 +1367,8 @@ local function buildSendPanes(leftPane, rightPane)
     end
     if not found then _G.UISpecialFrames[#_G.UISpecialFrames + 1] = "PadMailToDropdown" end
   end
-  if type(menu.SetFixedFrameStrata) == "function" then pcall(menu.SetFixedFrameStrata, menu, true) end
   menu:SetFrameStrata("DIALOG")
-  menu:SetFrameLevel(20)
+  menu:SetFrameLevel(100)
   menu:SetWidth(264)
   menu:SetHeight(160)
   menu:SetPoint("TOPLEFT", toBox, "BOTTOMLEFT", 0, -2)
@@ -1378,6 +1384,18 @@ local function buildSendPanes(leftPane, rightPane)
     menu:SetBackdropBorderColor(0.84, 0.66, 0.28, 1)
   end
   menu:Hide()
+
+  local clickWatcher = CreateFrame("Frame", nil, UIParent)
+  pcall(clickWatcher.RegisterEvent, clickWatcher, "GLOBAL_MOUSE_DOWN")
+  clickWatcher:SetScript("OnEvent", function()
+    if not menu:IsShown() then return end
+    if menu:IsMouseOver() then return end
+    if toDropBtn and type(toDropBtn.IsMouseOver) == "function" and toDropBtn:IsMouseOver() then return end
+    for _, row in ipairs(menu.rows or {}) do
+      if row:IsShown() and row:IsMouseOver() then return end
+    end
+    Panel:ToggleToDropdown(false)
+  end)
   menu.rows = {}
   for i = 1, TO_PAGE_SIZE do
     local r = makeAltRow(menu, function(selfBtn, mouseBtn)
@@ -1917,7 +1935,10 @@ function Panel:Create()
   f:EnableMouse(true)
   f:SetMovable(true)
   f:RegisterForDrag("LeftButton")
-  f:SetScript("OnDragStart", f.StartMoving)
+  f:SetScript("OnDragStart", function(selfFrame)
+    Panel:CloseActivePopup()
+    if type(selfFrame.StartMoving) == "function" then selfFrame:StartMoving() end
+  end)
   f:SetScript("OnDragStop", function(selfFrame)
     if type(selfFrame.StopMovingOrSizing) == "function" then selfFrame:StopMovingOrSizing() end
     Panel:SavePosition()

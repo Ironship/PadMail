@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.5.5"
+ns.VERSION = "0.5.6"
 
 local DEFAULTS = {
   enabled = true,
@@ -722,6 +722,34 @@ SlashCmdList.PADMAIL = function(msg)
     ns.Engine:Stop(true)
   elseif cmd == "pad" then
     if ns.Gamepad and ns.Gamepad.DebugPrint then ns.Gamepad:DebugPrint() end
+  elseif cmd == "dbgdrop" then
+    local ui = ns.Panel and ns.Panel.sendUI
+    local m = ui and ui.toMenu
+    local r1 = m and m.rows and m.rows[1]
+    local foci = {}
+    if type(GetMouseFoci) == "function" then
+      local ok, list = pcall(GetMouseFoci)
+      if ok and type(list) == "table" then
+        for i = 1, math.min(#list, 5) do
+          local f = list[i]
+          foci[#foci + 1] = string.format("%s(%s/%s)", tostring(f and f.GetName and f:GetName() or "anon"), tostring(f and f.GetFrameStrata and f:GetFrameStrata() or "?"), tostring(f and f.GetFrameLevel and f:GetFrameLevel() or "?"))
+        end
+      end
+    elseif type(GetMouseFocus) == "function" then
+      local f = GetMouseFocus()
+      foci[1] = string.format("%s(%s/%s)", tostring(f and f.GetName and f:GetName() or "anon"), tostring(f and f.GetFrameStrata and f:GetFrameStrata() or "?"), tostring(f and f.GetFrameLevel and f:GetFrameLevel() or "?"))
+    end
+    ns.Print(string.format("menu=%s(%s/%s,over=%s) r1=%s(%s/%s,name=%s,over=%s) mouse=[%s]",
+      tostring(m and m:IsShown() or false),
+      tostring(m and m:GetFrameStrata() or "?"),
+      tostring(m and m:GetFrameLevel() or "?"),
+      tostring(m and m:IsMouseOver() or false),
+      tostring(r1 and r1:IsShown() or false),
+      tostring(r1 and r1:GetFrameStrata() or "?"),
+      tostring(r1 and r1:GetFrameLevel() or "?"),
+      tostring(r1 and r1.pmContactName or "nil"),
+      tostring(r1 and r1:IsMouseOver() or false),
+      table.concat(foci, ", ")))
   else
     ns.Print(ns.L("chatHelp"))
   end
