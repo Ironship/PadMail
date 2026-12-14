@@ -276,6 +276,7 @@ TABLES.plPL = {
   readerConfirmDel = "Potw. usuń",
   readerConfirmRet = "Potw. odeślij",
   readerCodWarn = "Paczka za pobraniem (%s) — uważaj przy odbiorze.",
+  readerCodWarnPad = "Poczta za pobraniem (%s) - wybierz przedmiot ostrożnie przed zapłatą.",
 
   sendToLabel = "Do:",
   sendSubjectLabel = "Temat:",
@@ -489,6 +490,7 @@ TABLES.deDE = {
   readerConfirmDel = "Löschen best.",
   readerConfirmRet = "Rücksend. best.",
   readerCodWarn = "Nachnahme (%s) — Gegenstand oder Zahlung sorgfältig prüfen.",
+  readerCodWarnPad = "Nachnahme-Post (%s) – wähle einen Gegenstand sorgfältig aus, bevor du bezahlst.",
 
   sendToLabel = "An:",
   sendSubjectLabel = "Betreff:",
@@ -694,6 +696,7 @@ TABLES.frFR = {
   readerConfirmDel = "Conf. suppr.",
   readerConfirmRet = "Conf. renvoi",
   readerCodWarn = "Contre-remboursement (%s) — vérifiez avant de payer.",
+  readerCodWarnPad = "Courrier contre remboursement (%s) - choisissez un objet avec précaution avant de payer.",
 
   sendToLabel = "À :",
   sendSubjectLabel = "Objet :",
@@ -899,6 +902,7 @@ TABLES.esES = {
   readerConfirmDel = "Conf. borrar",
   readerConfirmRet = "Conf. devolv.",
   readerCodWarn = "Contra reembolso (%s) — revisa antes de pagar.",
+  readerCodWarnPad = "Correo contra reembolso (%s): elige un objeto con cuidado antes de pagar.",
 
   sendToLabel = "Para:",
   sendSubjectLabel = "Asunto:",
@@ -1104,6 +1108,7 @@ TABLES.ptBR = {
   readerConfirmDel = "Conf. excluir",
   readerConfirmRet = "Conf. devolv.",
   readerCodWarn = "Cobrança na entrega (%s) — verifique antes de pagar.",
+  readerCodWarnPad = "Correio com pagamento na entrega (%s) - selecione um item com cuidado antes de pagar.",
 
   sendToLabel = "Para:",
   sendSubjectLabel = "Assunto:",
@@ -1309,6 +1314,7 @@ TABLES.itIT = {
   readerConfirmDel = "Conf. elimina",
   readerConfirmRet = "Conf. restit.",
   readerCodWarn = "Contrassegno (%s) — controlla bene prima di pagare.",
+  readerCodWarnPad = "Posta in contrassegno (%s) - seleziona un oggetto con attenzione prima di pagare.",
 
   sendToLabel = "A:",
   sendSubjectLabel = "Oggetto:",
@@ -1514,6 +1520,7 @@ TABLES.ruRU = {
   readerConfirmDel = "Точно удал.",
   readerConfirmRet = "Точно верн.",
   readerCodWarn = "Наложенный платёж (%s) — проверьте перед оплатой.",
+  readerCodWarnPad = "Письмо с наложенным платежом (%s) — выберите предмет внимательно перед оплатой.",
 
   sendToLabel = "Кому:",
   sendSubjectLabel = "Тема:",
@@ -1719,6 +1726,7 @@ TABLES.koKR = {
   readerConfirmDel = "삭제 확인",
   readerConfirmRet = "반송 확인",
   readerCodWarn = "대금 청구 우편(%s) — 결제 전 확인하세요.",
+  readerCodWarnPad = "대금 상환 우편(%s) - 결제하기 전에 아이템을 신중하게 선택하세요.",
 
   sendToLabel = "받는이:",
   sendSubjectLabel = "제목:",
@@ -1924,6 +1932,7 @@ TABLES.zhCN = {
   readerConfirmDel = "确认删除",
   readerConfirmRet = "确认退信",
   readerCodWarn = "付费取信（%s）— 请仔细核对后再付款。",
+  readerCodWarnPad = "货到付款邮件（%s）- 付款前请谨慎选择物品。",
 
   sendToLabel = "收件人：",
   sendSubjectLabel = "主题：",
@@ -2129,6 +2138,7 @@ TABLES.zhTW = {
   readerConfirmDel = "確認刪除",
   readerConfirmRet = "確認退信",
   readerCodWarn = "貨到付款（%s）— 請仔細確認後再付款。",
+  readerCodWarnPad = "貨到付款郵件（%s）- 付款前請謹慎選擇物品。",
 
   sendToLabel = "收件人：",
   sendSubjectLabel = "主旨：",
