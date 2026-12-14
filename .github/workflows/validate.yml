@@ -18,4 +18,4 @@ jobs:
       - name: Lua 5.1 syntax check
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
-          for f in *.lua; do luac5.1 -p ""; done
+          for f in *.lua; do luac5.1 -p "$f"; done
