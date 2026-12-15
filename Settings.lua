@@ -515,6 +515,12 @@ local function raisePopupTree(frame, strata, baseLevel, depth)
   end
 end
 
+local function newBackdropFrame(parent)
+  local ok, frame = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
+  if not ok or type(frame) ~= "table" then frame = CreateFrame("Frame", nil, parent) end
+  return frame
+end
+
 local function makeRuleInput(parent, maxLetters)
   local ok, bg = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
   if not ok or type(bg) ~= "table" then bg = CreateFrame("Frame", nil, parent) end
@@ -668,7 +674,7 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   labelBg:SetPoint("TOPLEFT", 12, -42)
   addEdit(labelEdit)
 
-  local roBg = CreateFrame("Frame", nil, pop, "BackdropTemplate")
+  local roBg = newBackdropFrame(pop)
   roBg:SetSize(350, 22)
   roBg:SetPoint("TOPLEFT", 12, -42)
   if type(roBg.SetBackdrop) == "function" then
@@ -683,7 +689,7 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   roText:SetTextColor(0.86, 0.80, 0.68)
   roText:SetWordWrap(false)
 
-  local iconPrev = CreateFrame("Frame", nil, pop, "BackdropTemplate")
+  local iconPrev = newBackdropFrame(pop)
   iconPrev:SetSize(66, 22)
   iconPrev:SetPoint("TOPLEFT", 374, -42)
   if type(iconPrev.SetBackdrop) == "function" then
@@ -826,7 +832,7 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   paintPillButton(qPrev, false); paintPillButton(qNext, false); paintPillButton(qVal, true)
 
   local function makePreviewBox(y)
-    local bg = CreateFrame("Frame", nil, pop, "BackdropTemplate")
+    local bg = newBackdropFrame(pop)
     bg:SetSize(432, 38)
     bg:SetPoint("TOPLEFT", 12, y)
     if type(bg.SetBackdrop) == "function" then
@@ -850,7 +856,7 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   local pvBuiltinBg, pvBuiltinHead, pvBuiltinText = makePreviewBox(-149)
 
   -- Built-in-only: smart preset box (replaces custom match controls)
-  local smartBox = CreateFrame("Frame", nil, pop, "BackdropTemplate")
+  local smartBox = newBackdropFrame(pop)
   smartBox:SetSize(432, 58)
   smartBox:SetPoint("TOPLEFT", 12, -87)
   if type(smartBox.SetBackdrop) == "function" then
@@ -916,7 +922,7 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
     segBtns[i] = b
   end
 
-  local routeIcon = CreateFrame("Frame", nil, shared, "BackdropTemplate")
+  local routeIcon = newBackdropFrame(shared)
   routeIcon:SetSize(24, 22)
   routeIcon:SetPoint("TOPLEFT", 12, -37)
   if type(routeIcon.SetBackdrop) == "function" then
@@ -930,7 +936,7 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   routeIconTex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 
   local routePickBtn = makePillButton(shared, 22)
-  routePickBtn:SetSize(202, 22)
+  routePickBtn:SetSize(162, 22)
   routePickBtn:SetPoint("TOPLEFT", 40, -37)
   routePickBtn.label:SetJustifyH("LEFT")
   paintPillButton(routePickBtn, true)
@@ -986,16 +992,16 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   foot:SetPoint("BOTTOMLEFT", 0, 0)
   foot:SetPoint("BOTTOMRIGHT", 0, 0)
   foot:SetHeight(32)
-  local deleteBtn = makeWoWButton(foot, 148, 24, ns.L("qaBtnDelete"), function() pop:OnFooterPrimary() end)
+  local deleteBtn = makeWoWButton(foot, 176, 22, ns.L("qaBtnDelete"), function() pop:OnFooterPrimary() end)
   deleteBtn:SetPoint("LEFT", 10, 0)
-  local resetBtn = makeWoWButton(foot, 148, 24, ns.L("qaBtnResetRule"), function() pop:OnFooterPrimary() end)
+  local resetBtn = makeWoWButton(foot, 170, 22, ns.L("qaBtnResetRule"), function() pop:OnFooterPrimary() end)
   resetBtn:SetPoint("LEFT", 10, 0)
   local noteText = setShadow(ns.Fonts:String(foot, "OVERLAY", "HighlightSmall"))
   noteText:SetPoint("LEFT", 12, 0)
   noteText:SetTextColor(0.62, 0.58, 0.52)
-  local saveBtn = makeWoWButton(foot, 124, 24, ns.L("qaBtnSave"), function() pop:SaveDraft() end)
+  local saveBtn = makeWoWButton(foot, 140, 22, ns.L("qaBtnSave"), function() pop:SaveDraft() end)
   saveBtn:SetPoint("RIGHT", -8, 0)
-  local cancelBtn = makeWoWButton(foot, 80, 24, ns.L("qaBtnCancel"), function() view:CloseRuleEditor() end)
+  local cancelBtn = makeWoWButton(foot, 80, 22, ns.L("qaBtnCancel"), function() view:CloseRuleEditor() end)
   cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -6, 0)
 
   -- Contextual draft helpers
@@ -1612,7 +1618,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   local function makeSubtabButton(isRight, onClick)
     local ok, b = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
     if not ok or type(b) ~= "table" then b = CreateFrame("Button", nil, rightPane) end
-    b:SetSize(163, 22)
+    b:SetSize(158, 22)
     if type(b.SetBackdrop) == "function" then
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     end
@@ -1756,12 +1762,12 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     view.qaRows[#view.qaRows + 1] = row
   end
 
-  view.qaNewBtn = makeWoWButton(rightPane, 120, 24, "+ " .. ns.L("qaRuleNew"), function()
+  view.qaNewBtn = makeWoWButton(rightPane, 126, 22, "+ " .. ns.L("qaRuleNew"), function()
     view:OpenRuleEditor(nil, true, view.qaNewBtn)
   end)
   view.qaNewBtn:SetPoint("BOTTOMLEFT", rightPane, "BOTTOMLEFT", 0, 28)
   view.qaCountText = setShadow(ns.Fonts:String(rightPane, "OVERLAY", "HighlightSmall"))
-  view.qaCountText:SetPoint("RIGHT", rightPane, "BOTTOMRIGHT", -2, 40)
+  view.qaCountText:SetPoint("RIGHT", rightPane, "BOTTOMRIGHT", -2, 39)
   view.qaCountText:SetJustifyH("RIGHT")
   view.qaCountText:SetTextColor(0.25, 0.16, 0.05)
   view.qaCountText:SetText("")
@@ -2280,11 +2286,11 @@ function Settings:EnsureStandalone()
   w.trayText:SetPoint("RIGHT", w.resetBtn, "LEFT", -8, 0)
   w.trayText:SetJustifyH("LEFT")
 
-  w.view = self:BuildView(leftInner, rightInner, w)
-
-  -- Register in UISpecialFrames so Esc closes PadMailSettingsWindow cleanly even in combat
-  -- without ever calling EnableKeyboard(true) or swallowing WASD / action keys.
+  -- Register the window in UISpecialFrames before BuildView so any popup registered while
+  -- building views (override picker, rule editor) sits later in the list; WoW walks the list
+  -- from the end, so Esc closes an open popup first and only then the standalone window.
   registerSpecialFrame("PadMailSettingsWindow")
+  w.view = self:BuildView(leftInner, rightInner, w)
 
   w:SetScript("OnShow", function()
     w.pmPadActive = true

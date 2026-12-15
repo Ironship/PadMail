@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.1
+
+- **Quick Attach UI & Compatibility Fixes**:
+  - Fixed the **Professions** / **Quick Attach** sub-tab buttons overlapping by 4 px on the 322 px wide Mail Routing pane.
+  - Restored `pcall` + plain-frame fallback for `BackdropTemplate` on rule editor frames (read-only label, icon preview, match preview, smart preset box, route icon), matching the rest of the addon so clients without `BackdropTemplate` never fail while building Settings or the mailbox panel.
+  - Resized the rule editor footer buttons (`Delete`, `Reset to defaults`, `Save`, `Cancel`), the `+ New rule` button and the routing resolution chip: footer/New rule buttons now use the compact button font and wider hit areas so longer FR/IT/RU labels do not clip, and the route picker is narrower to give the resolution chip more room for long localized warnings.
+  - Fixed standalone `/pm` Escape handling: the settings window registers in `UISpecialFrames` before the views are built, so an open override picker or rule editor closes first and the settings window only closes on the next Escape.
+  - Corrected localization key counts in the v0.6 Quick Attach design document (325 keys per locale table: 305 base + 20 cross-search, including 111 `qa*` keys).
+
 ## 0.6.0
 
 - **Quick Attach Rules — Built-in Lockboxes + Custom Sending Rules**:
