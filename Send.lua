@@ -7,6 +7,9 @@ local Send = {
   moneyCopper = 0,
   pendingRecipient = nil,
   lastProfKey = nil,
+  lastSource = nil,
+  lastSourceRecipient = nil,
+  _matchCache = nil,
   confirmSendUntil = 0,
   confirmSendKey = nil,
 }
@@ -243,10 +246,17 @@ function Send:ClickSlot(slot)
   ns.Compat.PlaySound("click")
 end
 
+function Send:ResetSourceTracking()
+  self.lastProfKey = nil
+  self.lastSource = nil
+  self.lastSourceRecipient = nil
+  self._matchCache = nil
+end
+
 function Send:ClearAttachments()
   local cleared = 0
   self:DisarmConfirm()
-  self.lastProfKey = nil
+  self:ResetSourceTracking()
   if type(ClickSendMailItemButton) == "function" then
     for i = 1, ATTACH_MAX do
       if self:GetAttachment(i) then
@@ -258,20 +268,6 @@ function Send:ClearAttachments()
   if type(ClearCursor) == "function" then pcall(ClearCursor) end
   ns.Compat.PlaySound("click")
   return cleared
-end
-
-local function itemMatchesCategory(category, classID, subClassID, quality, bindType)
-  if category == "trade" then
-    return classID == 7
-  elseif category == "boe" then
-    local isEquip = (classID == 2 or classID == 4)
-    local isGoodQuality = (tonumber(quality) or 0) >= 2
-    local isBoE = (bindType == 2)
-    return isEquip and isGoodQuality and isBoE
-  elseif category == "consumable" then
-    return classID == 0
-  end
-  return false
 end
 
 local function itemMatchesProfession(prof, classID, subClassID)
@@ -288,7 +284,202 @@ local function itemMatchesProfession(prof, classID, subClassID)
   return false
 end
 
--- Shared DRY bag scanner for both Quick Attach categories and Profession Auto-Mail.
+------------------------------------------------------------------------
+-- Built-in Lockboxes smart matcher + custom sending rule predicates
+------------------------------------------------------------------------
+-- Explicit item ID allowlist (all eras; explicit IDs instead of numeric ranges).
+local LOCKBOX_IDS = {
+  -- Lockboxes (Classic -> Retail)
+  [4632] = true, [4633] = true, [4634] = true, [4636] = true, [4637] = true, [4638] = true,
+  [5758] = true, [5759] = true, [5760] = true, [31952] = true, [43622] = true, [43624] = true,
+  [45986] = true, [68729] = true, [88567] = true, [116920] = true, [121331] = true, [169475] = true,
+  [179311] = true, [180522] = true, [180532] = true, [180533] = true,
+  [186160] = true, -- Locked Artifact Case
+  [186161] = true, [190954] = true, [191296] = true, [204307] = true, [220376] = true,
+  [262432] = true, [264475] = true,
+  -- Junkboxes
+  [16882] = true, [16883] = true, [16884] = true, [16885] = true, [29569] = true,
+  [43575] = true, [63349] = true, [88165] = true, [106895] = true,
+}
+
+-- Conservative localized name-stem fallback (only for classID 15 miscellaneous items not in the ID list).
+local LOCKBOX_NAME_STEMS = {
+  "lockbox", "junkbox", "strongbox",
+  "skrzynk", -- plPL (skrzynka; avoids "skrzynia" chests)
+  "schließkiste", "schliesskiste", "plunderkiste", -- deDE
+  "coffre-fort", "coffre fort", "boîte de butin", "boite de butin", -- frFR
+  "caja de seguridad", "caja fuerte", "caja de chatarra", -- esES
+  "caixa de tralha", -- ptBR
+  "scrigno", "cassaforte", "cassa di bottino", "cassa di sicurezza", -- itIT
+  "сейф", "воровской ящик", -- ruRU
+  "잠금 상자", "잡동사니 상자", "금고", -- koKR
+  "锁箱", "垃圾箱", "上锁的箱子", -- zhCN
+  "鎖箱", "垃圾箱", "上鎖的箱子", -- zhTW
+}
+
+local lockboxNameCache = {}
+local function isLockboxItem(itemID, lowName, classID)
+  if itemID and LOCKBOX_IDS[itemID] then return true end
+  if classID ~= 15 then return false end
+  local hasName = type(lowName) == "string" and lowName ~= ""
+  local cached = (itemID and hasName) and lockboxNameCache[itemID] or nil
+  if cached ~= nil then return cached end
+  local hit = false
+  if hasName then
+    for i = 1, #LOCKBOX_NAME_STEMS do
+      if lowName:find(LOCKBOX_NAME_STEMS[i], 1, true) then hit = true; break end
+    end
+  end
+  if itemID and hasName then lockboxNameCache[itemID] = hit end
+  return hit
+end
+
+function Send:IsLockboxItem(itemID, name, classID)
+  return isLockboxItem(tonumber(itemID), type(name) == "string" and ns.Compat.LowerUTF8(name) or "", tonumber(classID) or 15)
+end
+
+local function buildItemContext(itemID, link, stackCount, bagQuality)
+  local infoName, _, infoQuality, _, _, _, _, _, _, infoIcon, _, classID, subClassID, bindType = ns.Compat.GetItemInfo(link or itemID)
+  if classID == nil then
+    local _, _, _, _, _, instClassID, instSubClassID = ns.Compat.GetItemInfoInstant(link or itemID)
+    classID, subClassID = instClassID, instSubClassID
+  end
+  local name = infoName
+  if (type(name) ~= "string" or name == "") and type(link) == "string" then
+    name = link:match("%[(.-)%]")
+  end
+  if type(name) ~= "string" then name = "" end
+  return {
+    itemID = itemID,
+    name = name,
+    lowName = ns.Compat.LowerUTF8(name),
+    stackCount = tonumber(stackCount) or 1,
+    quality = infoQuality or bagQuality or 1,
+    icon = (type(infoIcon) == "string" and infoIcon ~= "" and infoIcon) or (type(infoIcon) == "number" and infoIcon) or "Interface\\Icons\\INV_Misc_QuestionMark",
+    classID = classID,
+    subClassID = subClassID or 0,
+    bindType = bindType,
+  }
+end
+
+local function rulePredicate(rule)
+  local kind = type(rule) == "table" and (rule.kind or rule.id) or nil
+  if kind == "lockbox" or kind == "lockboxes" then
+    return function(ctx) return isLockboxItem(ctx.itemID, ctx.lowName, ctx.classID) end
+  elseif kind == "trade" then
+    return function(ctx) return ctx.classID == 7 end
+  elseif kind == "boe" then
+    return function(ctx)
+      return (ctx.classID == 2 or ctx.classID == 4) and (tonumber(ctx.quality) or 0) >= 2 and ctx.bindType == 2
+    end
+  elseif kind == "consumable" then
+    return function(ctx) return ctx.classID == 0 end
+  end
+  local kws = type(rule) == "table" and rule.keywords or {}
+  local classSet, hasClass = {}, false
+  if type(rule) == "table" and type(rule.classes) == "table" then
+    for _, c in ipairs(rule.classes) do
+      local n = tonumber(c)
+      if n then classSet[n] = true; hasClass = true end
+    end
+  end
+  local minQ = type(rule) == "table" and (tonumber(rule.minQuality) or 0) or 0
+  if #kws == 0 and not hasClass then return function() return false end end
+  return function(ctx)
+    if minQ > 0 and (tonumber(ctx.quality) or 0) < minQ then return false end
+    if hasClass and not classSet[ctx.classID] then return false end
+    if #kws > 0 then
+      local low = ctx.lowName or ""
+      local hit = false
+      for i = 1, #kws do
+        local kw = kws[i]
+        if type(kw) == "string" and kw ~= "" and low:find(kw, 1, true) then hit = true; break end
+      end
+      if not hit then return false end
+    end
+    return true
+  end
+end
+
+-- Scans sendable bag items. onMatch(bag, slot, ctx) returns true to stop early.
+local function scanBagItems(predicate, onMatch, skipBoundCheck)
+  local maxBag = ns.Compat.GetMaxSendBagIndex()
+  for bag = 0, maxBag do
+    local numSlots = ns.Compat.GetBagNumSlots(bag)
+    for slot = 1, numSlots do
+      local itemID, link, count, locked, isBound, bagQuality = ns.Compat.GetBagItemInfo(bag, slot)
+      if itemID and not locked then
+        local ctx = buildItemContext(itemID, link, count, bagQuality)
+        if ctx.classID ~= nil and predicate(ctx) then
+          if skipBoundCheck or not isBagItemBound(bag, slot, isBound) then
+            if onMatch(bag, slot, ctx) then return true end
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- Returns matching mailable items (up to limit) and whether at least one more match exists.
+function Send:GetRuleMatches(rule, limit)
+  if type(rule) ~= "table" then return {}, false end
+  limit = tonumber(limit) or ATTACH_MAX
+  local pred = rulePredicate(rule)
+  local matches = {}
+  local capped = false
+  scanBagItems(pred, function(_, _, ctx)
+    if #matches >= limit then capped = true; return true end
+    matches[#matches + 1] = ctx
+    return false
+  end)
+  return matches, capped
+end
+
+function Send:HasRuleMatch(rule)
+  if type(rule) ~= "table" then return false end
+  local pred = rulePredicate(rule)
+  return scanBagItems(pred, function() return true end)
+end
+
+-- True when some already-attached mail item matches the rule (for "already attached" feedback).
+function Send:HasAttachedMatching(rule)
+  if type(rule) ~= "table" then return false end
+  local pred = rulePredicate(rule)
+  for i = 1, ATTACH_MAX do
+    local att = self:GetAttachment(i)
+    if att and att.itemID then
+      local ctx = buildItemContext(att.itemID, nil, att.count, att.quality)
+      if (type(ctx.name) ~= "string" or ctx.name == "") and type(att.name) == "string" and att.name ~= "" then
+        ctx.name = att.name
+        ctx.lowName = ns.Compat.LowerUTF8(att.name)
+      end
+      if ctx.classID ~= nil and pred(ctx) then return true end
+    end
+  end
+  return false
+end
+
+-- Short-lived cache for tooltips + editor previews (invalidated on any attach/clear).
+function Send:GetRuleMatchSummary(rule, limit)
+  if type(rule) ~= "table" then return {}, false end
+  limit = tonumber(limit) or ATTACH_MAX
+  local key = table.concat({
+    tostring(rule.id or ""), tostring(rule.kind or ""),
+    table.concat(rule.keywords or {}, ","), table.concat(rule.classes or {}, ","),
+    tostring(rule.minQuality or 0), tostring(limit),
+  }, "|")
+  local hasClock = type(GetTime) == "function"
+  local now = hasClock and GetTime() or 0
+  self._matchCache = self._matchCache or {}
+  local c = self._matchCache[key]
+  if hasClock and c and (now - c.t) < 0.75 then return c.matches, c.capped end
+  local matches, capped = self:GetRuleMatches(rule, limit)
+  if hasClock then self._matchCache[key] = { t = now, matches = matches, capped = capped } end
+  return matches, capped
+end
+
+-- Shared DRY bag scanner for Quick Attach rules and Profession Auto-Mail.
 local function attachMatching(self, predicate, emptyMsg)
   if not ns.mailOpen then return 0, ns.L("chatNeedMailbox") end
   local used = self:CountAttachments()
@@ -296,45 +487,27 @@ local function attachMatching(self, predicate, emptyMsg)
     ns.Compat.PlaySound("warn")
     return 0, ns.L("sendSlotsFull")
   end
-
   if type(ClearCursor) == "function" then pcall(ClearCursor) end
-
   local added = 0
-  local maxBag = ns.Compat.GetMaxSendBagIndex()
-  for bag = 0, maxBag do
-    local numSlots = ns.Compat.GetBagNumSlots(bag)
-    for slot = 1, numSlots do
-      if used >= ATTACH_MAX then break end
-      local itemID, link, _, locked, isBound, bagQuality = ns.Compat.GetBagItemInfo(bag, slot)
-      if itemID and not locked then
-        local _, _, infoQuality, _, _, _, _, _, _, _, _, classID, subClassID, bindType = ns.Compat.GetItemInfo(link or itemID)
-        if classID == nil then
-          local _, _, _, _, _, instClassID, instSubClassID = ns.Compat.GetItemInfoInstant(link or itemID)
-          classID, subClassID = instClassID, instSubClassID
-        end
-        local quality = infoQuality or bagQuality or 1
-        if classID ~= nil and predicate(classID, subClassID or 0, quality, bindType) and not isBagItemBound(bag, slot, isBound) then
-          ns.Compat.PickupBagItem(bag, slot)
-          if type(CursorHasItem) ~= "function" or CursorHasItem() then
-            if type(ClickSendMailItemButton) == "function" then
-              local before = self:CountAttachments()
-              pcall(ClickSendMailItemButton)
-              local after = self:CountAttachments()
-              if after > before then
-                added = added + (after - before)
-                used = after
-              end
-            end
-          end
-          if type(ClearCursor) == "function" and type(CursorHasItem) == "function" and CursorHasItem() then
-            pcall(ClearCursor)
-          end
+  scanBagItems(predicate, function(bag, slot, ctx)
+    if used >= ATTACH_MAX then return true end
+    ns.Compat.PickupBagItem(bag, slot)
+    if type(CursorHasItem) ~= "function" or CursorHasItem() then
+      if type(ClickSendMailItemButton) == "function" then
+        local before = self:CountAttachments()
+        pcall(ClickSendMailItemButton)
+        local after = self:CountAttachments()
+        if after > before then
+          added = added + (after - before)
+          used = after
         end
       end
     end
-    if used >= ATTACH_MAX then break end
-  end
-
+    if type(ClearCursor) == "function" and type(CursorHasItem) == "function" and CursorHasItem() then
+      pcall(ClearCursor)
+    end
+    return used >= ATTACH_MAX
+  end)
   if added > 0 then
     ns.Compat.PlaySound("click")
     return added, ns.L("sendAttachedMsg", added)
@@ -342,11 +515,151 @@ local function attachMatching(self, predicate, emptyMsg)
   return 0, emptyMsg or ns.L("sendNothingAttach")
 end
 
-function Send:AttachCategory(category)
+-- Runs a Quick Attach rule (built-in Lockboxes / categories or custom sending rule).
+-- Handles recipient routing, safe source switching, attachments and Subject fill.
+-- Returns added, feedbackMessage, isWarn.
+function Send:RunSendRule(ruleOrId)
+  if not ns.mailOpen then return 0, ns.L("chatNeedMailbox"), true end
+  local rule = type(ruleOrId) == "table" and ruleOrId or ns.FindSendRule(ruleOrId)
+  if type(rule) ~= "table" then return 0, ns.L("sendNothingAttach"), true end
+  local label = rule.label or ""
+  local route = ns.CopySendRoute(rule.route)
+  local wantsRecipient = route.mode ~= "none"
+
+  if self:CountAttachments() >= ATTACH_MAX then
+    ns.Compat.PlaySound("warn")
+    return 0, ns.L("sendSlotsFull"), true
+  end
+  if not self:HasRuleMatch(rule) then
+    ns.Compat.PlaySound("warn")
+    if self:HasAttachedMatching(rule) then
+      return 0, ns.L("qaFbAlreadyAttached"), true
+    end
+    local emptyMsg = (rule.kind == "lockbox" or rule.id == "lockboxes") and ns.L("qaFbNoLockboxes") or ns.L("sendNothingAttach")
+    return 0, emptyMsg, true
+  end
+
+  local routeRes = ns.ResolveSendRuleRecipient(route)
+  local setsRecipient = wantsRecipient and routeRes.ok
+  local source = "rule:" .. tostring(rule.id or "")
+  local attachmentsBefore = self:CountAttachments()
+  local cleared = false
+  if wantsRecipient and self.lastSource and self.lastSource ~= source and attachmentsBefore > 0 then
+    local prev = ns.Compat.LowerUTF8(self.lastSourceRecipient or "")
+    local nextR = ns.Compat.LowerUTF8((routeRes.ok and routeRes.recipient) or "")
+    if prev ~= nextR then
+      self:ClearAttachments()
+      cleared = true
+      if ns.Panel and ns.Panel.subjAuto then ns.Panel:SetSendSubject("", false) end
+    end
+  end
+
+  local added, attachMsg = attachMatching(self, rulePredicate(rule), nil)
+  if added <= 0 then
+    self._matchCache = nil
+    return 0, attachMsg or ns.L("sendNothingAttach"), true
+  end
+
+  if ns.Panel and ns.Panel.sendUI then
+    if setsRecipient and ns.Panel.SetSendTo then
+      ns.Panel:SetSendTo(routeRes.recipient, true)
+    elseif wantsRecipient and not routeRes.ok and ns.Panel.toAuto and ns.Panel.SetSendTo then
+      ns.Panel:SetSendTo("", false)
+    end
+    if ns.Panel.sendUI.subjEdit then
+      local curSubj = ns.Panel.sendUI.subjEdit:GetText() or ""
+      if curSubj == "" or (ns.Panel.subjAuto and attachmentsBefore == 0) then
+        local s = ns.TrimSendRuleText(rule.subject or "")
+        if s == "" then s = self:FirstAttachmentName() or "" end
+        if s ~= "" and ns.Panel.SetSendSubject then ns.Panel:SetSendSubject(s, true) end
+      end
+    end
+  end
+
+  self.lastSource = source
+  self.lastSourceRecipient = setsRecipient and routeRes.recipient or nil
   self.lastProfKey = nil
-  return attachMatching(self, function(classID, subClassID, quality, bindType)
-    return itemMatchesCategory(category, classID, subClassID, quality, bindType)
-  end, ns.L("sendNothingAttach"))
+  self._matchCache = nil
+
+  local prefix = cleared and ns.L("qaFbClearedPrefix") or ""
+  if route.mode == "none" then
+    return added, prefix .. ns.L("qaFbAttachedOnly", added, label), false
+  elseif not routeRes.ok then
+    return added, prefix .. ns.L("qaFbUnresolvedAttached", routeRes.unresolved, added, label), true
+  end
+  return added, prefix .. ns.L("qaFbAttachedTo", added, label, routeRes.recipient), false
+end
+
+-- Profession tile click: auto-addresses + attaches profession materials, with safe source switching.
+-- Returns added, feedbackMessage, isWarn.
+function Send:RunProfessionTile(profKey)
+  if not ns.mailOpen then return 0, ns.L("chatNeedMailbox"), true end
+  local prof = ns.PROFESSION_BY_KEY and ns.PROFESSION_BY_KEY[profKey]
+  if not prof then return 0, ns.L("sendNothingAttach"), true end
+  local pn = ns.L(prof.labelKey)
+  local route = ns.ResolveProfessionRecipient(profKey)
+  if not route.recipient then
+    ns.Compat.PlaySound("warn")
+    if route.isSelfOverride then
+      return 0, ns.L("profBannerSelfOvr", route.overrideName or ""), true
+    end
+    return 0, ns.L("profNoAltMsg", pn), true
+  end
+
+  if self:CountAttachments() >= ATTACH_MAX then
+    ns.Compat.PlaySound("warn")
+    return 0, ns.L("sendSlotsFull"), true
+  end
+  local pred = function(ctx) return itemMatchesProfession(prof, ctx.classID, ctx.subClassID) end
+  if not scanBagItems(pred, function() return true end) then
+    ns.Compat.PlaySound("warn")
+    return 0, ns.L("qaFbNoProfItems", pn, route.recipient), true
+  end
+
+  local source = "prof:" .. profKey
+  local attachmentsBefore = self:CountAttachments()
+  local cleared = false
+  if self.lastSource and self.lastSource ~= source and attachmentsBefore > 0 then
+    local prev = ns.Compat.LowerUTF8(self.lastSourceRecipient or "")
+    local nextR = ns.Compat.LowerUTF8(route.recipient or "")
+    if prev ~= nextR then
+      self:ClearAttachments()
+      cleared = true
+      if ns.Panel and ns.Panel.subjAuto then ns.Panel:SetSendSubject("", false) end
+    end
+  end
+
+  local added = attachMatching(self, pred, ns.L("profNoItemsMsg", pn))
+  if added <= 0 then
+    self._matchCache = nil
+    return 0, ns.L("profNoItemsMsg", pn), true
+  end
+
+  if ns.Panel and ns.Panel.sendUI then
+    if ns.Panel.SetSendTo then ns.Panel:SetSendTo(route.recipient, true) end
+    if ns.Panel.sendUI.subjEdit then
+      local curSubj = ns.Panel.sendUI.subjEdit:GetText() or ""
+      if curSubj == "" or (ns.Panel.subjAuto and attachmentsBefore == 0) then
+        local s = self:FirstAttachmentName() or ""
+        if s ~= "" and ns.Panel.SetSendSubject then ns.Panel:SetSendSubject(s, true) end
+      end
+    end
+  end
+
+  self.lastSource = source
+  self.lastSourceRecipient = route.recipient
+  self.lastProfKey = profKey
+  self._matchCache = nil
+  local prefix = cleared and ns.L("qaFbClearedPrefix") or ""
+  return added, prefix .. ns.L("profAttachedMsg", added, pn, route.recipient), false
+end
+
+function Send:AttachCategory(category)
+  local labelKey = category == "trade" and "sendAttachTrade"
+    or (category == "boe" and "sendAttachBoE" or "sendAttachConsum")
+  return self:RunSendRule({
+    id = category, kind = category, label = ns.L(labelKey), route = { mode = "none" }, subject = "",
+  })
 end
 
 function Send:AttachBagSlot(bag, slot)
@@ -377,28 +690,19 @@ function Send:AttachBagSlot(bag, slot)
     pcall(ClearCursor)
   end
   if attached then
+    self:ResetSourceTracking()
     if ns.Panel and ns.Panel.sendUI and ns.Panel.sendUI.subjEdit and ns.Panel.sendUI.subjEdit:GetText() == "" then
       local first = self:FirstAttachmentName()
-      if first then ns.Panel.sendUI.subjEdit:SetText(first) end
+      if first then
+        if ns.Panel.SetSendSubject then ns.Panel:SetSendSubject(first, true)
+        else ns.Panel.sendUI.subjEdit:SetText(first) end
+      end
     end
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh()
     elseif ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
     ns.Compat.PlaySound("click")
   end
   return attached
-end
-
-function Send:AttachProfession(profKey)
-  local prof = ns.PROFESSION_BY_KEY and ns.PROFESSION_BY_KEY[profKey]
-  if not prof then return 0, ns.L("sendNothingAttach") end
-  if self.lastProfKey and self.lastProfKey ~= profKey and self:CountAttachments() > 0 then
-    self:ClearAttachments()
-  end
-  self.lastProfKey = profKey
-  local added, msg = attachMatching(self, function(classID, subClassID)
-    return itemMatchesProfession(prof, classID, subClassID)
-  end, ns.L("profNoItemsMsg", ns.L(prof.labelKey)))
-  return added, msg
 end
 
 function Send:CapturePendingAttachments()
@@ -492,7 +796,7 @@ function Send:ResetState()
   self.codMode = false
   self.pendingRecipient = nil
   self.pendingAttachments = nil
-  self.lastProfKey = nil
+  self:ResetSourceTracking()
   self:DisarmConfirm()
 end
 
@@ -518,7 +822,8 @@ function Send:OnUIError(_, errMsg)
   if type(errMsg) == "string" and errMsg ~= "" then
     ns.Compat.PlaySound("warn")
     if ns.Panel then
-      ns.Panel.sendFeedback = ns.L("sendError", errMsg)
+      if ns.Panel.SetSendFeedback then ns.Panel:SetSendFeedback(ns.L("sendError", errMsg), true)
+      else ns.Panel.sendFeedback = ns.L("sendError", errMsg) end
       if ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
     end
   end

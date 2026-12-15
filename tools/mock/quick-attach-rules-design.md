@@ -4,7 +4,7 @@
 - Interaktywny mock: [`quick-attach-rules-mock.html`](quick-attach-rules-mock.html) + dane językowe [`quick-attach-i18n.js`](quick-attach-i18n.js) (otwórz HTML w przeglądarce; można klikać przyciski, zakładki, wiersze reguł i edytor; język wybiera się w toolbarze albo przez `?lang=plPL`)
 - Zrzuty stanów EN: [`shots/`](shots/) (`01-send-clean.png` … `11-settings-full-list.png`) oraz tłumaczenia: [`shots/i18n/`](shots/i18n/)
 
-> Mock to tylko propozycja UI/UX — żaden plik Lua dodatku nie został zmieniony. Ikony w mocku to prawdziwe ikony WoW pobrane lokalnie do `tools/mock/icons/` (tylko na potrzeby prototypu).
+> Mock był propozycją UI/UX; funkcja została wdrożona w dodatku w wersji **v0.6.0** — różnice względem mocka i szczegóły implementacji opisuje [sekcja 10](#10-status-wdrożenia-w-dodatku-v060). Ikony w mocku to prawdziwe ikony WoW pobrane lokalnie do `tools/mock/icons/` (tylko na potrzeby prototypu).
 
 ---
 
@@ -239,3 +239,21 @@ if predicate(ctx) and not isBagItemBound(bag, slot, isBound) then ...
 - Czy auto-route w custom rules ma respektować globalny `Override profession mails` (tak w mocku/propozycji), czy zawsze brać najlepszego alta z profesją?
 - Limit 5 custom rules: wystarczający? Ogranicza go głównie wysokość listy w Settings (10 wierszy nie zmieści się bez scrolla) i czytelność. Technicznie 3. rząd przycisków (15 przycisków) jeszcze by się zmieścił (~42 px luzu nad `QUICK GOLD`), 4. rząd byłby już ciasny — zwiększenie limitu wymagałoby scrolla listy i przemyślenia 3. rzędu.
 - Czy długie bursztynowe komunikaty (np. brak altu dla reguły) mają być dodatkowo wypisywane w czacie, skoro w trayu w niektórych językach są ucinane elipsą?
+
+---
+
+## 10. Status wdrożenia w dodatku (v0.6.0)
+
+Funkcja jest zaimplementowana w plikach `Core.lua`, `Send.lua`, `Panel.lua`, `Settings.lua` i `Locale.lua`. Poniżej świadome różnice względem mocka oraz decyzje podjęte przy wdrożeniu:
+
+- **Lockboxes — matcher**: jawna allowlista itemID (lockboxy + junkboxy, bez `4635` i `239248`) + konserwatywny fallback po zlokalizowanej nazwie **tylko dla `classID == 15`**, cache per itemID. Nie ma skanowania ukrytym tooltipem linii „Requires Lockpicking” — allowlista ID załatwia znane lockboxy bez „lockbox” w nazwie (np. `186160`), a nowe/przyszłe przedmioty można złapać regułą custom `Name contains`. Rdzenie nazw są zawężone, żeby nie łapać zwykłych skrzyń (np. PL `skrzynk` zamiast `skrzyn`, FR `coffre-fort` zamiast `coffre`, bez ES/PT `cofre`).
+- **Wybór odbiorcy w edytorze**: zamiast dropdownów są cykliczne przyciski (klik lub D-Pad Lewo/Prawo; `pmStepChoice`):
+  - `Auto-route`: `Rogue alt` + 9 profesji; domyślnie `Rogue alt` dla wbudowanego Lockboxes i `Inscription` dla nowej reguły custom (przy edycji istniejącej reguły bez zapisanego auto-celu też `Inscription`).
+  - `Specific alt`: kontakty z `ns.GetContacts()` (alty, ostatni odbiorcy, ulubione), z pominięciem własnej postaci. Brak swobodnego wpisywania nicku w v0.6.0 (nie ma go też w mocku); walidacja blokuje self-mail.
+- **Edytor reguł**: jeden popup `RuleEditor` na `UIParent` (`DIALOG`, level 100, drzewo podnoszone do +8), w `UISpecialFrames`, z `hostFrame.pmPopup` dla gamepada. Wysokość: custom 450 px (rośnie o 23 px na każdy dodatkowy rząd chipów ponad 2 — np. przy dłuższych tłumaczeniach), built-in Lockboxes 366 px. Edytor custom ma 12 ikon, 9 chipów typów (2–3 rzędy), minimum quality (`‹`/wartość/`›`), podgląd dopasowań odświeżany z debounce 0.12 s. `Delete` ma double-confirm z 3 s rozbrojeniem; `Reset to defaults` w Lockboxes przywraca wartości tylko w szkicu (trzeba zapisać `Save`). `Save` customa zapisuje od razu i zamyka popup.
+- **Domyślny Subject Lockboxes**: w DB trzymany jako `nil`, gdy użytkownik nie zmienił domyślnego (żeby podążał za językiem UI); jawnie pusty zapisuje się jako `""`. `Reset defaults` (globalny) zachowuje reguły custom i resetuje routing/subject wbudowanego Lockboxes dla wszystkich realmów.
+- **Lista Quick Attach w Settings**: 9 wierszy (25 px wysokości, krok 27 px), stałe wbudowane `Trade`/`BoE`/`Consumables` są nieedytowalne, przygaszone, oznaczone tagiem `Built-in` i pomijane przez nawigację padem (zamiast osobnej ikony kłódki). Licznik customów jest dopisywany do etykiety pod-zakładki jako `Quick Attach (n)`. Przy 5/5 `+ New rule` jest nieaktywny.
+- **Pasek Quick Attach**: 4 wbudowane + do 5 custom + `Clear` (zawsze ostatni) = maks. 10 przycisków w puli; 1–5 → jeden rząd, 6–10 → dwa wyrównane rzędy; sekcja `SEND BY PROFESSION` przesuwa się o 30 px w dół. Kropka routingu jest widoczna tylko dla rozwiązanych tras; `Clear` ma osobny tooltip (`qaTipClearHint`).
+- **Silnik wysyłki**: wspólny `Send:RunSendRule` dla reguł i `Send:RunProfessionTile` dla kafelków profesji, ze wspólnym śledzeniem źródła (`lastSource` / `lastSourceRecipient`). Kolejność: najpierw sprawdzenie limitu 12 slotów i dopasowań w torbach (bez żadnych zmian przy braku dopasowań), potem rozwiązanie trasy, bezpieczna podmiana źródła (czyści załączniki i auto-Subject przy zmianie efektywnego odbiorcy, w tym na nierozwiązany), ustawienie `To:` (nierozwiązana trasa czyści tylko wcześniej auto-ustawione `To:`), załączenie i uzupełnienie Subject. Ręcznie wpisane `To:`/`Subject:` nie są nadpisywane przez auto-Subject; rozwiązana reguła nadpisuje `To:` swoim altem (jak w mocku).
+- **Lokalizacja**: do `Locale.lua` dodano 111 kluczy `qa*` w każdej z 11 tabel (łącznie 305 kluczy bazowych na tabelę; sprawdzone zgodności placeholderów `%s`/`%d`). `tools/mock/quick-attach-i18n.js` zawiera dodatkowo `qaErrNoSpecific`.
+- **Weryfikacja**: logika Core/Send (routing, walidacja, zapis/usuwanie, `ResetDefaults`, matcher lockboxów, podmiana źródła, Subject/To auto) oraz ścieżki UI (pasek Quick Attach, pod-zakładki Settings, edytor built-in/custom, walidacje, usuwanie, picker, standalone `/pm`, nawigacja padem po popupie) przeszły testy w lokalnym harnessie Lua z zamockowanym API WoW. Nie były wykonywane testy w prawdziwym kliencie gry — przed szerokim wydaniem warto przeklikać scenariusze w kliencie (Retail + Classic/Forever) i przyjrzeć się szerokościom tekstów w dłuższych językach (PL/DE/RU).

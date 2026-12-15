@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.5.7"
+ns.VERSION = "0.6.0"
 
 local DEFAULTS = {
   enabled = true,
@@ -39,6 +39,7 @@ local DEFAULTS = {
   favorites = {},           -- [realmKey] = { [name] = true }
   profOverrides = {},       -- [realmKey] = { [profKey] = "Recipient Name" }
   inboxCache = {},          -- [realmKey][charName] = { class, lastSeen, items = { ... } }
+  sendRules = {},           -- [realmKey] = { lockboxes = { route, subject }, custom = { ... }, nextId }
 }
 
 ns.DEFAULTS = DEFAULTS
@@ -63,6 +64,7 @@ local function ensureDB()
   if type(PadMailDB.favorites) ~= "table" then PadMailDB.favorites = {} end
   if type(PadMailDB.profOverrides) ~= "table" then PadMailDB.profOverrides = {} end
   if type(PadMailDB.inboxCache) ~= "table" then PadMailDB.inboxCache = {} end
+  if type(PadMailDB.sendRules) ~= "table" then PadMailDB.sendRules = {} end
   PadMailDB._padDiag = nil
   ns.db = PadMailDB
 end
@@ -312,6 +314,337 @@ function ns.ResolveProfessionRecipient(profKey)
   return result
 end
 
+------------------------------------------------------------------------
+-- Quick Attach Rules (built-in Lockboxes + custom sending rules)
+------------------------------------------------------------------------
+ns.MAX_CUSTOM_SEND_RULES = 5
+ns.MAX_SEND_RULE_KEYWORDS = 6
+
+ns.SEND_RULE_ICONS = {
+  "Interface\\Icons\\INV_Misc_OrnateBox",
+  "Interface\\Icons\\INV_Misc_Herb_13",
+  "Interface\\Icons\\INV_Scroll_03",
+  "Interface\\Icons\\INV_Potion_54",
+  "Interface\\Icons\\INV_Chest_Chain_05",
+  "Interface\\Icons\\INV_Misc_Gem_Ruby_01",
+  "Interface\\Icons\\INV_Fabric_Mageweave_01",
+  "Interface\\Icons\\INV_Misc_Fish_06",
+  "Interface\\Icons\\INV_Ore_Iron_01",
+  "Interface\\Icons\\Trade_Engraving",
+  "Interface\\Icons\\INV_Misc_Food_15",
+  "Interface\\Icons\\INV_Misc_QuestionMark",
+}
+
+local function trimRuleText(s)
+  s = type(s) == "string" and s or ""
+  s = s:match("^%s*(.-)%s*$") or ""
+  s = s:gsub("%s+", " ")
+  return s
+end
+ns.TrimSendRuleText = trimRuleText
+
+function ns.DefaultLockboxesRule()
+  return { route = { mode = "auto", auto = "rogue" } }
+end
+
+function ns.GetSendRules()
+  if not ns.db then
+    return { lockboxes = ns.DefaultLockboxesRule(), custom = {}, nextId = 1 }
+  end
+  if type(ns.db.sendRules) ~= "table" then ns.db.sendRules = {} end
+  local key = ns.RealmKey()
+  local rules = ns.db.sendRules[key]
+  if type(rules) ~= "table" then
+    rules = { lockboxes = ns.DefaultLockboxesRule(), custom = {}, nextId = 1 }
+    ns.db.sendRules[key] = rules
+  end
+  if type(rules.lockboxes) ~= "table" then rules.lockboxes = ns.DefaultLockboxesRule() end
+  if type(rules.lockboxes.route) ~= "table" then rules.lockboxes.route = { mode = "auto", auto = "rogue" } end
+  if type(rules.lockboxes.subject) ~= "string" then rules.lockboxes.subject = nil end
+  if type(rules.custom) ~= "table" then rules.custom = {} end
+  rules.nextId = tonumber(rules.nextId) or 1
+  return rules
+end
+
+function ns.SanitizeSendRoute(route)
+  if type(route) ~= "table" then return { mode = "none" } end
+  local mode = route.mode
+  if mode == "auto" then
+    local auto = route.auto
+    if auto ~= "rogue" and not (ns.PROFESSION_BY_KEY and ns.PROFESSION_BY_KEY[auto]) then
+      auto = "rogue"
+    end
+    return { mode = "auto", auto = auto }
+  elseif mode == "specific" then
+    local name = trimRuleText(route.specific)
+    if name == "" then return { mode = "none" } end
+    return { mode = "specific", specific = name }
+  end
+  return { mode = "none" }
+end
+
+function ns.CopySendRoute(route)
+  local r = ns.SanitizeSendRoute(route)
+  if r.mode == "auto" then return { mode = "auto", auto = r.auto } end
+  if r.mode == "specific" then return { mode = "specific", specific = r.specific } end
+  return { mode = "none" }
+end
+
+function ns.ParseSendRuleKeywords(text)
+  local out, seen = {}, {}
+  if type(text) ~= "string" then return out end
+  for part in text:gmatch("[^,]+") do
+    local clean = trimRuleText(part)
+    if clean ~= "" then
+      local low = ns.Compat.LowerUTF8(clean)
+      if not seen[low] then
+        seen[low] = true
+        out[#out + 1] = low
+      end
+    end
+  end
+  return out
+end
+
+-- Picks the most recently seen Rogue alt on the current realm/faction.
+function ns.ResolveRogueRecipient()
+  if not ns.db then return nil end
+  local key = ns.RealmKey()
+  local alts = ns.db.alts and ns.db.alts[key]
+  if type(alts) ~= "table" then return nil end
+  local bestName, bestSeen
+  for altName, info in pairs(alts) do
+    if type(info) == "table" and info.class == "ROGUE" and not ns.IsSelfName(altName) then
+      local seen = tonumber(info.lastSeen) or 0
+      if not bestName or seen > bestSeen
+        or (seen == bestSeen and ns.Compat.LowerUTF8(altName) < ns.Compat.LowerUTF8(bestName)) then
+        bestName, bestSeen = altName, seen
+      end
+    end
+  end
+  if bestName then return { recipient = bestName, class = "ROGUE" } end
+  return nil
+end
+
+-- Resolves a send-rule route into a recipient description used by UI and Send engine.
+function ns.ResolveSendRuleRecipient(route)
+  route = ns.CopySendRoute(route)
+  local out = {
+    ok = false, mode = route.mode, recipient = nil, class = nil, rank = nil,
+    sourceLabel = "", detail = "", rankText = "", unresolved = nil, noAltName = "",
+  }
+  if route.mode == "none" then
+    out.ok = true
+    return out
+  end
+  if route.mode == "specific" then
+    local name = route.specific
+    local altWord = ns.L("qaAltWord")
+    out.sourceLabel = altWord
+    out.detail = altWord
+    out.rankText = altWord
+    out.noAltName = altWord
+    if ns.IsSelfName(name) then
+      out.unresolved = ns.L("sendSelfError")
+      return out
+    end
+    out.ok = true
+    out.recipient = name
+    local alts = ns.db and ns.db.alts and ns.db.alts[ns.RealmKey()] or {}
+    local low = ns.Compat.LowerUTF8(name)
+    for altName, info in pairs(alts) do
+      if ns.Compat.LowerUTF8(altName) == low and type(info) == "table" then
+        out.class = info.class
+        break
+      end
+    end
+    return out
+  end
+  local target = route.auto or "rogue"
+  if target == "rogue" then
+    out.sourceLabel = ns.L("qaRogueShort")
+    local rogueName = ns.L("qaRogueName")
+    out.noAltName = rogueName
+    local r = ns.ResolveRogueRecipient()
+    if r then
+      out.ok = true
+      out.recipient = r.recipient
+      out.class = r.class
+      out.detail = ns.L("qaRogueShort")
+      out.rankText = ns.L("qaRogueShort")
+    else
+      out.unresolved = ns.L("qaNoAltDetected", rogueName)
+    end
+    return out
+  end
+  local prof = ns.PROFESSION_BY_KEY and ns.PROFESSION_BY_KEY[target]
+  local pName = prof and ns.L(prof.labelKey) or tostring(target)
+  out.sourceLabel = pName
+  out.noAltName = pName
+  local r = ns.ResolveProfessionRecipient(target)
+  if r.recipient then
+    out.ok = true
+    out.recipient = r.recipient
+    out.class = r.class
+    out.rank = r.rank
+    out.rankText = pName .. (r.rank and (" " .. tostring(r.rank)) or "")
+    out.detail = out.rankText
+  elseif r.isSelfOverride then
+    out.unresolved = ns.L("profBannerSelfOvr", r.overrideName or "")
+  else
+    out.unresolved = ns.L("qaNoAltDetected", pName)
+  end
+  return out
+end
+
+-- Ordered descriptors for Quick Attach buttons (built-ins first, then custom rules).
+function ns.GetSendRuleList()
+  local rules = ns.GetSendRules()
+  local lr = rules.lockboxes
+  local lockboxSubject = lr.subject ~= nil and lr.subject or ns.L("qaBuiltinLockboxes")
+  local list = {
+    { id = "lockboxes", kind = "lockbox", builtin = true, editable = true, label = ns.L("qaBuiltinLockboxes"), icon = "Interface\\Icons\\INV_Misc_OrnateBox", route = ns.CopySendRoute(lr.route), subject = lockboxSubject, raw = lr },
+    { id = "trade", kind = "trade", builtin = true, editable = false, fixed = true, label = ns.L("sendAttachTrade"), icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", route = { mode = "none" }, subject = "" },
+    { id = "boe", kind = "boe", builtin = true, editable = false, fixed = true, label = ns.L("sendAttachBoE"), icon = "Interface\\Icons\\INV_Chest_Chain_05", route = { mode = "none" }, subject = "" },
+    { id = "consumable", kind = "consumable", builtin = true, editable = false, fixed = true, label = ns.L("sendAttachConsum"), icon = "Interface\\Icons\\INV_Potion_54", route = { mode = "none" }, subject = "" },
+  }
+  for _, r in ipairs(rules.custom) do
+    if type(r) == "table" and type(r.id) == "string" then
+      list[#list + 1] = {
+        id = r.id, kind = "custom", builtin = false, editable = true,
+        label = type(r.label) == "string" and r.label or "",
+        icon = type(r.icon) == "string" and r.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+        route = ns.CopySendRoute(r.route),
+        subject = type(r.subject) == "string" and r.subject or "",
+        keywords = type(r.keywords) == "table" and r.keywords or {},
+        classes = type(r.classes) == "table" and r.classes or {},
+        minQuality = tonumber(r.minQuality) or 0,
+        raw = r,
+      }
+    end
+  end
+  return list
+end
+
+function ns.FindSendRule(id)
+  if type(id) ~= "string" then return nil end
+  for _, r in ipairs(ns.GetSendRuleList()) do
+    if r.id == id then return r end
+  end
+  return nil
+end
+
+function ns.NotifySendRulesChanged()
+  if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+  if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+end
+
+function ns.SetLockboxesRule(route, subject)
+  local rules = ns.GetSendRules()
+  rules.lockboxes.route = ns.CopySendRoute(route)
+  local s = trimRuleText(subject)
+  if s == "" then
+    rules.lockboxes.subject = ""
+  elseif s == ns.L("qaBuiltinLockboxes") then
+    rules.lockboxes.subject = nil
+  else
+    rules.lockboxes.subject = s
+  end
+  ns.NotifySendRulesChanged()
+end
+
+function ns.ResetLockboxesRule()
+  local rules = ns.GetSendRules()
+  rules.lockboxes = ns.DefaultLockboxesRule()
+  ns.NotifySendRulesChanged()
+end
+
+function ns.ValidateCustomSendRule(input, isNew)
+  if type(input) ~= "table" then return "qaErrCriteria" end
+  local label = trimRuleText(input.label)
+  if label == "" then return "qaErrLabel" end
+  local kws = type(input.keywords) == "table" and input.keywords or {}
+  local classes = type(input.classes) == "table" and input.classes or {}
+  if #kws > ns.MAX_SEND_RULE_KEYWORDS then return "qaErrMaxKw" end
+  if #kws == 0 and #classes == 0 then return "qaErrCriteria" end
+  if isNew and #ns.GetSendRules().custom >= ns.MAX_CUSTOM_SEND_RULES then return "qaErrMaxRules" end
+  local route = type(input.route) == "table" and input.route or { mode = "none" }
+  if route.mode == "specific" then
+    local name = trimRuleText(route.specific)
+    if name == "" then return "qaErrNoSpecific" end
+    if ns.IsSelfName(name) then return "sendSelfError" end
+  end
+  return nil
+end
+
+function ns.SaveCustomSendRule(input)
+  if type(input) ~= "table" then return nil end
+  local rules = ns.GetSendRules()
+  local kws, seenKw = {}, {}
+  if type(input.keywords) == "table" then
+    for _, k in ipairs(input.keywords) do
+      local clean = trimRuleText(k)
+      if clean ~= "" then
+        local low = ns.Compat.LowerUTF8(clean)
+        if not seenKw[low] and #kws < ns.MAX_SEND_RULE_KEYWORDS then
+          seenKw[low] = true
+          kws[#kws + 1] = low
+        end
+      end
+    end
+  end
+  local classes, seenC = {}, {}
+  if type(input.classes) == "table" then
+    for _, c in ipairs(input.classes) do
+      local n = tonumber(c)
+      if n and n >= 0 and n <= 20 and not seenC[n] then
+        seenC[n] = true
+        classes[#classes + 1] = n
+      end
+    end
+  end
+  table.sort(classes)
+  local clean = {
+    label = trimRuleText(input.label),
+    icon = type(input.icon) == "string" and input.icon ~= "" and input.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+    keywords = kws,
+    classes = classes,
+    minQuality = math.max(0, math.min(4, tonumber(input.minQuality) or 0)),
+    route = ns.CopySendRoute(input.route),
+    subject = trimRuleText(input.subject),
+  }
+  local existingIdx = nil
+  if type(input.id) == "string" and input.id ~= "" then
+    for i, r in ipairs(rules.custom) do
+      if r.id == input.id then existingIdx = i; break end
+    end
+  end
+  if existingIdx then
+    clean.id = input.id
+    rules.custom[existingIdx] = clean
+  else
+    if #rules.custom >= ns.MAX_CUSTOM_SEND_RULES then return nil end
+    clean.id = "r" .. tostring(rules.nextId or 1)
+    rules.nextId = (tonumber(rules.nextId) or 1) + 1
+    rules.custom[#rules.custom + 1] = clean
+  end
+  ns.NotifySendRulesChanged()
+  return clean
+end
+
+function ns.DeleteCustomSendRule(id)
+  if type(id) ~= "string" then return false end
+  local rules = ns.GetSendRules()
+  for i, r in ipairs(rules.custom) do
+    if r.id == id then
+      table.remove(rules.custom, i)
+      ns.NotifySendRulesChanged()
+      return true
+    end
+  end
+  return false
+end
+
 function ns.FormatAltProfSummary(profs)
   if type(profs) ~= "table" then return "" end
   local parts = {}
@@ -489,8 +822,10 @@ function ns.ResetDefaults()
   local keepFavs = ns.db.favorites
   local keepOvr = ns.db.profOverrides
   local keepInbox = ns.db.inboxCache
+  local keepRules = ns.db.sendRules
   for k, v in pairs(DEFAULTS) do
-    if k ~= "alts" and k ~= "recent" and k ~= "favorites" and k ~= "profOverrides" and k ~= "inboxCache" then
+    if k ~= "alts" and k ~= "recent" and k ~= "favorites" and k ~= "profOverrides"
+      and k ~= "inboxCache" and k ~= "sendRules" then
       ns.db[k] = type(v) == "table" and copyTable(v) or v
     end
   end
@@ -499,6 +834,13 @@ function ns.ResetDefaults()
   ns.db.favorites = keepFavs
   ns.db.profOverrides = keepOvr
   ns.db.inboxCache = keepInbox
+  ns.db.sendRules = type(keepRules) == "table" and keepRules or {}
+  -- Keep custom send rules across Reset Defaults, but restore built-in Lockboxes routing to defaults.
+  for _, r in pairs(ns.db.sendRules) do
+    if type(r) == "table" then
+      r.lockboxes = { route = { mode = "auto", auto = "rogue" } }
+    end
+  end
   ns.UpdateLanguage()
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end

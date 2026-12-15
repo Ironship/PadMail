@@ -16,6 +16,9 @@ local Panel = {
   searchUnifyChars = true,
   cleanArmedUntil = 0,
   sendFeedback = nil,
+  sendFeedbackWarn = false,
+  toAuto = false,
+  subjAuto = false,
   hoverTip = nil,
   showingBlizzard = false,
   blizzardSuppressed = false,
@@ -936,12 +939,12 @@ end
 function Panel:OpenComposeWith(recipient, subject)
   self:SelectTab("send")
   if self.sendUI and self.sendUI.toEdit then
-    self.sendUI.toEdit:SetText(recipient or "")
+    self:SetSendTo(recipient or "", false)
   end
   if self.sendUI and self.sendUI.subjEdit then
-    self.sendUI.subjEdit:SetText(subject or "")
+    self:SetSendSubject(subject or "", false)
   end
-  self.sendFeedback = ns.L("sendRecipientSet", recipient or "")
+  self:SetSendFeedback(ns.L("sendRecipientSet", recipient or ""), false)
   self:UpdateTrayText()
 end
 
@@ -951,17 +954,17 @@ function Panel:SubmitSendMail()
   local subj = self.sendUI.subjEdit:GetText()
   local body = self.sendUI.bodyEdit:GetText()
   local ok, msg = ns.Send:Submit(target, subj, body)
-  self.sendFeedback = msg
+  self:SetSendFeedback(msg, false)
   self:Refresh()
   return ok
 end
 
 function Panel:OnSendSuccess()
   if self.sendUI then
-    self.sendUI.subjEdit:SetText("")
+    self:SetSendSubject("", false)
     self.sendUI.bodyEdit:SetText("")
   end
-  self.sendFeedback = ns.L("sendSentOk")
+  self:SetSendFeedback(ns.L("sendSentOk"), false)
   self:Refresh()
 end
 
@@ -1000,8 +1003,8 @@ function Panel:CloseActivePopup()
     self:ToggleToDropdown(false)
     return true
   end
-  if self.settingsView and self.settingsView.picker and self.settingsView.picker:IsShown() then
-    self.settingsView:ClosePicker()
+  if self.settingsView and self.settingsView.HasOpenPopup and self.settingsView:HasOpenPopup() then
+    self.settingsView:ClosePopups()
     return true
   end
   return false
@@ -1503,6 +1506,225 @@ function Panel:UpdateProfBanner(profKey)
   updateProfBanner(profKey)
 end
 
+------------------------------------------------------------------------
+-- Send Mail: programmatic To:/Subject helpers, feedback & Quick Attach rules UI
+------------------------------------------------------------------------
+
+function Panel:SetSendFeedback(msg, warn)
+  self.sendFeedback = msg
+  self.sendFeedbackWarn = warn == true
+end
+
+function Panel:SetSendTo(text, isAuto)
+  local ui = self.sendUI
+  if not (ui and ui.toEdit) then return end
+  self._settingTo = true
+  ui.toEdit:SetText(text or "")
+  self._settingTo = false
+  self.toAuto = isAuto == true
+end
+
+function Panel:SetSendSubject(text, isAuto)
+  local ui = self.sendUI
+  if not (ui and ui.subjEdit) then return end
+  self._settingSubj = true
+  ui.subjEdit:SetText(text or "")
+  self._settingSubj = false
+  self.subjAuto = isAuto == true
+end
+
+function Panel:GetSendRuleTrayTip(rule)
+  if rule.kind == "clear" then
+    return rule.label .. " — " .. ns.L("qaTipClearHint")
+  end
+  local res = ns.ResolveSendRuleRecipient(rule.route)
+  if res.mode == "none" then
+    return rule.label .. " — " .. ns.L("qaTipAttachesOnly")
+  elseif res.ok then
+    return rule.label .. " — " .. ns.L("qaFillsToPrefix") .. res.recipient .. " (" .. res.detail .. ")"
+  end
+  return rule.label .. " — " .. (res.unresolved or "")
+end
+
+function Panel:GetSendRuleMatchSummary(rule)
+  if rule.kind == "lockbox" or rule.id == "lockboxes" then return ns.L("qaTipLockboxesDesc")
+  elseif rule.kind == "trade" then return ns.L("sendAttachTradeTip")
+  elseif rule.kind == "boe" then return ns.L("sendAttachBoETip")
+  elseif rule.kind == "consumable" then return ns.L("sendAttachConsumTip") end
+  local parts = {}
+  local labels = {}
+  local function addLabel(text)
+    for i = 1, #labels do if labels[i] == text then return end end
+    labels[#labels + 1] = text
+  end
+  for _, cid in ipairs(rule.classes or {}) do
+    local n = tonumber(cid)
+    if n == 0 then addLabel(ns.L("qaChipConsumable"))
+    elseif n == 1 then addLabel(ns.L("qaChipContainer"))
+    elseif n == 2 or n == 4 then addLabel(ns.L("qaChipEquip"))
+    elseif n == 3 then addLabel(ns.L("qaChipGem"))
+    elseif n == 7 then addLabel(ns.L("qaChipTrade"))
+    elseif n == 9 then addLabel(ns.L("qaChipRecipe"))
+    elseif n == 12 then addLabel(ns.L("qaChipQuest"))
+    elseif n == 15 then addLabel(ns.L("qaChipMisc")) end
+  end
+  if #labels > 0 then parts[#parts + 1] = table.concat(labels, " / ") end
+  local kws = rule.keywords or {}
+  if #kws > 0 then parts[#parts + 1] = ns.L("qaMatchNameHas", table.concat(kws, ", ")) end
+  local minQ = tonumber(rule.minQuality) or 0
+  if minQ > 0 then
+    local qKeys = { "qaQualAny", "qaQualCommon", "qaQualUncommon", "qaQualRare", "qaQualEpic" }
+    local q = ns.L(qKeys[math.max(1, math.min(5, minQ + 1))] or "qaQualAny")
+    q = q:gsub("%+$", "")
+    parts[#parts + 1] = ns.L("qaMatchQuality", q)
+  end
+  return table.concat(parts, " + ")
+end
+
+function Panel:ShowSendRuleTooltip(anchor, rule)
+  if not (GameTooltip and rule) then return end
+  if rule.kind == "clear" then
+    GameTooltip:SetOwner(anchor, "ANCHOR_TOP")
+    GameTooltip:SetText(rule.label, 1, 0.85, 0.30)
+    GameTooltip:AddLine(ns.L("qaTipClearHint"), 0.82, 0.78, 0.68, true)
+    GameTooltip:Show()
+    return
+  end
+  local res = ns.ResolveSendRuleRecipient(rule.route)
+  GameTooltip:SetOwner(anchor, "ANCHOR_TOP")
+  GameTooltip:SetText(rule.label, 1, 0.85, 0.30)
+  if res.mode == "none" then
+    GameTooltip:AddLine(ns.L("qaTipAttachesOnly"), 0.82, 0.78, 0.68, true)
+  elseif res.ok then
+    GameTooltip:AddLine(ns.L("qaFillsToPrefix") .. res.recipient .. " (" .. res.detail .. ")", 0.45, 0.94, 0.50, true)
+  else
+    GameTooltip:AddLine(ns.L("qaTipUnresolved", res.unresolved or ""), 1, 0.68, 0.18, true)
+  end
+  local matches, capped = ns.Send:GetRuleMatchSummary(rule, 12)
+  local count = #matches
+  local countLine
+  if count > 0 then
+    countLine = ns.L("qaTipInBags", count) .. (capped and "+" or "")
+  elseif ns.Send.lastSource == ("rule:" .. tostring(rule.id)) and ns.Send:CountAttachments() > 0 then
+    countLine = ns.L("qaTipAllAttached")
+  else
+    countLine = ns.L("qaTipNoMatches")
+  end
+  GameTooltip:AddLine(countLine, 1, 1, 1, true)
+  local summary = self:GetSendRuleMatchSummary(rule)
+  if summary ~= "" then GameTooltip:AddLine(summary, 0.78, 0.74, 0.64, true) end
+  local hint
+  if res.mode == "none" then hint = ns.L("qaTipActionAttach")
+  elseif res.ok and res.mode == "auto" then hint = ns.L("qaTipActionAuto")
+  elseif res.ok then hint = ns.L("qaTipActionFills")
+  else hint = ns.L("qaTipActionAttachOnly") end
+  GameTooltip:AddLine(hint, 0.62, 0.58, 0.52, true)
+  GameTooltip:Show()
+end
+
+function Panel:OnSendGearEnter(btn)
+  local tip = ns.L("qaTipGearTitle") .. " — " .. ns.L("qaSubtabQuickAttach")
+  btn.pmHoverTip = tip
+  self.hoverTip = tip
+  self:UpdateTrayText()
+  if GameTooltip and not ns.Compat.IsGamepadMode() then
+    GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+    GameTooltip:SetText(ns.L("qaTipGearTitle"), 1, 0.85, 0.30)
+    GameTooltip:AddLine(ns.L("qaTipGearDesc"), 1, 1, 1, true)
+    GameTooltip:AddLine(ns.L("qaTipGearHint"), 0.62, 0.58, 0.52, true)
+    GameTooltip:Show()
+  end
+end
+
+function Panel:OnSendGearLeave(btn)
+  if btn and btn.pmHoverTip and self.hoverTip == btn.pmHoverTip then
+    self.hoverTip = nil
+    self:UpdateTrayText()
+  end
+  if GameTooltip then GameTooltip:Hide() end
+end
+
+function Panel:OnQuickAttachEnter(btn)
+  local rule = btn and btn.pmRule
+  if not rule then return end
+  local tip = self:GetSendRuleTrayTip(rule)
+  btn.pmHoverTip = tip
+  self.hoverTip = tip
+  self:UpdateTrayText()
+  if GameTooltip and not ns.Compat.IsGamepadMode() then
+    self:ShowSendRuleTooltip(btn, rule)
+  end
+end
+
+function Panel:OnQuickAttachLeave(btn)
+  if btn and btn.pmHoverTip and self.hoverTip == btn.pmHoverTip then
+    self.hoverTip = nil
+    self:UpdateTrayText()
+  end
+  if GameTooltip then GameTooltip:Hide() end
+end
+
+function Panel:OpenQuickAttachSettings()
+  if ns.Settings and ns.Settings.OpenQuickAttach then
+    ns.Settings:OpenQuickAttach(true)
+  end
+end
+
+function Panel:RunQuickAttachButton(btn)
+  local id = btn and btn.pmRuleId
+  if not id then return end
+  self.hoverTip = nil
+  if GameTooltip then GameTooltip:Hide() end
+  if id == "clear" then
+    ns.Send:ClearAttachments()
+    self:SetSendFeedback(ns.L("sendClearedMsg"), false)
+    self:Refresh()
+    return
+  end
+  local added, msg, warn = ns.Send:RunSendRule(id)
+  self:SetSendFeedback(msg, warn)
+  self:Refresh()
+end
+
+-- Rebuilds the dynamic Quick Attach button pool (built-ins + up to 5 custom rules + Clear).
+function Panel:ConfigureQuickAttachButtons(sr)
+  if not (sr and sr.attachBtns) then return end
+  local list = ns.GetSendRuleList()
+  local descs = {}
+  for i = 1, #list do descs[#descs + 1] = list[i] end
+  descs[#descs + 1] = {
+    id = "clear", kind = "clear", label = ns.L("sendAttachClear"),
+    icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up", route = { mode = "none" },
+  }
+  for i, b in ipairs(sr.attachBtns) do
+    local d = descs[i]
+    if d then
+      b.pmRule = d
+      b.pmRuleId = d.id
+      b:SetText(ns.Compat.IconMarkup(d.icon, 19))
+      if d.kind == "clear" then
+        b.dot:Hide()
+      else
+        local res = ns.ResolveSendRuleRecipient(d.route)
+        if d.route and d.route.mode ~= "none" and res.ok then
+          local r, g, bl = ns.Compat.ClassColorRGB(res.class)
+          b.dot:SetColorTexture(r, g, bl, 1)
+          b.dot:Show()
+        else
+          b.dot:Hide()
+        end
+      end
+      b:Show()
+    else
+      b.pmRule = nil
+      b.pmRuleId = nil
+      b:Hide()
+      if b.dot then b.dot:Hide() end
+    end
+  end
+  sr.attachCount = #descs
+end
+
 local TO_PAGE_SIZE = 6
 
 function Panel:PopulateToDropdown()
@@ -1673,6 +1895,9 @@ local function buildSendPanes(leftPane, rightPane)
   toBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 60, -2)
   toBox:SetPoint("TOPRIGHT", toDropBtn, "TOPLEFT", -2, 0)
   ui.toEdit = toEdit
+  toEdit:HookScript("OnTextChanged", function()
+    if not Panel._settingTo then Panel.toAuto = false end
+  end)
 
   -- Floating To: Alts & Contacts Dropdown (parented directly to UIParent on DIALOG strata so
   -- PadMailPanel's SetToplevel(true) or a full-screen catcher can NEVER intercept row clicks;
@@ -1727,10 +1952,10 @@ local function buildSendPanes(leftPane, rightPane)
         Panel:PopulateToDropdown()
         ns.Compat.PlaySound("click")
       else
-        ui.toEdit:SetText(selfBtn.pmContactName)
+        Panel:SetSendTo(selfBtn.pmContactName, false)
         if type(ui.toEdit.SetCursorPosition) == "function" then pcall(ui.toEdit.SetCursorPosition, ui.toEdit, 0) end
         ns.Compat.PlaySound("click")
-        Panel.sendFeedback = ns.L("sendRecipientSet", selfBtn.pmContactName)
+        Panel:SetSendFeedback(ns.L("sendRecipientSet", selfBtn.pmContactName), false)
         Panel:ToggleToDropdown(false)
         Panel:UpdateTrayText()
       end
@@ -1823,6 +2048,9 @@ local function buildSendPanes(leftPane, rightPane)
   subjBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 60, -31)
   subjBox:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", 0, -31)
   ui.subjEdit = subjEdit
+  subjEdit:HookScript("OnTextChanged", function()
+    if not Panel._settingSubj then Panel.subjAuto = false end
+  end)
 
   local bodyBox, bodyEdit = makeEditBox(leftPane, 76, true)
   bodyBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 0, -60)
@@ -1930,36 +2158,54 @@ local function buildSendPanes(leftPane, rightPane)
   ui.goldDisplay:SetPoint("RIGHT", ui.modeBtn, "LEFT", -6, 0)
   ui.goldDisplay:SetJustifyH("LEFT")
 
-  -- RIGHT: Quick Attach (with icons) + Send by Profession (8 auto-routed tiles + live banner) + Quick Gold
+  -- RIGHT: Dynamic Quick Attach rules (Lockboxes/Trade/BoE/Consumables + custom rules + Clear) + gear
   rightPane.attachHead = makeSection(rightPane, ns.L("sendAttachHeader"))
-  local function runQuickAttach(cat)
-    local _, m = ns.Send:AttachCategory(cat)
-    if ui.subjEdit:GetText() == "" then
-      local first = ns.Send:FirstAttachmentName()
-      if first then ui.subjEdit:SetText(first) end
-    end
-    Panel.sendFeedback = m
-    Panel:Refresh()
+  rightPane.attachHead.rule:SetPoint("RIGHT", rightPane.attachHead, "RIGHT", -20, 0)
+
+  local okG, gear = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
+  if not okG or type(gear) ~= "table" then gear = CreateFrame("Button", nil, rightPane) end
+  gear:SetSize(17, 17)
+  if type(gear.SetBackdrop) == "function" then
+    gear:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    gear:SetBackdropColor(0.14, 0.11, 0.08, 0.98)
+    gear:SetBackdropBorderColor(0.56, 0.43, 0.22, 1)
   end
-  local attachDefs = {
-    { labelKey = "sendAttachTrade",  tipKey = "sendAttachTradeTip",  icon = "Interface\\Icons\\INV_Misc_Bag_10_Blue", fn = function() runQuickAttach("trade") end },
-    { labelKey = "sendAttachBoE",    tipKey = "sendAttachBoETip",    icon = "Interface\\Icons\\INV_Chest_Chain_05",   fn = function() runQuickAttach("boe") end },
-    { labelKey = "sendAttachConsum", tipKey = "sendAttachConsumTip", icon = "Interface\\Icons\\INV_Potion_54",        fn = function() runQuickAttach("consumable") end },
-    { labelKey = "sendAttachClear",  tipKey = "sendAttachClearTip",  icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up",
-      fn = function()
-        ns.Send:ClearAttachments()
-        Panel.sendFeedback = ns.L("sendClearedMsg")
-        Panel:Refresh()
-      end },
-  }
+  gear.ico = gear:CreateTexture(nil, "ARTWORK")
+  gear.ico:SetSize(13, 13)
+  gear.ico:SetPoint("CENTER", 0, 0)
+  gear.ico:SetTexture("Interface\\Icons\\Trade_Engineering")
+  gear.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  gear:SetPoint("TOPRIGHT", rightPane.attachHead, "TOPRIGHT", 0, 2)
+  gear.pmHideFocusGlyph = true
+  gear:SetScript("OnClick", function()
+    Panel.hoverTip = nil
+    if GameTooltip then GameTooltip:Hide() end
+    Panel:OpenQuickAttachSettings()
+    ns.Compat.PlaySound("click")
+  end)
+  gear:SetScript("OnEnter", function(selfBtn) Panel:OnSendGearEnter(selfBtn) end)
+  gear:SetScript("OnLeave", function(selfBtn) Panel:OnSendGearLeave(selfBtn) end)
+  gear:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  rightPane.attachGear = gear
+
   rightPane.attachBtns = {}
-  for i, d in ipairs(attachDefs) do
-    local b = makeWoWButton(rightPane, 126, 26, ns.L(d.labelKey), d.fn)
-    b.pmLabelKey = d.labelKey
-    b.pmTipKey = d.tipKey
-    b.pmIconPath = d.icon
+  for i = 1, 10 do
+    local b = makeWoWButton(rightPane, 50, 26, "", function(selfBtn)
+      Panel:RunQuickAttachButton(selfBtn)
+    end)
+    b.pmHideFocusGlyph = true
+    b.dot = b:CreateTexture(nil, "OVERLAY")
+    b.dot:SetSize(7, 7)
+    b.dot:SetPoint("TOPRIGHT", 1, 3)
+    b.dot:Hide()
+    b:HookScript("OnEnter", function(selfBtn) Panel:OnQuickAttachEnter(selfBtn) end)
+    b:HookScript("OnLeave", function(selfBtn) Panel:OnQuickAttachLeave(selfBtn) end)
+    b:Hide()
     rightPane.attachBtns[i] = b
   end
+  rightPane.attachCount = 0
 
   rightPane.profHead = makeSection(rightPane, ns.L("secSendByProf"))
   rightPane.profTiles = {}
@@ -2030,29 +2276,10 @@ local function buildSendPanes(leftPane, rightPane)
       end
     end)
     tile:SetScript("OnClick", function(selfBtn)
-      local route = ns.ResolveProfessionRecipient(selfBtn.pmProfKey)
-      local pName = ns.L(prof.labelKey)
-      if not route.recipient then
-        ns.Compat.PlaySound("warn")
-        Panel.sendFeedback = route.isSelfOverride
-          and ns.L("profBannerSelfOvr", route.overrideName or "")
-          or ns.L("profNoAltMsg", pName)
-        updateProfBanner(selfBtn.pmProfKey)
-        Panel:UpdateTrayText()
-        return
-      end
-      ui.toEdit:SetText(route.recipient)
-      local added = ns.Send:AttachProfession(selfBtn.pmProfKey)
-      if ui.subjEdit:GetText() == "" then
-        local first = ns.Send:FirstAttachmentName()
-        if first then ui.subjEdit:SetText(first) end
-      end
-      if added > 0 then
-        Panel.sendFeedback = ns.L("profAttachedMsg", added, pName, route.recipient)
-      else
-        ns.Compat.PlaySound("click")
-        Panel.sendFeedback = ns.L("profNoItemsToAlt", route.recipient, pName)
-      end
+      Panel.hoverTip = nil
+      if GameTooltip then GameTooltip:Hide() end
+      local added, msg, warn = ns.Send:RunProfessionTile(selfBtn.pmProfKey)
+      Panel:SetSendFeedback(msg, warn)
       updateProfBanner(selfBtn.pmProfKey)
       Panel:Refresh()
     end)
@@ -2355,16 +2582,23 @@ function Panel:LayoutPanes()
     sr.attachHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, 0)
 
     local aGapX = 4
-    local aCount = #sr.attachBtns
-    local aW = math.floor((rw - aGapX * (aCount - 1)) / aCount)
-    local aRem = rw - (aW * aCount + aGapX * (aCount - 1))
+    local aCount = math.max(1, tonumber(sr.attachCount) or 4)
+    local aRows = (aCount <= 5) and 1 or 2
+    local perRow = (aRows == 1) and aCount or math.ceil(aCount / 2)
     for i, b in ipairs(sr.attachBtns) do
-      b:ClearAllPoints()
-      b:SetSize(aW + (i == aCount and aRem or 0), 26)
-      b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", (i - 1) * (aW + aGapX), -4)
+      if i <= aCount then
+        local rowIdx = (i <= perRow) and 0 or 1
+        local posInRow = (rowIdx == 0) and i or (i - perRow)
+        local rowCount = (rowIdx == 0) and perRow or (aCount - perRow)
+        local aW = math.floor((rw - aGapX * (rowCount - 1)) / rowCount)
+        local aRem = rw - (aW * rowCount + aGapX * (rowCount - 1))
+        b:ClearAllPoints()
+        b:SetSize(aW + (posInRow == rowCount and aRem or 0), 26)
+        b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", (posInRow - 1) * (aW + aGapX), -(4 + rowIdx * 30))
+      end
     end
 
-    local profTopY = -(16 + 4 + 26 + 8)
+    local profTopY = -(16 + 4 + aRows * 26 + (aRows - 1) * 4 + 8)
     sr.profHead:ClearAllPoints()
     sr.profHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, profTopY)
     sr.profHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, profTopY)
@@ -2941,7 +3175,11 @@ function Panel:UpdateTrayText()
     self.tray.status:SetTextColor(0.92, 0.88, 0.78)
   elseif self.activeTab == "send" then
     self.tray.status:SetText(self.sendFeedback or "")
-    self.tray.status:SetTextColor(0.75, 0.92, 0.78)
+    if self.sendFeedbackWarn then
+      self.tray.status:SetTextColor(unpack(COLOR.amber))
+    else
+      self.tray.status:SetTextColor(0.75, 0.92, 0.78)
+    end
   elseif self.activeTab == "search" then
     self.tray.status:SetText(ns.Compat.ShouldShowMouseHints() and ns.L("hintMouseSearch") or "")
     self.tray.status:SetTextColor(unpack(COLOR.muted))
@@ -3282,16 +3520,13 @@ function Panel:Refresh()
     ui.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
   end
 
-  -- Send Mail Right: Quick Attach (with icons), Send by Profession (8 tiles + banner), Quick Gold
+  -- Send Mail Right: Dynamic Quick Attach rules + Send by Profession tiles/banner + Quick Gold
   local sr = self.sendRight
   sr.attachHead.label:SetText(ns.L("sendAttachHeader"))
+  self:ConfigureQuickAttachButtons(sr)
+  self:LayoutPanes()
   sr.profHead.label:SetText(ns.L("secSendByProf"))
   sr.goldHead.label:SetText(ns.L("sendGoldHeader"))
-
-  for _, b in ipairs(sr.attachBtns) do
-    b:SetText(b.pmIconPath and ns.Compat.IconMarkup(b.pmIconPath, 19) or ns.L(b.pmLabelKey))
-    b.pmTip = ns.L(b.pmLabelKey) .. " — " .. ns.L(b.pmTipKey)
-  end
 
   for _, tile in ipairs(sr.profTiles) do
     local prof = ns.PROFESSION_BY_KEY[tile.pmProfKey]
@@ -3496,7 +3731,9 @@ function Panel:ShowForMailbox()
   if not self.frame then self:Create() end
   self.showingBlizzard = false
   showReturnButton(false)
-  self.sendFeedback = nil
+  self:SetSendFeedback(nil, false)
+  self.toAuto = false
+  self.subjAuto = false
   self.cleanArmedUntil = 0
   self.inboxPageNum = 1
   if ns.Reader and ns.Reader:IsOpen() then ns.Reader:Close() end

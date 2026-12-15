@@ -243,7 +243,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "Inscription recipes",
    "demoKwRecipes": "pattern, plans, formula, technique",
    "demoKwCloth": "cloth, mageweave, silk, bolt",
-   "qaRogueName": "Rogue"
+   "qaRogueName": "Rogue",
+   "qaErrNoSpecific": "Choose a specific alt or switch to Auto-route."
   },
   "plPL": {
    "tabInbox": "Skrzynka",
@@ -441,7 +442,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "Przepisy Inskrypcji",
    "demoKwRecipes": "wzór, plan, formuła, technika",
    "demoKwCloth": "tkanina, sztuka, jedwab",
-   "qaRogueName": "Złodziej"
+   "qaRogueName": "Złodziej",
+   "qaErrNoSpecific": "Wybierz konkretnego alta lub przełącz na Auto-adresowanie."
   },
   "deDE": {
    "tabInbox": "Posteingang",
@@ -639,7 +641,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "Inschriften-Rezepte",
    "demoKwRecipes": "muster, formel, bauplan, technik",
    "demoKwCloth": "stoff, ballen, seide",
-   "qaRogueName": "Schurke"
+   "qaRogueName": "Schurke",
+   "qaErrNoSpecific": "Wähle einen bestimmten Twink oder wechsle auf Auto-Routing."
   },
   "frFR": {
    "tabInbox": "Réception",
@@ -837,7 +840,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "Recettes de calligraphie",
    "demoKwRecipes": "patron, formule, plan, technique",
    "demoKwCloth": "étoffe, rouleau, soie",
-   "qaRogueName": "Voleur"
+   "qaRogueName": "Voleur",
+   "qaErrNoSpecific": "Choisissez un reroll précis ou passez en Auto-routage."
   },
   "esES": {
    "tabInbox": "Buzón",
@@ -1035,7 +1039,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "Recetas de inscripción",
    "demoKwRecipes": "patrón, fórmula, plano, técnica",
    "demoKwCloth": "tela, rollo, seda",
-   "qaRogueName": "Pícaro"
+   "qaRogueName": "Pícaro",
+   "qaErrNoSpecific": "Elige un alter concreto o cambia a Auto-enrutar."
   },
   "ptBR": {
    "tabInbox": "Entrada",
@@ -1233,7 +1238,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "Receitas de Escrivania",
    "demoKwRecipes": "molde, fórmula, projeto, técnica",
    "demoKwCloth": "tecido, rolo, seda",
-   "qaRogueName": "Ladino"
+   "qaRogueName": "Ladino",
+   "qaErrNoSpecific": "Escolha um alt específico ou mude para Roteamento automático."
   },
   "itIT": {
    "tabInbox": "Posta",
@@ -1431,7 +1437,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "Ricette di Runografia",
    "demoKwRecipes": "modello, formula, progetto, tecnica",
    "demoKwCloth": "stoffa, rotolo, seta",
-   "qaRogueName": "Ladro"
+   "qaRogueName": "Ladro",
+   "qaErrNoSpecific": "Scegli un alt specifico o passa ad Auto-instradamento."
   },
   "ruRU": {
    "tabInbox": "Входящие",
@@ -1629,7 +1636,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "Рецепты начертания",
    "demoKwRecipes": "выкройка, формула, чертёж, техника",
    "demoKwCloth": "ткань, рулон, шёлк",
-   "qaRogueName": "Разбойник"
+   "qaRogueName": "Разбойник",
+   "qaErrNoSpecific": "Выберите конкретного альта или переключитесь на Авто-маршрут."
   },
   "koKR": {
    "tabInbox": "받은편지",
@@ -1827,7 +1835,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "주문각인 도안",
    "demoKwRecipes": "도안, 주문식, 설계도, 기법",
    "demoKwCloth": "천, 두루마리, 비단",
-   "qaRogueName": "도적"
+   "qaRogueName": "도적",
+   "qaErrNoSpecific": "특정 부캐를 선택하거나 자동 라우팅으로 전환하세요."
   },
   "zhCN": {
    "tabInbox": "收件箱",
@@ -2025,7 +2034,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "铭文配方",
    "demoKwRecipes": "图样, 公式, 设计图, 工艺",
    "demoKwCloth": "布, 卷, 丝绸",
-   "qaRogueName": "潜行者"
+   "qaRogueName": "潜行者",
+   "qaErrNoSpecific": "请选择指定小号，或切换到自动路由。"
   },
   "zhTW": {
    "tabInbox": "收件匣",
@@ -2223,7 +2233,8 @@ window.PADMAIL_I18N = {
    "demoRuleRecipesSubject": "銘文配方",
    "demoKwRecipes": "圖樣, 公式, 設計圖, 工藝",
    "demoKwCloth": "布, 捲, 絲綢",
-   "qaRogueName": "盜賊"
+   "qaRogueName": "盜賊",
+   "qaErrNoSpecific": "請選擇指定分身，或切換為自動路由。"
   }
  },
  "ITEMS": {

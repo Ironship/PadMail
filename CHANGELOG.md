@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.0
+
+- **Quick Attach Rules — Built-in Lockboxes + Custom Sending Rules**:
+  - Added a built-in **Lockboxes** Quick Attach rule that finds lockboxes and junkboxes in bags (explicit item ID allowlist + conservative localized name-stem fallback for miscellaneous items, cached per item ID) and auto-addresses the mail to your most recently seen **Rogue alt** on the current realm, with a localized default Subject (`Lockboxes`).
+  - Added up to **5 custom sending rules** with label, 12-icon palette, up to 6 name keywords, item-type chips (Any / Consumable / Trade Goods / Recipe / Gem / Equipment / Container / Misc / Quest), minimum quality, live bag-match preview, optional recipient routing (`Leave To:`, auto-route to Rogue or any of 9 professions, or a specific contact) and optional `Subject if empty`.
+  - Rules are stored per realm (`PadMailDB.sendRules[realmKey]`), validated (label, criteria, keyword/rule limits, non-empty specific recipient, self-mail blocked) and managed with double-confirm delete; built-in Lockboxes routing/Subject are editable and can be reset to defaults.
+  - `Reset defaults` preserves custom rules and resets the built-in Lockboxes configuration for every realm.
+- **Send Mail — Dynamic Quick Attach Bar & Smarter Routing**:
+  - Quick Attach bar now renders dynamically: `Lockboxes`, `Trade`, `BoE Gear`, `Consumables`, custom rules, then `Clear` (always last) — 1–5 buttons in one row, 6–10 in two balanced rows, with colored class dots for resolved routes, rich tooltips (destination, bag match count, criteria summary, action hint) and a gear button that jumps straight to `Settings → Mail Routing → Quick Attach`.
+  - Shared send-rule engine handles safe source switching across rules and profession tiles: prechecks bag matches before changing anything, clears previous attachments and auto-Subject only when switching to a different/unresolved recipient, never overwrites a manually typed Subject, clears only auto-filled `To:` when a route cannot be resolved (still attaching with an amber warning), and fills Subject from the rule template or first attachment.
+  - Profession tiles now use the same source-switching engine; Quick Attach and tile feedback in the tray turns amber for warnings/errors (no matches, unresolved route, full bags).
+- **Settings — Mail Routing Sub-tabs & Rule Editor**:
+  - Right pane now has **Mail Routing** with segmented **Professions** / **Quick Attach** sub-tabs. Professions keeps the master override toggle and compressed 9 profession rows; Quick Attach lists all editable/fixed rules with routing tags, `+ New rule`, custom counter (`n / 5 custom`) and a hint.
+  - Added the rule editor popup (`DIALOG` strata, `UISpecialFrames`, gamepad-navigable, combat-safe auto-close): read-only smart preset info + routing/Subject/Reset for built-in Lockboxes; full editing controls with inline validation for custom rules.
+  - Standalone `/pm` window shares the same sub-tabs and editor; popups close on subtab switch, tab switch, window close, combat or `PAD2`.
+- **Localization**:
+  - Added 111 `qa*` strings translated across all 11 locales (enUS, plPL, deDE, frFR, esES, ptBR, itIT, ruRU, koKR, zhCN, zhTW) and synced the v0.6 design mock i18n data.
+- **Docs & Verification**:
+  - Updated the v0.6 Quick Attach design document with implementation notes/deviations (lockbox name fallback without tooltip scan, cyclic route pickers, editor layout).
+
 ## 0.5.7
 
 - **Global Search Tab (4th Side Tab: Inbox | Send Mail | Global Search | Settings)**:
