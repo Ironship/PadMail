@@ -1,0 +1,2418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PadMail — Quick Attach &amp; Sending Rules (UI Mock)</title>
+<style>
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --gold: #ffd54f;
+    --gold2: #e2be68;
+    --cream: #f4ead5;
+    --muted: #c8bca6;
+    --ink: #2e1a08;
+    --green: #5ceb6b;
+    --amber: #ffad2e;
+    --red: #f5564f;
+    --blue: #5b9be6;
+  }
+  html, body { min-height: 100%; }
+  body {
+    font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+    color: var(--cream);
+    background: radial-gradient(1100px 560px at 50% 0%, #221b14 0%, #120f0c 58%, #0a0807 100%);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+  img { display: block; }
+  .hidden { display: none !important; }
+
+  /* ============ DEMO TOOLBAR (outside WoW window) ============ */
+  .demo-bar {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 14px 16px 2px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+  }
+  .demo-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--gold);
+    text-shadow: 0 1px 2px #000;
+    letter-spacing: .02em;
+  }
+  .demo-title .logo { color: #fff3cf; }
+  .demo-title em {
+    font-style: normal;
+    font-weight: 400;
+    font-size: 11px;
+    color: #9d907b;
+    margin-left: 6px;
+  }
+  .demo-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .demo-actions button {
+    height: 27px;
+    padding: 0 11px;
+    border-radius: 14px;
+    background: #231c15;
+    border: 1px solid #5e4a2e;
+    color: #e8d7b4;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .12s, border-color .12s, color .12s;
+  }
+  .demo-actions button:hover { background: #35291b; border-color: #e4ba4e; color: #fff3cf; }
+  .demo-actions button.ghost { background: transparent; color: #9d907b; }
+  .demo-note { font-size: 11px; color: #8f8472; text-align: center; }
+
+  /* ============ STAGE / WOW WINDOW ============ */
+  .stage { display: flex; justify-content: center; padding: 14px 20px 28px 56px; }
+  .win-area { position: relative; width: 724px; }
+
+  .wow-win {
+    position: relative;
+    width: 724px;
+    height: 474px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, #272018 0%, #1c1611 16%, #18130f 86%, #130f0c 100%);
+    box-shadow:
+      inset 0 0 0 2px #b38f45,
+      inset 0 0 0 3px #4f3b16,
+      inset 0 0 0 4px #241b12,
+      inset 0 0 26px rgba(0, 0, 0, .72),
+      0 0 16px rgba(242, 196, 72, .13),
+      0 14px 36px rgba(0, 0, 0, .82);
+    user-select: none;
+  }
+  .titlebar {
+    position: absolute;
+    top: 3px; left: 48px; right: 44px;
+    height: 25px;
+    border-radius: 4px 4px 2px 2px;
+    background: linear-gradient(180deg, #3c3024 0%, #231c15 100%);
+    border-bottom: 1px solid #4e3f2b;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 4;
+  }
+  .titlebar span {
+    font-size: 13.5px; font-weight: 700; color: var(--gold);
+    text-shadow: 0 1px 2px #000; letter-spacing: .01em;
+  }
+  .portrait {
+    position: absolute; top: -6px; left: -6px;
+    width: 54px; height: 54px; border-radius: 50%;
+    background: #241b11;
+    border: 3px solid #9d8048;
+    box-shadow: inset 0 0 6px rgba(0, 0, 0, .85), 0 2px 6px rgba(0, 0, 0, .75);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 6; overflow: hidden;
+  }
+  .portrait img { width: 40px; height: 40px; border-radius: 50%; border: 1px solid #5a431f; }
+
+  /* Baganator-style left icon tabs (protruding) */
+  .side-tab {
+    position: absolute;
+    right: calc(100% - 2px);
+    width: 36px; height: 36px;
+    border-radius: 5px 0 0 5px;
+    background: linear-gradient(180deg, #2a2118 0%, #17120e 100%);
+    border: 1.5px solid #6b5636;
+    border-right: none;
+    box-shadow: -2px 2px 5px rgba(0, 0, 0, .45);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    z-index: 3;
+    padding: 0;
+  }
+  .side-tab img { width: 21px; height: 21px; border-radius: 2px; opacity: .78; border: 1px solid #3d2f1e; }
+  .side-tab[data-tab="inbox"]    { --tab-top: 83px; }
+  .side-tab[data-tab="send"]     { --tab-top: 127px; }
+  .side-tab[data-tab="search"]   { --tab-top: 171px; }
+  .side-tab[data-tab="settings"] { --tab-top: 215px; }
+  .side-tab { top: var(--tab-top); }
+  .side-tab.disabled { opacity: .48; cursor: default; }
+  .side-tab.active {
+    width: 42px; height: 38px;
+    top: calc(var(--tab-top) - 1px);
+    background: linear-gradient(180deg, #4d3618 0%, #2f2110 100%);
+    border-color: #ffd240;
+    border-right: none;
+    box-shadow: -2px 0 9px rgba(255, 204, 64, .35), inset 0 0 8px rgba(255, 218, 92, .18);
+    opacity: 1;
+  }
+  .side-tab.active img { width: 23px; height: 23px; opacity: 1; border-color: #6b5023; }
+  .side-tab.active::before {
+    content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 3px;
+    background: linear-gradient(180deg, #ffe07a, #ffb52e); border-radius: 2px 0 0 2px;
+    box-shadow: 0 0 6px rgba(255, 216, 100, .7);
+  }
+  .tab-key { position: absolute; font-size: 11px; font-weight: 800; color: #d8bd7c; text-shadow: 0 1px 2px #000; pointer-events: none; z-index: 3; }
+  .tab-key.lb { top: 64px; left: -30px; }
+  .tab-key.rb { top: 257px; left: -30px; }
+
+  .view { position: absolute; inset: 0; }
+
+  /* Parchment panes */
+  .pane {
+    position: absolute;
+    border-radius: 4px;
+    border: 1px solid #4d3c26;
+    box-shadow: inset 0 2px 8px rgba(34, 20, 6, .65), 0 0 0 1px rgba(20, 14, 8, .65);
+    background:
+      radial-gradient(ellipse at 25% 12%, rgba(242, 218, 164, .34), transparent 60%),
+      radial-gradient(ellipse at 85% 92%, rgba(88, 54, 18, .22), transparent 55%),
+      linear-gradient(180deg, #c9a66b 0%, #b69358 52%, #a07d45 100%);
+  }
+  /* 1px pane border + 6px inset = 7px from the outer pane, matching the addon's makeInner() geometry:
+     Send 398x352 + 268x352, Settings 344x352 + 322x352. */
+  .pane-inner { position: absolute; inset: 6px; }
+  .send-left    { left: 10px;  top: 64px; width: 412px; height: 366px; }
+  .send-right   { left: 432px; top: 64px; width: 282px; height: 366px; }
+  .settings-left  { left: 10px;  top: 64px; width: 358px; height: 366px; }
+  .settings-right { left: 378px; top: 64px; width: 336px; height: 366px; }
+
+  /* Section headers on parchment */
+  .sec-head { display: flex; align-items: center; gap: 6px; height: 15px; }
+  .sec-head .lbl {
+    font-size: 10.5px; font-weight: 800; letter-spacing: .055em;
+    color: #3a220a; text-shadow: 0 1px 0 rgba(255, 234, 184, .45);
+    white-space: nowrap;
+  }
+  .sec-head .line { flex: 1; height: 1px; background: rgba(74, 48, 22, .50); }
+
+  /* ============ SEND LEFT (COMPOSE) ============ */
+  .c-lbl {
+    position: absolute; width: 52px; text-align: right;
+    font-size: 11.5px; font-weight: 700; color: #2f1b07;
+    text-shadow: 0 1px 0 rgba(255, 236, 190, .35);
+  }
+  .editbox {
+    position: absolute; height: 24px; border-radius: 3px;
+    background: linear-gradient(180deg, #100c09 0%, #1a140e 100%);
+    border: 1px solid #6b5430;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, .75);
+    color: #f6efe0; font-size: 12px; padding: 0 8px;
+    display: flex; align-items: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .dd-btn {
+    position: absolute; width: 24px; height: 24px; border-radius: 2px;
+    background: linear-gradient(180deg, #9c261c 0%, #74150e 50%, #4b0c07 100%);
+    border: 1px solid #a98852;
+    box-shadow: inset 0 1px 0 rgba(255, 205, 160, .28), 0 1px 2px rgba(0, 0, 0, .65);
+    color: #ffd966; font-size: 10px; display: flex; align-items: center; justify-content: center;
+  }
+  .postage {
+    position: absolute; left: 284px; right: 0; top: 2px; height: 24px;
+    display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+    font-size: 11px; font-weight: 700; color: #2f1b07;
+    white-space: nowrap;
+  }
+  .postage img { width: 14px; height: 14px; border: 1px solid #5c4522; border-radius: 2px; }
+  .body-box {
+    position: absolute; left: 0; right: 0; top: 60px; height: 76px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, rgba(40, 28, 16, .22), rgba(255, 244, 218, .20));
+    border: 1px solid rgba(74, 48, 22, .58);
+    box-shadow: inset 0 1px 4px rgba(40, 24, 8, .28);
+    padding: 6px 8px; font-size: 11.5px; color: #2c1a08;
+  }
+  .att-head {
+    position: absolute; left: 0; right: 0; top: 143px;
+  }
+  .att-head .pad-inline {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 15px; height: 15px; border-radius: 8px;
+    background: #232120; border: 1.5px solid #65c95d; color: #c4f7bf;
+    font-size: 9px; font-weight: 800; line-height: 1; vertical-align: -2px;
+    text-shadow: none; letter-spacing: 0;
+  }
+  .att-grid {
+    position: absolute; left: 1px; top: 165px;
+    display: grid; grid-template-columns: repeat(6, 50px); grid-auto-rows: 50px;
+    column-gap: 19px; row-gap: 8px;
+  }
+  .att-slot {
+    position: relative; width: 50px; height: 50px; border-radius: 3px;
+    background: rgba(34, 24, 12, .50);
+    border: 2px solid rgba(88, 66, 36, .68);
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, .35);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .att-slot.filled {
+    background: linear-gradient(180deg, #1c140c 0%, #0f0a06 100%);
+    border-color: #8c6f42;
+    box-shadow: inset 0 0 5px rgba(0, 0, 0, .8), 0 1px 2px rgba(0, 0, 0, .5);
+    cursor: pointer;
+  }
+  .att-slot.filled:hover { border-color: #ffd854; box-shadow: 0 0 7px rgba(255, 216, 84, .55), inset 0 0 5px rgba(0, 0, 0, .8); }
+  .att-slot.filled.q2 { border-color: #1eff00; }
+  .att-slot.filled.q3 { border-color: #1e8fff; }
+  .att-slot.filled.q4 { border-color: #b048f8; }
+  .att-slot img { width: 42px; height: 42px; border-radius: 2px; pointer-events: none; }
+  .att-slot .stack {
+    position: absolute; right: 3px; bottom: 1px;
+    font-size: 10.5px; font-weight: 800; color: #fff;
+    text-shadow: 0 1px 2px #000, 1px 0 1px #000, -1px 0 1px #000;
+    pointer-events: none;
+  }
+  .send-foot {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 32px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #1b1510 0%, #120e0a 100%);
+    border: 1px solid #4f3d26;
+    box-shadow: inset 0 1px 0 rgba(255, 214, 140, .06), 0 1px 2px rgba(0, 0, 0, .35);
+    display: flex; align-items: center; padding: 0 5px 0 8px; gap: 6px;
+  }
+  .gold-display {
+    flex: 1; min-width: 0; font-size: 11px; white-space: nowrap; overflow: hidden;
+    text-shadow: 0 1px 2px #000;
+  }
+  .gold-display .lbl { color: #e2be68; font-weight: 700; }
+  .foot-btns { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .c-g { color: #ffd700; font-weight: 700; }
+  .c-s { color: #d0d4dc; font-weight: 700; }
+  .c-c { color: #e09963; font-weight: 700; }
+  .coin-dot {
+    display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: -1px;
+    border: 1px solid rgba(0, 0, 0, .7);
+  }
+  .coin-dot.gold { background: radial-gradient(circle at 35% 30%, #fff3a1, #e0a61c 70%, #8f6200); }
+  .coin-dot.silver { background: radial-gradient(circle at 35% 30%, #ffffff, #aeb6be 70%, #636b73); }
+  .coin-dot.copper { background: radial-gradient(circle at 35% 30%, #f5b98e, #bd6a38 70%, #6e3714); }
+
+  /* ============ WOW BUTTONS & PAD GLYPHS ============ */
+  .wow-btn {
+    height: 24px; padding: 0 10px; border-radius: 3px;
+    background: linear-gradient(180deg, #a3271c 0%, #7a160f 48%, #4f0c08 100%);
+    border: 1px solid #a98852;
+    box-shadow: inset 0 1px 0 rgba(255, 205, 160, .32), inset 0 -1px 0 rgba(0, 0, 0, .4), 0 1px 2px rgba(0, 0, 0, .72);
+    color: #ffd966; font-size: 11.5px; font-weight: 700; text-shadow: 0 1px 2px #000;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap; cursor: pointer; outline: none;
+  }
+  .wow-btn:hover { filter: brightness(1.12); border-color: #ffd854; }
+  .wow-btn:active { transform: translateY(1px); }
+  .wow-btn.primary { border-color: #ffd854; box-shadow: inset 0 1px 0 rgba(255, 205, 160, .35), 0 0 8px rgba(255, 204, 64, .32); }
+  .wow-btn.disabled { opacity: .45; cursor: default; filter: none; pointer-events: none; }
+  .wow-btn.icon-only { padding: 0; }
+  .wow-btn.ghost {
+    background: linear-gradient(180deg, #2b2118 0%, #1a140e 100%);
+    border-color: #6b5636; color: #e8c877;
+  }
+  .wow-btn.danger {
+    background: linear-gradient(180deg, #3a1713 0%, #24100d 100%);
+    border-color: #7e4438; color: #ffb1a4;
+  }
+  .wow-btn.danger:hover { border-color: #ff7a6a; color: #ffe0da; }
+  .wow-btn.danger.armed {
+    background: linear-gradient(180deg, #8a1d15 0%, #5c110b 100%);
+    border-color: #ff8a7a; color: #fff2ee;
+    box-shadow: 0 0 8px rgba(255, 90, 70, .45);
+  }
+  .pad-pill {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 23px; height: 23px; padding: 0 5px;
+    border-radius: 12px; font-size: 12px; font-weight: 800; color: #fff;
+    background: #232120; border: 2px solid #b5ab9c;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .85); line-height: 1;
+    text-shadow: 0 1px 1px #000; flex-shrink: 0;
+  }
+  .pad-pill.sm { min-width: 20px; height: 20px; font-size: 11px; border-width: 1.5px; padding: 0 4px; }
+  .pad-pill.a { border-color: #65c95d; color: #c4f7bf; }
+  .pad-pill.b { border-color: #df5b52; color: #ffc7c2; }
+  .pad-pill.x { border-color: #5b9be6; color: #c4e0ff; }
+  .pad-pill.y { border-color: #e6bf4d; color: #fff2ba; }
+  .pad-pill.sh { border-radius: 5px; min-width: 28px; height: 22px; font-size: 11px; padding: 0 5px; border-color: #c2b49a; color: var(--cream); }
+
+  /* ============ SEND RIGHT (QUICK ATTACH + PROFESSIONS + GOLD) ============ */
+  .send-right-inner { position: absolute; inset: 0; }
+  .qa-head { position: absolute; left: 0; right: 0; top: 0; }
+  .qa-head .line { margin-right: 20px; }
+  .gear-btn {
+    position: absolute; right: 0; top: -2px;
+    width: 17px; height: 17px; padding: 0; border-radius: 2px;
+    background: linear-gradient(180deg, #2e2418 0%, #1b140e 100%);
+    border: 1px solid #8a6c38;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .55);
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .gear-btn img { width: 13px; height: 13px; border-radius: 1px; }
+  .gear-btn:hover { border-color: #ffd854; box-shadow: 0 0 6px rgba(255, 216, 84, .55); }
+  .qa-btn {
+    position: absolute; height: 26px; padding: 0;
+    border-radius: 3px;
+  }
+  .qa-btn .qa-ico { width: 19px; height: 19px; border-radius: 2px; border: 1px solid rgba(0, 0, 0, .55); pointer-events: none; }
+  .qa-btn .qa-x {
+    width: 15px; height: 15px; position: relative; display: block; pointer-events: none;
+  }
+  .qa-btn .qa-x::before, .qa-btn .qa-x::after {
+    content: ""; position: absolute; left: 6px; top: -1px; width: 3px; height: 17px; border-radius: 1px;
+    background: linear-gradient(180deg, #ffe48a, #ff9a6a);
+    box-shadow: 0 0 3px rgba(0, 0, 0, .8);
+  }
+  .qa-btn .qa-x::before { transform: rotate(45deg); }
+  .qa-btn .qa-x::after { transform: rotate(-45deg); }
+  .qa-dot {
+    position: absolute; top: -4px; right: -3px;
+    width: 7px; height: 7px; border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, .85);
+    box-shadow: 0 0 3px rgba(0, 0, 0, .7);
+    pointer-events: none;
+  }
+  .qa-btn.is-active { border-color: #ffd854; box-shadow: inset 0 1px 0 rgba(255, 205, 160, .35), 0 0 8px rgba(255, 204, 64, .5); }
+
+  .prof-head { position: absolute; left: 0; right: 0; }
+  .prof-tile {
+    position: absolute; height: 34px; padding: 0; border-radius: 2px;
+    background: linear-gradient(180deg, #352819 0%, #241a10 100%);
+    border: 1px solid #b08b4a;
+    box-shadow: inset 0 1px 0 rgba(255, 226, 160, .10), 0 1px 2px rgba(0, 0, 0, .42);
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .prof-tile img { width: 20px; height: 20px; border-radius: 2px; pointer-events: none; }
+  .prof-tile .pdot {
+    position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, .85); pointer-events: none;
+  }
+  .prof-tile.inactive {
+    background: rgba(34, 26, 17, .66); border-color: #6b5636; cursor: default;
+  }
+  .prof-tile.inactive img { opacity: .45; filter: grayscale(.85) brightness(.8); }
+  .prof-tile:not(.inactive):hover, .prof-tile.hover { border-color: #ffd854; box-shadow: 0 0 7px rgba(255, 204, 64, .45), inset 0 0 6px rgba(255, 218, 92, .16); }
+  .prof-banner {
+    position: absolute; left: 0; right: 0; height: 56px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #211911 0%, #18120d 100%);
+    border: 1px solid #7d6339;
+    box-shadow: inset 0 1px 0 rgba(255, 224, 150, .06), 0 1px 2px rgba(0, 0, 0, .35);
+    padding: 6px 7px 4px;
+  }
+  .pb-head { font-size: 11.5px; font-weight: 700; color: #ffd966; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pb-head .arrow { color: #b9a170; font-weight: 400; margin: 0 2px; }
+  .pb-head .rank { color: #5ceb6b; font-weight: 700; }
+  .pb-head.muted { color: #d8b36a; }
+  .pb-sub { margin-top: 4px; font-size: 10.5px; line-height: 1.35; color: #d6c6a8; text-shadow: 0 1px 1px #000; }
+  .pb-sub .k { color: #ffd966; font-weight: 700; }
+
+  .gold-head { position: absolute; left: 0; right: 0; bottom: 28px; }
+  .gold-btn { position: absolute; bottom: 0; height: 25px; padding: 0; gap: 3px; }
+  .gold-btn .coin-dot { width: 10px; height: 10px; }
+
+  /* ============ SETTINGS PANES ============ */
+  .srow {
+    position: absolute; left: 0; right: 0; height: 24px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, rgba(54, 40, 23, .96) 0%, rgba(40, 29, 17, .96) 100%);
+    border: 1px solid #6e5531;
+    box-shadow: inset 0 1px 0 rgba(255, 226, 160, .06), 0 1px 1px rgba(30, 18, 6, .35);
+    display: flex; align-items: center; padding: 0 5px 0 8px; gap: 6px;
+  }
+  .srow.clickable { cursor: pointer; }
+  .srow.clickable:hover { background: linear-gradient(180deg, #4f3a1c 0%, #3a2913 100%); border-color: #dcb757; }
+  .srow-label {
+    flex: 1; min-width: 0; font-size: 11px; font-weight: 700; color: var(--cream);
+    text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .srow.hot .srow-label { color: #ffd966; }
+  .chk {
+    width: 18px; height: 18px; flex-shrink: 0; border-radius: 2px;
+    background: linear-gradient(180deg, #130e0a 0%, #1d150e 100%);
+    border: 1px solid #8a6c3c;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .7);
+    display: flex; align-items: center; justify-content: center;
+    color: transparent; font-size: 13px; font-weight: 900; line-height: 1;
+    text-shadow: 0 1px 2px #000;
+  }
+  .chk.on { color: #ffd54f; border-color: #c9a149; background: linear-gradient(180deg, #2a1d0e 0%, #171008 100%); }
+  .stepper { display: flex; align-items: center; flex-shrink: 0; }
+  .stepper button {
+    width: 20px; height: 20px; padding: 0; background: transparent; border: none;
+    color: #ffd966; font-size: 15px; font-weight: 900; line-height: 1; cursor: pointer;
+    text-shadow: 0 1px 2px #000; display: flex; align-items: center; justify-content: center;
+  }
+  .stepper button:hover { color: #fff3cf; text-shadow: 0 0 6px rgba(255, 216, 84, .8); }
+  .stepper button:disabled { opacity: .28; cursor: default; }
+  .stepper .pill {
+    min-width: 72px; height: 18px; padding: 0 5px; border-radius: 1px;
+    background: #120e0a; border: 1px solid #8c6e3d;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .7);
+    color: #ffd54f; font-size: 10.5px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+    white-space: nowrap;
+  }
+
+  /* Settings right: sub tabs + quick attach rules */
+  .subtabs {
+    position: absolute; left: 0; right: 0; top: 19px; height: 22px;
+    display: flex; gap: 2px; padding: 2px;
+    background: #120e0a; border: 1px solid #5c462a; border-radius: 3px;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, .55);
+  }
+  .subtab {
+    flex: 1; border: 1px solid transparent; border-radius: 2px; background: transparent;
+    color: #b9ab92; font-size: 10.5px; font-weight: 700; text-shadow: 0 1px 1px #000;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 0 4px; outline: none; white-space: nowrap;
+  }
+  .subtab:hover { color: #f1e2c2; }
+  .subtab.active {
+    background: linear-gradient(180deg, #6b4818 0%, #46300f 100%);
+    border-color: #e4ba4e; color: #ffe27a;
+    box-shadow: inset 0 1px 0 rgba(255, 228, 150, .18), 0 0 6px rgba(255, 204, 64, .18);
+  }
+  .subtab .cnt {
+    min-width: 15px; height: 14px; padding: 0 3px; border-radius: 7px;
+    background: #2b1e0f; border: 1px solid #a8853f; color: #ffd966;
+    font-size: 9px; line-height: 12px; text-align: center;
+  }
+  .subtab.active .cnt { background: #33230f; border-color: #ffd854; }
+  .settings-content { position: absolute; left: 0; right: 0; top: 47px; bottom: 0; }
+
+  /* Professions sub-view */
+  .prof-route-row {
+    position: absolute; left: 0; right: 0; height: 22px; border-radius: 2px;
+    background: linear-gradient(180deg, rgba(60, 42, 22, .96) 0%, rgba(43, 30, 15, .96) 100%);
+    border: 1px solid #8a6c3c;
+    display: flex; align-items: center; gap: 4px; padding: 0 4px;
+  }
+  .prof-route-row img { width: 16px; height: 16px; border-radius: 2px; flex-shrink: 0; }
+  .prof-route-row .pname { width: 100px; font-size: 10.5px; font-weight: 700; color: #ffd966; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prof-route-row .valbox {
+    flex: 1; min-width: 0; height: 18px; border-radius: 2px;
+    background: #130e0a; border: 1px solid #7a6036;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .7);
+    display: flex; align-items: center; padding: 0 5px;
+    font-size: 10px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 1px #000;
+  }
+  .prof-route-row .valbox .vb-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prof-route-row .valbox::after {
+    content: "▾"; margin-left: auto; padding-left: 4px; color: #d4ab42; font-size: 9px;
+  }
+  .ink-hint {
+    position: absolute; left: 2px; right: 2px; bottom: 2px;
+    font-size: 10px; line-height: 1.25; color: #33200b;
+    text-shadow: 0 1px 0 rgba(255, 236, 190, .28);
+  }
+
+  /* Quick Attach rules list */
+  .rules-list { position: absolute; left: 0; right: 0; top: 0; }
+  .rule-row {
+    position: relative; height: 26px; margin-bottom: 2px; border-radius: 2px;
+    background: linear-gradient(180deg, rgba(54, 40, 23, .96) 0%, rgba(38, 28, 16, .96) 100%);
+    border: 1px solid #6e5531;
+    box-shadow: inset 0 1px 0 rgba(255, 226, 160, .05);
+    display: flex; align-items: center; gap: 5px; padding: 0 5px 0 4px;
+  }
+  .rule-row.editable { cursor: pointer; }
+  .rule-row.editable:hover { background: linear-gradient(180deg, #4f3a1c 0%, #392812 100%); border-color: #ffd854; box-shadow: 0 0 7px rgba(255, 204, 64, .22); }
+  .rule-row.locked { opacity: .74; cursor: default; }
+  .rule-row.flash { animation: rowFlash 1.25s ease-out 1; }
+  @keyframes rowFlash {
+    0% { border-color: #ffe27a; box-shadow: 0 0 12px rgba(255, 216, 84, .85), inset 0 0 10px rgba(255, 216, 84, .35); background: #6a4a1c; }
+    100% { border-color: #6e5531; box-shadow: inset 0 1px 0 rgba(255, 226, 160, .05); background: rgba(54, 40, 23, .96); }
+  }
+  .rr-ico {
+    width: 20px; height: 20px; flex-shrink: 0; border-radius: 2px;
+    background: #17110b; border: 1px solid #6e5733;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .rr-ico img { width: 16px; height: 16px; border-radius: 1px; }
+  .rr-name { font-size: 11px; font-weight: 700; color: #ffe27a; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 92px; flex-shrink: 0; }
+  .rule-row.locked .rr-name { color: var(--cream); max-width: 110px; }
+  .rr-tag { flex: 1; min-width: 0; text-align: right; font-size: 10.5px; font-weight: 700; text-shadow: 0 1px 1px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rr-tag .muted, .rr-tag.muted { color: #b7a98f; font-weight: 400; }
+  .rr-tag.ok { color: var(--cream); }
+  .rr-tag.warn { color: var(--amber); }
+  .rr-act { width: 15px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .rr-act svg { width: 12px; height: 12px; display: block; }
+  .rr-act .pen { color: #e4ba4e; }
+  .rr-act .lock { color: #9b8a6c; }
+  .qa-foot { position: absolute; left: 0; right: 0; bottom: 20px; height: 24px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .qa-count { font-size: 10px; font-weight: 700; color: #33200b; text-shadow: 0 1px 0 rgba(255, 236, 190, .28); white-space: nowrap; }
+  .qa-hint { position: absolute; left: 0; right: 0; bottom: 0; height: 16px; line-height: 16px; font-size: 10px; color: #33200b; text-shadow: 0 1px 0 rgba(255, 236, 190, .22); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qa-foot .wow-btn { height: 24px; padding: 0 9px; }
+  .qa-foot .wow-btn .plus { font-size: 13px; font-weight: 900; line-height: 1; margin-top: -1px; }
+
+  /* ============ BOTTOM TRAY & PROMPT BAR ============ */
+  .tray {
+    position: absolute; left: 10px; right: 10px; bottom: 8px; height: 30px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #17120e 0%, #100c09 100%);
+    border: 1px solid #4d3d28;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .4);
+    display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px;
+    font-size: 11px; z-index: 5;
+  }
+  .tray-stats { display: flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--cream); text-shadow: 0 1px 2px #000; flex-shrink: 0; }
+  .tray-stats img.tray-ico { width: 13px; height: 13px; border-radius: 2px; border: 1px solid rgba(0, 0, 0, .5); margin-right: -1px; }
+  .tray-stats .sep { width: 7px; display: inline-block; }
+  .tray-stats .k { color: #e2be68; font-weight: 700; }
+  .tray-stats .g { color: #5ceb6b; font-weight: 700; }
+  .tray-stats .dim { color: #c8bca6; }
+  .tray-status {
+    flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 11px; text-shadow: 0 1px 2px #000; color: #c8bca6;
+  }
+  .tray-status.success { color: #bfe8c4; }
+  .tray-status.warn { color: var(--amber); }
+  .tray-status.muted { color: #c8bca6; }
+  .tray-btns { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .tray-btn { height: 22px; padding: 0 8px; font-size: 11px; gap: 4px; }
+  .tray-btn.icon { width: 32px; padding: 0; }
+  .tray-btn img { width: 15px; height: 15px; border-radius: 2px; pointer-events: none; }
+
+  .prompt-bar {
+    margin-top: 6px; height: 36px; width: 724px; border-radius: 6px;
+    background: rgba(16, 13, 10, .94);
+    border: 1px solid #5e4b2e;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .72), inset 0 1px 0 rgba(255, 220, 150, .05);
+    display: flex; align-items: center; justify-content: center; gap: 17px;
+    font-size: 12.5px; font-weight: 600; color: var(--cream);
+    white-space: nowrap;
+  }
+  .prompt-item { display: inline-flex; align-items: center; gap: 6px; text-shadow: 0 1px 2px #000; }
+
+  /* ============ TOOLTIP ============ */
+  .tooltip {
+    position: absolute; z-index: 95; width: 262px; padding: 8px 10px 9px;
+    border-radius: 5px;
+    background: rgba(9, 9, 12, .975);
+    border: 1.5px solid #b58d3e;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .85), inset 0 0 0 1px rgba(0, 0, 0, .65);
+    font-size: 11.5px; line-height: 1.42; color: var(--cream);
+    text-shadow: 0 1px 1px #000; pointer-events: none;
+  }
+  .tooltip .tt-title { font-size: 12.5px; font-weight: 700; color: #ffd54f; margin-bottom: 2px; text-shadow: 0 1px 2px #000; }
+  .tooltip .tt-green { color: #6ee877; font-weight: 700; }
+  .tooltip .tt-amber { color: #ffb44a; font-weight: 700; }
+  .tooltip .tt-muted { color: #b9ad98; }
+  .tooltip .tt-match { color: #cfc2a8; font-size: 10.5px; margin-top: 2px; }
+  .tooltip .tt-hint { color: #a79b85; font-size: 10.5px; margin-top: 3px; }
+  .tooltip .tt-gap { height: 3px; }
+
+  /* ============ MODAL / RULE EDITOR ============ */
+  .scrim {
+    position: absolute; inset: 0; z-index: 40; border-radius: 6px;
+    background: rgba(6, 4, 3, .60);
+  }
+  .rule-modal {
+    position: absolute; z-index: 50; left: 50%; top: 18px; transform: translateX(-50%);
+    width: 456px;
+    max-height: 442px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, #211a13 0%, #15100c 100%);
+    border: 2px solid #c39a45;
+    box-shadow: inset 0 0 0 1px #4c3918, 0 14px 34px rgba(0, 0, 0, .9), 0 0 18px rgba(242, 196, 72, .20);
+    overflow: visible;
+    user-select: none;
+  }
+  .rm-head {
+    height: 32px; padding: 0 6px 0 10px;
+    background: linear-gradient(180deg, #3c3024 0%, #261e16 100%);
+    border-bottom: 1px solid #5a4728;
+    border-radius: 4px 4px 0 0;
+    display: flex; align-items: center; gap: 7px;
+  }
+  .rm-head img { width: 20px; height: 20px; border-radius: 2px; border: 1px solid #7a6034; }
+  .rm-title { flex: 1; font-size: 12.5px; font-weight: 700; color: #ffd54f; text-shadow: 0 1px 2px #000; }
+  .rm-tag {
+    font-size: 9px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+    padding: 2px 5px; border-radius: 2px; color: #e8c877; background: #241a10; border: 1px solid #7a6036;
+  }
+  .rm-close {
+    width: 22px; height: 22px; border-radius: 2px; padding: 0;
+    background: linear-gradient(180deg, #8f2017 0%, #56100a 100%);
+    border: 1px solid #a98852; color: #ffd966; font-size: 12px; font-weight: 900; line-height: 1;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .rm-close:hover { filter: brightness(1.15); border-color: #ffd854; }
+  .rm-body { padding: 8px 12px 6px; }
+  .rm-sec {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 9.5px; font-weight: 800; letter-spacing: .08em; color: #d8b15c;
+    margin: 4px 0 3px; height: 13px;
+    text-shadow: 0 1px 2px #000;
+  }
+  .rm-sec::after { content: ""; flex: 1; height: 1px; background: rgba(120, 92, 50, .6); }
+  .rm-row { display: flex; align-items: flex-start; gap: 7px; margin-bottom: 3px; }
+  .rm-row.center { align-items: center; }
+  .rm-side-lbl {
+    width: 94px; flex-shrink: 0; font-size: 10.5px; font-weight: 700; color: #e6d8bd;
+    text-shadow: 0 1px 1px #000; padding-top: 6px; white-space: nowrap;
+  }
+  .rm-row.center .rm-side-lbl { padding-top: 0; }
+  .rm-main { flex: 1; min-width: 0; }
+  .rm-top { gap: 8px; margin-bottom: 4px; }
+  .rm-field { min-width: 0; }
+  .rm-field.grow { flex: 1; }
+  .rm-lbl { display: block; font-size: 10px; font-weight: 700; color: #cdbb9a; margin-bottom: 2px; text-shadow: 0 1px 1px #000; }
+  .rm-input {
+    width: 100%; height: 26px; border-radius: 2px; padding: 0 7px;
+    background: #0e0a08; border: 1px solid #6e5733;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, .7);
+    color: #f4ead5; font: 11.5px "Trebuchet MS", "Segoe UI", sans-serif;
+    outline: none;
+  }
+  .rm-input::placeholder { color: #7e7362; }
+  .rm-input:focus { border-color: #ffd854; box-shadow: inset 0 1px 3px rgba(0, 0, 0, .7), 0 0 0 1px rgba(255, 216, 84, .25); }
+  .rm-input:disabled { color: #d9caae; background: #17110c; opacity: .9; }
+  .rm-hint { font-size: 10px; line-height: 1.3; color: #a99c86; text-shadow: 0 1px 1px #000; margin-top: 2px; }
+  .icon-field { width: 64px; flex-shrink: 0; position: relative; }
+  .icon-btn {
+    width: 100%; height: 26px; border-radius: 2px; padding: 0 4px;
+    background: linear-gradient(180deg, #2d2217 0%, #1a130d 100%);
+    border: 1px solid #a8853f; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  .icon-btn:hover { border-color: #ffd854; }
+  .icon-btn img { width: 20px; height: 20px; border-radius: 2px; }
+  .icon-btn .caret { color: #ffd966; font-size: 10px; line-height: 1; }
+  .icon-btn.disabled { cursor: default; opacity: .8; }
+  .icon-btn.disabled:hover { border-color: #a8853f; }
+  .icon-palette {
+    position: absolute; right: 0; top: 46px; z-index: 8;
+    width: 216px; padding: 6px;
+    background: #0d0a08; border: 1.5px solid #b58d3e; border-radius: 4px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .85);
+    display: grid; grid-template-columns: repeat(6, 30px); gap: 4px;
+  }
+  .icon-palette button {
+    width: 30px; height: 30px; padding: 0; border-radius: 2px; border: 1px solid #4c3b24; background: #1a130d; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .icon-palette button img { width: 26px; height: 26px; border-radius: 2px; }
+  .icon-palette button:hover { border-color: #e4ba4e; }
+  .icon-palette button.active { border-color: #ffd854; box-shadow: 0 0 6px rgba(255, 216, 84, .55); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 1px; }
+  .chip {
+    height: 20px; padding: 0 7px; border-radius: 2px;
+    background: linear-gradient(180deg, #2a1f14 0%, #1b140d 100%);
+    border: 1px solid #5c462a; color: #cfc0a6;
+    font-size: 10px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; white-space: nowrap;
+    text-shadow: 0 1px 1px #000; outline: none;
+  }
+  .chip:hover { border-color: #b58d3e; color: #f1e2c2; }
+  .chip.active {
+    background: linear-gradient(180deg, #684718 0%, #412c0f 100%);
+    border-color: #ffd854; color: #ffe27a;
+    box-shadow: inset 0 0 5px rgba(255, 216, 84, .18);
+  }
+  .rm-stepper button { width: 22px; height: 22px; font-size: 16px; }
+  .rm-stepper .pill { min-width: 78px; height: 20px; font-size: 10.5px; }
+
+  .rm-preview, .smart-box {
+    border-radius: 3px;
+    background: linear-gradient(180deg, #1d160f 0%, #130f0b 100%);
+    border: 1px solid #5c462a;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, .45);
+    padding: 4px 7px 5px;
+    margin: 4px 0 3px;
+  }
+  .pv-head { font-size: 8.5px; font-weight: 800; letter-spacing: .09em; color: #c9a659; margin-bottom: 2px; }
+  .pv-row { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+  .pv-icons { display: flex; gap: 2px; flex-shrink: 0; }
+  .pv-icons img { width: 20px; height: 20px; border-radius: 2px; border: 1px solid #6e5733; }
+  .pv-text {
+    flex: 1; min-width: 0; font-size: 10.5px; font-weight: 700; color: var(--cream);
+    text-shadow: 0 1px 1px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .pv-text .muted { color: #a99c86; font-weight: 400; }
+  .pv-text .pv-amber { color: var(--amber); }
+  .smart-box { display: flex; gap: 7px; align-items: flex-start; padding: 5px 7px 6px; margin-bottom: 3px; }
+  .smart-lock { flex-shrink: 0; width: 18px; height: 18px; color: #e4ba4e; margin-top: 1px; }
+  .smart-lock svg { width: 16px; height: 16px; display: block; }
+  .smart-title { font-size: 11px; font-weight: 700; color: #ffe27a; text-shadow: 0 1px 1px #000; }
+  .smart-sub { font-size: 10px; line-height: 1.32; color: #b8aa91; margin-top: 1px; }
+
+  .seg3 {
+    display: flex; gap: 2px; height: 24px; padding: 2px; margin-bottom: 4px;
+    background: #0f0b08; border: 1px solid #5c462a; border-radius: 3px;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6);
+  }
+  .seg3 button {
+    flex: 1; border: 1px solid transparent; border-radius: 2px; background: transparent;
+    color: #b9ab92; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    text-shadow: 0 1px 1px #000; outline: none; white-space: nowrap;
+  }
+  .seg3 button:hover { color: #f1e2c2; }
+  .seg3 button.active {
+    background: linear-gradient(180deg, #6b4818 0%, #452f0f 100%);
+    border-color: #e4ba4e; color: #ffe27a;
+    box-shadow: inset 0 1px 0 rgba(255, 228, 150, .18);
+  }
+  .route-row { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+  .route-ico {
+    width: 24px; height: 24px; flex-shrink: 0; border-radius: 2px;
+    background: #17110b; border: 1px solid #6e5733;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .route-ico img { width: 20px; height: 20px; border-radius: 2px; }
+  .wow-select {
+    height: 24px; flex: 1; min-width: 0; padding: 0 22px 0 7px;
+    appearance: none; -webkit-appearance: none;
+    background-color: #0e0a08;
+    background-image: linear-gradient(45deg, transparent 50%, #ffd54f 50%), linear-gradient(135deg, #ffd54f 50%, transparent 50%);
+    background-position: calc(100% - 12px) 10px, calc(100% - 7px) 10px;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    border: 1px solid #6e5733; border-radius: 2px;
+    color: #f4ead5; font: 11px "Trebuchet MS", "Segoe UI", sans-serif; font-weight: 700;
+    outline: none; cursor: pointer;
+  }
+  .wow-select:focus { border-color: #ffd854; }
+  .wow-select option { background: #17110c; color: #f4ead5; }
+  .res-chip {
+    display: flex; align-items: center; gap: 4px; flex-shrink: 0; max-width: 172px;
+    font-size: 10.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 1px #000;
+  }
+  .res-chip .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(0, 0, 0, .8); }
+  .res-chip .warn-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--amber); box-shadow: 0 0 4px rgba(255, 173, 46, .6); }
+  .res-chip .muted { color: #a99c86; font-weight: 400; }
+  .route-none { font-size: 10.5px; color: #b8aa91; padding: 4px 2px 2px; text-shadow: 0 1px 1px #000; }
+  .rm-hint.route-hint { margin: 1px 0 3px; min-height: 13px; }
+
+  .rm-error {
+    margin: 2px 0 0; padding: 3px 7px; border-radius: 2px;
+    background: rgba(90, 22, 16, .55); border: 1px solid #9c4438;
+    color: #ffc1b6; font-size: 10.5px; font-weight: 700; text-shadow: 0 1px 1px #000;
+  }
+  .rm-foot {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 10px 8px; border-top: 1px solid #46351f;
+    background: rgba(10, 8, 6, .35); border-radius: 0 0 4px 4px;
+  }
+  .rm-foot .spacer { flex: 1; }
+  .rm-foot .wow-btn { height: 26px; padding: 0 12px; }
+  .rm-foot .builtin-note { font-size: 10px; color: #9c8f7a; font-style: italic; }
+
+  /* helper text colors */
+  .muted { color: var(--muted); }
+
+  /* ===== I18N EXTRAS ===== */
+  body, .rm-input, .wow-select, .lang-picker select {
+    font-family: "Trebuchet MS", "Segoe UI", "Malgun Gothic", "Microsoft YaHei", "Microsoft JhengHei", "Meiryo", sans-serif;
+  }
+  .lang-picker { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; font-size: 11px; font-weight: 700; color: #d8be84; white-space: nowrap; }
+  .lang-picker select {
+    height: 27px; border-radius: 14px; background: #1a140e; border: 1px solid #6a5332; color: #ffe27a;
+    font-size: 11px; font-weight: 700; padding: 0 8px; outline: none; cursor: pointer; max-width: 142px;
+  }
+  .lang-picker select:hover, .lang-picker select:focus { border-color: #ffd854; }
+
+</style>
+</head>
+<header class="demo-bar">
+  <div class="demo-title"><span id="demoTitleText"></span> <em id="demoVersion"></em></div>
+  <div class="demo-actions">
+    <button id="demoBtnLockboxes"></button>
+    <button id="demoBtnSend"></button>
+    <button id="demoBtnSettings"></button>
+    <button id="demoBtnEditRecipes"></button>
+    <button id="demoBtnEditLockboxes"></button>
+    <button id="demoBtnReset" class="ghost"></button>
+    <label class="lang-picker"><span id="demoLangLbl"></span><select id="langSelect" aria-label="Language"></select></label>
+  </div>
+  <div class="demo-note" id="demoNote"></div>
+</header>
+
+<main class="stage">
+  <div class="win-area">
+    <div class="wow-win" id="win">
+
+      <!-- Side tabs -->
+      <button class="side-tab disabled" data-tab="inbox"><img src="icons/inv_letter_15.jpg" alt=""></button>
+      <button class="side-tab" data-action="tab" data-tab="send" data-tipkey="tabSend"><img src="icons/inv_letter_17.jpg" alt=""></button>
+      <button class="side-tab disabled" data-tab="search"><img src="icons/inv_misc_spyglass_03.jpg" alt=""></button>
+      <button class="side-tab" data-action="tab" data-tab="settings" data-tipkey="tabSettings"><img src="icons/trade_engineering.jpg" alt=""></button>
+      <span class="tab-key lb">LB</span>
+      <span class="tab-key rb">RB</span>
+
+      <div class="portrait"><img src="icons/inv_letter_15.jpg" alt=""></div>
+      <div class="titlebar"><span id="winTitle"></span></div>
+
+      <!-- ================= SEND VIEW ================= -->
+      <div class="view" id="sendView">
+        <div class="pane send-left">
+          <div class="pane-inner">
+            <div class="c-lbl" id="toLbl" style="left:2px; top:2px; height:24px; line-height:24px;"></div>
+            <div class="editbox" id="toBox" style="left:60px; width:192px; top:2px;"></div>
+            <div class="dd-btn" style="left:254px; top:2px;">▾</div>
+            <div class="postage" id="postageBox"></div>
+
+            <div class="c-lbl" id="subjLbl" style="left:2px; top:31px; height:24px; line-height:24px;"></div>
+            <div class="editbox" id="subjBox" style="left:60px; right:0; top:31px;"></div>
+            <div class="body-box"></div>
+
+            <div class="sec-head att-head">
+              <span class="lbl" id="attHeadLbl"></span><div class="line"></div>
+            </div>
+            <div class="att-grid" id="attGrid"></div>
+
+            <div class="send-foot">
+              <div class="gold-display" id="goldDisplay"></div>
+              <div class="foot-btns">
+                <button class="wow-btn" id="modeGoldBtn" data-action="mock-mode" style="height:24px;"></button>
+                <button class="wow-btn primary" id="sendMailBtn" data-action="mock-send" style="height:24px; min-width:100px;"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pane send-right">
+          <div class="pane-inner">
+            <div class="send-right-inner" id="sendRightInner"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= SETTINGS VIEW ================= -->
+      <div class="view hidden" id="settingsView">
+        <div class="pane settings-left">
+          <div class="pane-inner" id="settingsLeftInner"></div>
+        </div>
+        <div class="pane settings-right">
+          <div class="pane-inner" id="settingsRightInner"></div>
+        </div>
+      </div>
+
+      <!-- Bottom tray -->
+      <div class="tray" id="tray"></div>
+
+      <!-- Tooltip -->
+      <div class="tooltip hidden" id="tooltip"></div>
+
+      <!-- Rule editor modal -->
+      <div id="modalRoot"></div>
+    </div>
+
+    <div class="prompt-bar" id="promptBar"></div>
+  </div>
+</main>
+
+<script src="quick-attach-i18n.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+     I18N HELPERS
+     ============================================================ */
+  const I18N = window.PADMAIL_I18N || { LANGS: [{ code: 'enUS', label: 'English' }], MESSAGES: { enUS: {} }, ITEMS: { enUS: {} } };
+  const LANGS = I18N.LANGS;
+  const LANG_CODES = LANGS.map((l) => l.code);
+  const params = new URLSearchParams(location.search);
+  const initialLang = params.get('lang');
+  let LANG = LANG_CODES.indexOf(initialLang) !== -1 ? initialLang : 'enUS';
+
+  function msg(key) {
+    const pack = I18N.MESSAGES[LANG] || {};
+    if (Object.prototype.hasOwnProperty.call(pack, key)) return pack[key];
+    const en = I18N.MESSAGES.enUS || {};
+    return Object.prototype.hasOwnProperty.call(en, key) ? en[key] : key;
+  }
+  function t(key, ...args) {
+    let s = msg(key);
+    if (args.length) {
+      let i = 0;
+      s = s.replace(/%[sd]/g, (m) => (i < args.length ? String(args[i++]) : m));
+    }
+    return s;
+  }
+  function langLabel(code) {
+    const l = LANGS.find((x) => x.code === (code || LANG));
+    return l ? l.label : 'English';
+  }
+  function itemName(id) {
+    const pack = I18N.ITEMS[LANG] || {};
+    if (Object.prototype.hasOwnProperty.call(pack, id)) return pack[id];
+    const en = I18N.ITEMS.enUS || {};
+    return Object.prototype.hasOwnProperty.call(en, id) ? en[id] : id;
+  }
+  const splitKeywords = (s) => String(s || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+
+  const ICO = (name) => 'icons/' + name + '.jpg';
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const win = $('#win');
+
+  const SVG_PEN = '<svg class="pen" viewBox="0 0 16 16" fill="currentColor"><path d="M11.9 1.6a1.2 1.2 0 0 1 1.7 1.7l-.9.9-1.7-1.7.9-.9zM10 3.5 12.5 6 5.3 13.2 2.2 14l.8-3.1L10 3.5z"/></svg>';
+  const SVG_LOCK = '<svg class="lock" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5A3.1 3.1 0 0 0 4.9 4.6V6H3.6c-.6 0-1 .4-1 1v5.6c0 .6.4 1 1 1h8.8c.6 0 1-.4 1-1V7c0-.6-.4-1-1-1H11.1V4.6A3.1 3.1 0 0 0 8 1.5zm0 1.4c.9 0 1.7.8 1.7 1.7V6H6.3V4.6c0-.9.8-1.7 1.7-1.7z"/></svg>';
+
+  /* ============================================================
+     DATA
+     ============================================================ */
+  const ALTS = [
+    { name: 'Elines', cls: 'ROGUE', color: '#fff569', profs: {} },
+    { name: 'Jadowity', cls: 'MAGE', color: '#69ccf0', profs: { inscription: 275, enchanting: 300 } },
+    { name: 'Kopacz', cls: 'WARRIOR', color: '#c79c6e', profs: { blacksmithing: 300 } },
+    { name: 'Tkaczka', cls: 'PRIEST', color: '#ffffff', profs: { tailoring: 280, cooking: 225 } },
+  ];
+
+  const PROFESSIONS = [
+    { key: 'alchemy',        msgKey: 'profAlchemy',        icon: 'trade_alchemy' },
+    { key: 'blacksmithing',  msgKey: 'profBlacksmithing',  icon: 'trade_blacksmithing' },
+    { key: 'enchanting',     msgKey: 'profEnchanting',     icon: 'trade_engraving' },
+    { key: 'engineering',    msgKey: 'profEngineering',    icon: 'trade_engineering' },
+    { key: 'leatherworking', msgKey: 'profLeatherworking', icon: 'trade_leatherworking' },
+    { key: 'tailoring',      msgKey: 'profTailoring',      icon: 'trade_tailoring' },
+    { key: 'cooking',        msgKey: 'profCooking',        icon: 'inv_misc_food_15' },
+    { key: 'jewelcrafting',  msgKey: 'profJewelcrafting',  icon: 'inv_misc_gem_01' },
+    { key: 'inscription',    msgKey: 'profInscription',    icon: 'inv_inscription_tradeskill01' },
+  ];
+  const PROF_BY_KEY = {};
+  PROFESSIONS.forEach((p) => { PROF_BY_KEY[p.key] = p; });
+  const profName = (key) => { const p = PROF_BY_KEY[key]; return p ? t(p.msgKey) : String(key); };
+
+  const BAG_SPECS = [
+    // Lockboxes / junkboxes
+    { id: 'heavy_junkbox',    icon: 'inv_box_03',           count: 2, quality: 1, classID: 15, subID: 0, lockbox: true },
+    { id: 'ornate_lockbox',   icon: 'inv_misc_ornatebox',   count: 1, quality: 2, classID: 15, subID: 4, lockbox: true },
+    { id: 'battered_junkbox', icon: 'inv_box_01',           count: 3, quality: 1, classID: 15, subID: 0, lockbox: true },
+    { id: 'sturdy_junkbox',   icon: 'inv_box_02',           count: 1, quality: 1, classID: 15, subID: 0, lockbox: true },
+    // Recipes (classID 9, subID = recipeSub per profession)
+    { id: 'pattern_runecloth', icon: 'inv_scroll_03', count: 1, quality: 2, classID: 9, subID: 2,  prof: 'tailoring' },
+    { id: 'formula_bracer',    icon: 'inv_scroll_05', count: 1, quality: 2, classID: 9, subID: 8,  prof: 'enchanting' },
+    { id: 'plans_circlet',     icon: 'inv_scroll_06', count: 1, quality: 2, classID: 9, subID: 4,  prof: 'blacksmithing' },
+    { id: 'technique_smite',   icon: 'inv_scroll_03', count: 1, quality: 2, classID: 9, subID: 11, prof: 'inscription' },
+    // Gems (classID 3)
+    { id: 'star_ruby',  icon: 'inv_misc_gem_ruby_01',    count: 2, quality: 2, classID: 3, subID: 0 },
+    { id: 'moss_agate', icon: 'inv_misc_gem_emerald_01', count: 1, quality: 2, classID: 3, subID: 0 },
+    // Cloth (classID 7, subID 5)
+    { id: 'mageweave_cloth', icon: 'inv_fabric_mageweave_01', count: 12, quality: 1, classID: 7, subID: 5 },
+    { id: 'bolt_mageweave',  icon: 'inv_fabric_netherweave',  count: 4,  quality: 1, classID: 7, subID: 5 },
+    { id: 'silk_cloth',      icon: 'inv_fabric_silk_01',      count: 8,  quality: 1, classID: 7, subID: 5 },
+    // More Trade Goods (classID 7)
+    { id: 'iron_ore',  icon: 'inv_ore_iron_01',   count: 20, quality: 1, classID: 7, subID: 7 },
+    { id: 'briarthorn', icon: 'inv_misc_herb_13', count: 5,  quality: 1, classID: 7, subID: 9 },
+    // Consumable (classID 0)
+    { id: 'healing_potion', icon: 'inv_potion_54', count: 3, quality: 1, classID: 0, subID: 1 },
+    // BoE gear (classID 4, bindType 2, quality >= 2)
+    { id: 'green_iron_hauberk', icon: 'inv_chest_chain_05', count: 1, quality: 2, classID: 4, subID: 4, bindType: 2 },
+  ];
+  let BAG = [];
+  function rebuildBag() {
+    BAG = BAG_SPECS.map((s) => Object.assign({}, s, { name: itemName(s.id) }));
+  }
+
+  const ICON_PALETTE = [
+    'inv_misc_ornatebox', 'inv_misc_herb_13', 'inv_scroll_03', 'inv_potion_54', 'inv_chest_chain_05', 'inv_misc_gem_ruby_01',
+    'inv_fabric_mageweave_01', 'inv_misc_fish_06', 'inv_ore_iron_01', 'trade_engraving', 'inv_misc_food_15', 'inv_misc_questionmark',
+  ];
+
+  const CLASS_CHIPS = [
+    { id: 'any',        msgKey: 'qaChipAny',        classes: [] },
+    { id: 'consumable', msgKey: 'qaChipConsumable', classes: [0] },
+    { id: 'trade',      msgKey: 'qaChipTrade',      classes: [7] },
+    { id: 'recipe',     msgKey: 'qaChipRecipe',     classes: [9] },
+    { id: 'gem',        msgKey: 'qaChipGem',        classes: [3] },
+    { id: 'equip',      msgKey: 'qaChipEquip',      classes: [2, 4] },
+    { id: 'container',  msgKey: 'qaChipContainer',  classes: [1] },
+    { id: 'misc',       msgKey: 'qaChipMisc',       classes: [15] },
+    { id: 'quest',      msgKey: 'qaChipQuest',      classes: [12] },
+  ];
+  const QUALITY_KEYS = ['qaQualAny', 'qaQualCommon', 'qaQualUncommon', 'qaQualRare', 'qaQualEpic'];
+  const qualityLabel = (q) => t(QUALITY_KEYS[Math.max(0, Math.min(QUALITY_KEYS.length - 1, q || 0))]);
+
+  function classLabel(cid) {
+    if (cid === 0) return t('qaChipConsumable');
+    if (cid === 1) return t('qaChipContainer');
+    if (cid === 2 || cid === 4) return t('qaChipEquip');
+    if (cid === 3) return t('qaChipGem');
+    if (cid === 7) return t('qaChipTrade');
+    if (cid === 9) return t('qaChipRecipe');
+    if (cid === 12) return t('qaChipQuest');
+    if (cid === 15) return t('qaChipMisc');
+    return String(cid);
+  }
+
+  const DEFAULT_SETTINGS = () => ({
+    expiringDays: 3, keepFreeSlots: 0, lootInterval: 0.25,
+    replaceBlizzard: true, autoOpenBags: true, autoCollectMoney: false,
+    moneyWhenFull: true, skipUnreadClean: true,
+    panelScale: 100, alwaysShowHints: false, playSound: true,
+  });
+
+  function defaultRules() {
+    return {
+      builtin: {
+        lockboxes: { id: 'lockboxes', builtin: true, label: t('qaBuiltinLockboxes'), icon: 'inv_misc_ornatebox', route: { mode: 'auto', auto: 'rogue' }, subject: t('qaBuiltinLockboxes') },
+        trade: { id: 'trade', builtin: true, fixed: true, label: t('sendAttachTrade'), icon: 'inv_misc_bag_10_blue', route: { mode: 'none' }, subject: '' },
+        boe: { id: 'boe', builtin: true, fixed: true, label: t('sendAttachBoE'), icon: 'inv_chest_chain_05', route: { mode: 'none' }, subject: '' },
+        consumable: { id: 'consumable', builtin: true, fixed: true, label: t('sendAttachConsum'), icon: 'inv_potion_54', route: { mode: 'none' }, subject: '' },
+      },
+      custom: [
+        { id: 'recipes', label: t('demoRuleRecipes'), icon: 'inv_scroll_03', keywords: splitKeywords(t('demoKwRecipes')), classes: [9], minQuality: 0, route: { mode: 'auto', auto: 'inscription' }, subject: t('demoRuleRecipesSubject') },
+        { id: 'gems', label: t('demoRuleGems'), icon: 'inv_misc_gem_ruby_01', keywords: [], classes: [3], minQuality: 0, route: { mode: 'auto', auto: 'jewelcrafting' }, subject: '' },
+        { id: 'cloth', label: t('demoRuleCloth'), icon: 'inv_fabric_mageweave_01', keywords: splitKeywords(t('demoKwCloth')), classes: [7], minQuality: 0, route: { mode: 'auto', auto: 'tailoring' }, subject: '' },
+      ],
+      nextId: 4,
+    };
+  }
+
+  /* ============================================================
+     STATE
+     ============================================================ */
+  const state = {
+    tab: 'send',
+    subtab: 'quickattach',
+    rules: null,
+    settings: DEFAULT_SETTINGS(),
+    attachments: [],
+    to: '',
+    toAuto: false,
+    subject: '',
+    subjectAuto: false,
+    lastSource: null,
+    lastSourceRecipient: null,
+    feedback: null,
+    hover: null,
+    pin: null,
+    hoveredProf: null,
+    overrideProf: false,
+    editing: null,
+    flashRow: null,
+    resetArmed: false,
+  };
+  let resetTimer = null;
+  let deleteTimer = null;
+
+  const allRules = () => [state.rules.builtin.lockboxes, state.rules.builtin.trade, state.rules.builtin.boe, state.rules.builtin.consumable].concat(state.rules.custom);
+  function findRule(id) {
+    return allRules().find((r) => r.id === id) || null;
+  }
+
+  /* ============================================================
+     ROUTING & MATCHING (pure logic)
+     ============================================================ */
+  function resolveProf(profKey) {
+    let best = null;
+    for (const a of ALTS) {
+      const rank = a.profs && a.profs[profKey];
+      if (rank && (!best || rank > best.rank)) best = { recipient: a.name, cls: a.cls, color: a.color, rank };
+    }
+    return best;
+  }
+  function resolveRogue() {
+    const a = ALTS.find((x) => x.cls === 'ROGUE');
+    return a ? { recipient: a.name, cls: a.cls, color: a.color } : null;
+  }
+  function resolveRoute(route) {
+    route = route || { mode: 'none' };
+    if (route.mode === 'none') return { ok: true, mode: 'none' };
+    if (route.mode === 'specific') {
+      const a = ALTS.find((x) => x.name.toLowerCase() === String(route.specific || '').toLowerCase());
+      if (!a) return { ok: false, mode: 'specific', sourceLabel: t('qaAltWord'), noAltName: t('qaAltWord'), unresolved: t('qaNoAltDetected', t('qaAltWord')) };
+      return { ok: true, mode: 'specific', recipient: a.name, color: a.color, cls: a.cls, sourceLabel: t('qaAltWord'), rankText: t('qaAltWord'), detail: t('qaAltWord') };
+    }
+    const target = route.auto || 'rogue';
+    if (target === 'rogue') {
+      const r = resolveRogue();
+      const rogueName = t('qaRogueName');
+      if (r) return { ok: true, mode: 'auto', target, recipient: r.recipient, color: r.color, cls: r.cls, sourceLabel: t('qaRogueShort'), rankText: t('qaRogueShort'), detail: t('qaRogueShort') };
+      return { ok: false, mode: 'auto', target, sourceLabel: t('qaRogueShort'), noAltName: rogueName, unresolved: t('qaNoAltDetected', rogueName) };
+    }
+    const pname = profName(target);
+    const r = resolveProf(target);
+    if (r) return { ok: true, mode: 'auto', target, recipient: r.recipient, color: r.color, cls: r.cls, sourceLabel: pname, rank: r.rank, rankText: pname + ' ' + r.rank, detail: pname + ' ' + r.rank };
+    return { ok: false, mode: 'auto', target, sourceLabel: pname, noAltName: pname, unresolved: t('qaNoAltDetected', pname) };
+  }
+
+  function matchItem(rule, item) {
+    if (rule.id === 'lockboxes') return item.lockbox === true;
+    if (rule.id === 'trade') return item.classID === 7;
+    if (rule.id === 'boe') return (item.classID === 2 || item.classID === 4) && (item.quality || 0) >= 2 && item.bindType === 2;
+    if (rule.id === 'consumable') return item.classID === 0;
+    const kws = (rule.keywords || []).map((k) => k.trim().toLowerCase()).filter(Boolean);
+    const cls = rule.classes || [];
+    if (kws.length === 0 && cls.length === 0) return false;
+    const name = item.name.toLowerCase();
+    const kwOk = kws.length === 0 || kws.some((k) => name.indexOf(k) !== -1);
+    const clsOk = cls.length === 0 || cls.indexOf(item.classID) !== -1;
+    const qOk = !rule.minQuality || (item.quality || 0) >= rule.minQuality;
+    return kwOk && clsOk && qOk;
+  }
+
+  const matchItems = (rule) => BAG.filter((it) => matchItem(rule, it));
+
+  function emptyMsgFor(rule) {
+    if (rule.id === 'lockboxes') return t('qaFbNoLockboxes');
+    return t('sendNothingAttach');
+  }
+
+  /* ============================================================
+     ACTIONS
+     ============================================================ */
+  function moneyHtml(g, s, c) {
+    return '<span class="c-g">' + g + esc(t('qaCoinG')) + '</span> <span class="c-s">' + s + esc(t('qaCoinS')) + '</span> <span class="c-c">' + c + esc(t('qaCoinC')) + '</span>';
+  }
+
+  function clearAutoSubjectIfNeeded() {
+    if (state.subjectAuto) { state.subject = ''; state.subjectAuto = false; }
+  }
+  function firstAttachmentName() {
+    return state.attachments.length ? state.attachments[0].name : '';
+  }
+  function setHover(key) {
+    if (state.editing) return;
+    if (state.hover === key) return;
+    state.pin = null; // real hover dismisses a demo-pinned tooltip so it doesn't reappear later
+    state.hover = key;
+    renderTray();
+    renderTooltip();
+  }
+  function clearHover(key) {
+    if (state.hover == null) return;
+    if (key && state.hover !== key) return;
+    state.hover = null;
+    renderTray();
+    renderTooltip();
+  }
+
+  function go(tab, subtab) {
+    if (tab !== 'send' && tab !== 'settings') return;
+    state.tab = tab;
+    if (tab === 'settings' && subtab) state.subtab = subtab;
+    state.hover = null;
+    state.pin = null;
+    renderApp();
+  }
+
+  function pressClear() {
+    state.hover = null; state.pin = null;
+    state.attachments = [];
+    state.lastSource = null;
+    state.lastSourceRecipient = null;
+    state.feedback = { text: t('sendClearedMsg'), tone: 'muted' };
+    renderApp();
+  }
+
+  function removeAttachment(idx) {
+    const it = state.attachments[idx];
+    if (!it) return;
+    state.hover = null; state.pin = null;
+    state.attachments.splice(idx, 1);
+    if (state.attachments.length === 0) { state.lastSource = null; state.lastSourceRecipient = null; }
+    state.feedback = { text: t('qaFbRemoved', it.name), tone: 'muted' };
+    renderApp();
+  }
+
+  // Shared "switch source" cleanup. A rule/tile that configures a recipient clears attachments
+  // from a previous source whenever the effective recipient changes (including "unresolved" = no recipient).
+  function prepareSourceSwitch(source, wantsRecipient, resolved, recipient) {
+    const out = { cleared: false };
+    if (state.attachments.length === 0) return out;
+    if (!wantsRecipient) return out;
+    if (!state.lastSource || state.lastSource === source) return out;
+    const prev = (state.lastSourceRecipient || '').toLowerCase();
+    const next = (resolved ? (recipient || '') : '').toLowerCase();
+    if (prev !== next) {
+      state.attachments = [];
+      clearAutoSubjectIfNeeded();
+      out.cleared = true;
+    }
+    return out;
+  }
+
+  function pressRule(ruleId) {
+    const rule = findRule(ruleId);
+    if (!rule) return;
+    state.hover = null; state.pin = null;
+    state.hoveredProf = null;
+    const label = rule.label;
+
+    const matches = matchItems(rule).filter((it) => state.attachments.indexOf(it) === -1);
+    if (state.attachments.length >= 12) {
+      state.feedback = { text: t('sendSlotsFull'), tone: 'warn' };
+      renderApp(); return;
+    }
+    if (matches.length === 0) {
+      const any = matchItems(rule).length > 0;
+      state.feedback = { text: any ? t('qaFbAlreadyAttached') : emptyMsgFor(rule), tone: 'warn' };
+      renderApp(); return;
+    }
+
+    const res = resolveRoute(rule.route);
+    const source = 'rule:' + rule.id;
+    const wantsRecipient = rule.route.mode !== 'none';
+    const setsRecipient = wantsRecipient && res.ok;
+    const attachmentsBefore = state.attachments.length;
+    const sw = prepareSourceSwitch(source, wantsRecipient, res.ok, res.recipient || '');
+
+    if (setsRecipient) {
+      state.to = res.recipient; state.toAuto = true;
+    } else if (wantsRecipient) {
+      // Configured recipient could not be resolved: never leave a stale auto-filled To: from a previous rule.
+      if (state.toAuto) { state.to = ''; state.toAuto = false; }
+    }
+
+    let added = 0;
+    for (const it of matches) {
+      if (state.attachments.length >= 12) break;
+      state.attachments.push(it); added++;
+    }
+
+    // Fill Subject when empty — or replace our own auto-filled subject after the mail was cleared.
+    if (state.subject.trim() === '' || (state.subjectAuto && attachmentsBefore === 0)) {
+      const s = (rule.subject || '').trim() || firstAttachmentName();
+      if (s) { state.subject = s; state.subjectAuto = true; }
+    }
+
+    state.lastSource = source;
+    state.lastSourceRecipient = setsRecipient ? res.recipient : null;
+
+    const prefix = sw.cleared ? t('qaFbClearedPrefix') : '';
+    let text, tone = 'success';
+    if (rule.route.mode === 'none') {
+      text = prefix + t('qaFbAttachedOnly', added, label);
+    } else if (!res.ok) {
+      tone = 'warn';
+      text = prefix + t('qaFbUnresolvedAttached', res.unresolved, added, label);
+    } else {
+      text = prefix + t('qaFbAttachedTo', added, label, res.recipient);
+    }
+    state.feedback = { text, tone };
+    renderApp();
+  }
+
+  function pressProf(profKey) {
+    const prof = PROF_BY_KEY[profKey];
+    if (!prof) return;
+    const pn = profName(profKey);
+    state.hover = null; state.pin = null; state.hoveredProf = null;
+    const route = resolveProf(profKey);
+    if (!route) {
+      state.feedback = { text: t('profNoAltMsg', pn), tone: 'warn' };
+      renderApp(); return;
+    }
+    const matches = BAG.filter((it) => it.prof === profKey && state.attachments.indexOf(it) === -1);
+    if (state.attachments.length >= 12) {
+      state.feedback = { text: t('sendSlotsFull'), tone: 'warn' };
+      renderApp(); return;
+    }
+    if (matches.length === 0) {
+      state.feedback = { text: t('qaFbNoProfItems', pn, route.recipient), tone: 'warn' };
+      renderApp(); return;
+    }
+    const source = 'prof:' + profKey;
+    const attachmentsBefore = state.attachments.length;
+    const sw = prepareSourceSwitch(source, true, true, route.recipient);
+    state.to = route.recipient; state.toAuto = true;
+    let added = 0;
+    for (const it of matches) {
+      if (state.attachments.length >= 12) break;
+      state.attachments.push(it); added++;
+    }
+    if (state.subject.trim() === '' || (state.subjectAuto && attachmentsBefore === 0)) {
+      const s = firstAttachmentName();
+      if (s) { state.subject = s; state.subjectAuto = true; }
+    }
+    state.lastSource = source;
+    state.lastSourceRecipient = route.recipient;
+    state.feedback = { text: (sw.cleared ? t('qaFbClearedPrefix') : '') + t('profAttachedMsg', added, pn, route.recipient), tone: 'success' };
+    renderApp();
+  }
+
+  function setSetting(key, dir) {
+    const s = state.settings;
+    if (key === 'expiringDays') s.expiringDays = Math.max(1, Math.min(29, s.expiringDays + dir));
+    else if (key === 'keepFreeSlots') s.keepFreeSlots = Math.max(0, Math.min(16, s.keepFreeSlots + dir));
+    else if (key === 'lootInterval') s.lootInterval = Math.max(0.15, Math.min(0.60, Math.round((s.lootInterval + dir * 0.05) * 100) / 100));
+    else if (key === 'panelScale') s.panelScale = Math.max(75, Math.min(135, s.panelScale + dir * 5));
+    renderSettingsLeft();
+  }
+  function toggleSetting(key) {
+    state.settings[key] = !state.settings[key];
+    renderSettingsLeft();
+  }
+
+  /* ============================================================
+     TOOLTIP CONTENT
+     ============================================================ */
+  function ruleMatchSummaryHtml(rule) {
+    if (rule.id === 'lockboxes') return esc(t('qaTipLockboxesDesc'));
+    if (rule.id === 'trade') return esc(t('sendAttachTradeTip'));
+    if (rule.id === 'boe') return esc(t('sendAttachBoETip'));
+    if (rule.id === 'consumable') return esc(t('sendAttachConsumTip'));
+    const parts = [];
+    const labels = [];
+    (rule.classes || []).forEach((cid) => {
+      const l = classLabel(cid);
+      if (labels.indexOf(l) === -1) labels.push(l);
+    });
+    if (labels.length) parts.push(labels.join(' / '));
+    const kws = rule.keywords || [];
+    if (kws.length) parts.push(t('qaMatchNameHas', kws.join(', ')));
+    if (rule.minQuality) parts.push(t('qaMatchQuality', qualityLabel(rule.minQuality).replace(/\+$/, '')));
+    return esc(parts.join(' + '));
+  }
+
+  function getTip(key) {
+    if (!key) return null;
+    const parts = key.split(':');
+    const kind = parts[0], id = parts[1];
+
+    if (kind === 'rule') {
+      const rule = findRule(id);
+      if (!rule) return null;
+      const res = resolveRoute(rule.route);
+      const allMatches = matchItems(rule);
+      const remaining = allMatches.filter((it) => state.attachments.indexOf(it) === -1);
+      let html = '<div class="tt-title">' + esc(rule.label) + '</div>';
+      let tray;
+      if (res.mode === 'none') {
+        html += '<div class="tt-muted">' + esc(t('qaTipAttachesOnly')) + '</div>';
+        tray = rule.label + ' — ' + t('qaTipAttachesOnly');
+      } else if (res.ok) {
+        html += '<div class="tt-green">' + esc(t('qaFillsToPrefix')) + '<span style="color:' + res.color + '">' + esc(res.recipient) + '</span> <span style="font-weight:400;opacity:.85">(' + esc(res.detail) + ')</span></div>';
+        tray = rule.label + ' — ' + t('qaFillsToPrefix') + res.recipient + ' (' + res.detail + ')';
+      } else {
+        html += '<div class="tt-amber">' + esc(t('qaTipUnresolved', res.unresolved)) + '</div>';
+        tray = rule.label + ' — ' + res.unresolved;
+      }
+      const countLine = remaining.length > 0
+        ? t('qaTipInBags', remaining.length)
+        : (allMatches.length > 0 ? t('qaTipAllAttached') : t('qaTipNoMatches'));
+      html += '<div style="margin-top:2px">' + esc(countLine) + '</div>';
+      html += '<div class="tt-match">' + ruleMatchSummaryHtml(rule) + '</div>';
+      const hint = res.mode === 'none'
+        ? t('qaTipActionAttach')
+        : (res.ok && res.mode === 'auto' ? t('qaTipActionAuto') : (res.ok ? t('qaTipActionFills') : t('qaTipActionAttachOnly')));
+      html += '<div class="tt-hint">' + esc(hint) + '</div>';
+      return { html, tray };
+    }
+    if (kind === 'prof') {
+      const pn = profName(id);
+      const r = resolveProf(id);
+      if (r) {
+        return {
+          html: '<div class="tt-title">' + esc(pn) + '</div>' +
+            '<div class="tt-green" style="color:' + r.color + '">' + esc(r.recipient) + ' <span style="color:#5ceb6b">(' + r.rank + ')</span></div>' +
+            '<div class="tt-hint">' + esc(t('profBannerHintMKB', pn)) + '</div>',
+          tray: pn + ' → ' + r.recipient + ' (' + r.rank + ') — ' + t('profBannerHintMKB', pn),
+        };
+      }
+      return {
+        html: '<div class="tt-title">' + esc(pn) + '</div>' +
+          '<div class="tt-amber">' + esc(t('profBannerNoAlt', pn)) + '</div>' +
+          '<div class="tt-hint">' + esc(t('profBannerNoAltSub', pn)) + '</div>',
+        tray: t('profBannerNoAlt', pn),
+      };
+    }
+    if (kind === 'att') {
+      const it = state.attachments[+id];
+      if (!it) return null;
+      return {
+        html: '<div class="tt-title">' + esc(it.name) + '</div>' +
+          '<div>' + esc(t('qaTipAttachedQty', it.count || 1)) + '</div>' +
+          '<div class="tt-hint">' + esc(t('qaTipRemoveItem')) + '</div>',
+        tray: it.name + ' — ' + t('qaTipRemoveItem'),
+      };
+    }
+    if (key === 'clear') {
+      return {
+        html: '<div class="tt-title">' + esc(t('sendAttachClear')) + '</div><div>' + esc(t('sendAttachClearTip')) + '</div><div class="tt-hint">' + esc(t('qaTipClearHint')) + '</div>',
+        tray: t('sendAttachClear') + ' — ' + t('sendAttachClearTip'),
+      };
+    }
+    if (key === 'gear') {
+      return {
+        html: '<div class="tt-title">' + esc(t('qaTipGearTitle')) + '</div><div>' + esc(t('qaTipGearDesc')) + '</div><div class="tt-hint">' + esc(t('qaTipGearHint')) + '</div>',
+        tray: t('qaTipGearTitle') + ' — ' + t('qaSubtabQuickAttach'),
+      };
+    }
+    if (key === 'tabSend' || key === 'tabSettings') {
+      const title = key === 'tabSend' ? t('tabSend') : t('tabSettings');
+      return { html: '<div class="tt-title">' + esc(title) + '</div><div class="tt-hint">' + esc(t('qaTooltipTabCycle')) + '</div>', tray: title };
+    }
+    return null;
+  }
+
+  function renderTooltip() {
+    const tipEl = $('#tooltip');
+    const key = state.hover || state.pin;
+    if (!key || state.editing) { tipEl.classList.add('hidden'); return; }
+    const tip = getTip(key);
+    const anchor = win.querySelector('[data-tipkey="' + key + '"]');
+    if (!tip || !anchor) { tipEl.classList.add('hidden'); return; }
+    tipEl.innerHTML = tip.html;
+    tipEl.classList.remove('hidden');
+    const wr = win.getBoundingClientRect();
+    const ar = anchor.getBoundingClientRect();
+    const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
+    let left = ar.left - wr.left + ar.width / 2 - tw / 2;
+    left = Math.max(-26, Math.min(724 - tw + 26, left));
+    let top = ar.top - wr.top - th - 8;
+    if (top < -78) top = ar.bottom - wr.top + 8;
+    tipEl.style.left = Math.round(left) + 'px';
+    tipEl.style.top = Math.round(top) + 'px';
+  }
+
+  /* ============================================================
+     RENDER: SEND
+     ============================================================ */
+  function renderSendRight() {
+    const root = $('#sendRightInner');
+    const ruleBtns = allRules().map((r) => ({ type: 'rule', rule: r })).concat([{ type: 'clear' }]);
+    const N = ruleBtns.length;
+    const rows = N <= 5 ? 1 : 2;
+    const perRow = rows === 1 ? N : Math.ceil(N / 2);
+    let html = '<div class="sec-head qa-head" id="qaHead"><span class="lbl">' + esc(t('sendAttachHeader')) + '</span><div class="line"></div>' +
+      '<button class="gear-btn" data-action="qa-gear" data-tipkey="gear" aria-label="' + esc(t('qaTipGearTitle')) + '"><img src="' + ICO('trade_engineering') + '" alt=""></button></div>';
+
+    let idx = 0;
+    for (let r = 0; r < rows; r++) {
+      const count = (r === 0) ? perRow : (N - perRow);
+      if (count <= 0) continue;
+      const w = (268 - 4 * (count - 1)) / count;
+      const top = 20 + r * 30;
+      let x = 0;
+      for (let c = 0; c < count; c++) {
+        const b = ruleBtns[idx++];
+        if (b.type === 'clear') {
+          html += '<button class="wow-btn qa-btn" style="left:' + x.toFixed(2) + 'px;top:' + top + 'px;width:' + w.toFixed(2) + 'px" data-action="qa-clear" data-tipkey="clear" aria-label="' + esc(t('sendAttachClear')) + '"><span class="qa-x"></span></button>';
+        } else {
+          const rule = b.rule;
+          const res = resolveRoute(rule.route);
+          const dot = (rule.route.mode !== 'none' && res.ok) ? '<span class="qa-dot" style="background:' + res.color + '"></span>' : '';
+          const active = state.lastSource === 'rule:' + rule.id ? ' is-active' : '';
+          html += '<button class="wow-btn qa-btn' + active + '" style="left:' + x.toFixed(2) + 'px;top:' + top + 'px;width:' + w.toFixed(2) + 'px" data-action="qa-rule" data-rule="' + esc(rule.id) + '" data-tipkey="rule:' + esc(rule.id) + '" aria-label="' + esc(rule.label) + '"><img class="qa-ico" src="' + ICO(rule.icon) + '" alt="">' + dot + '</button>';
+        }
+        x += w + 4;
+      }
+    }
+
+    const profTop = 20 + rows * 26 + (rows - 1) * 4 + 8; // 54 or 84
+    html += '<div class="sec-head prof-head" id="profHead" style="top:' + profTop + 'px"><span class="lbl">' + esc(t('secSendByProf')) + '</span><div class="line"></div></div>';
+
+    const gap = 4, cols = 5, tileW = (268 - gap * (cols - 1)) / cols, tileH = 34;
+    const gridTop = profTop + 15 + 4;
+    PROFESSIONS.forEach((prof, i) => {
+      const col = i % cols, row = Math.floor(i / cols);
+      const x = col * (tileW + gap), y = gridTop + row * (tileH + gap);
+      const route = resolveProf(prof.key);
+      const active = !!route;
+      const pn = profName(prof.key);
+      const cls = 'prof-tile ' + (active ? 'active' : 'inactive') + (state.hoveredProf === prof.key ? ' hover' : '');
+      const dot = active ? '<span class="pdot" style="background:' + route.color + '"></span>' : '';
+      html += '<button class="' + cls + '" style="left:' + x.toFixed(2) + 'px;top:' + y.toFixed(2) + 'px;width:' + tileW.toFixed(2) + 'px;height:' + tileH + 'px" data-action="prof-tile" data-prof="' + esc(prof.key) + '" data-tipkey="prof:' + esc(prof.key) + '" aria-label="' + esc(pn) + '"><img src="' + ICO(prof.icon) + '" alt="">' + dot + '</button>';
+    });
+
+    // Banner: hovered tile wins, otherwise first active profession in registry order
+    let bannerKey = state.hoveredProf;
+    if (!bannerKey) {
+      const first = PROFESSIONS.find((p) => !!resolveProf(p.key));
+      bannerKey = first ? first.key : 'alchemy';
+    }
+    const bp = PROF_BY_KEY[bannerKey] || PROFESSIONS[0];
+    const bpName = profName(bp.key);
+    const bRoute = resolveProf(bp.key);
+    const bannerTop = profTop + 97;
+    let bannerHtml;
+    if (bRoute) {
+      bannerHtml = '<div class="pb-head">' + esc(bpName) + '<span class="arrow">→</span><span style="color:' + bRoute.color + '">' + esc(bRoute.recipient) + '</span> <span class="rank">(' + bRoute.rank + ')</span></div>' +
+        '<div class="pb-sub">' + esc(t('profBannerHintMKB', bpName)) + '</div>';
+    } else {
+      bannerHtml = '<div class="pb-head muted">' + esc(t('profBannerNoAlt', bpName)) + '</div>' +
+        '<div class="pb-sub">' + esc(t('profBannerNoAltSub', bpName)) + '</div>';
+    }
+    html += '<div class="prof-banner" id="profBanner" style="top:' + bannerTop + 'px">' + bannerHtml + '</div>';
+
+    // Quick Gold
+    html += '<div class="sec-head gold-head" id="goldHead"><span class="lbl">' + esc(t('sendGoldHeader')) + '</span><div class="line"></div></div>';
+    const golds = ['+1', '+10', '+50', '-1', '0'];
+    const gw = (268 - 4 * (golds.length - 1)) / golds.length;
+    golds.forEach((g, i) => {
+      html += '<button class="wow-btn gold-btn" data-action="mock-gold" style="left:' + (i * (gw + 4)).toFixed(2) + 'px;width:' + gw.toFixed(2) + 'px">' + esc(g) + '<span class="coin-dot gold"></span></button>';
+    });
+
+    root.innerHTML = html;
+  }
+
+  function renderCompose() {
+    $('#toLbl').textContent = t('sendToLabel');
+    $('#subjLbl').textContent = t('sendSubjectLabel');
+    $('#postageBox').innerHTML = '<img src="' + ICO('inv_letter_15') + '" alt=""><span class="c-s">1' + esc(t('qaCoinS')) + '</span> <span class="c-c">20' + esc(t('qaCoinC')) + '</span>';
+    $('#attHeadLbl').innerHTML = t('secAttachmentsPad', '<span class="pad-inline">A</span>');
+    $('#attHeadLbl').title = t('secAttachmentsMKB');
+
+    const toBox = $('#toBox');
+    toBox.innerHTML = state.to ? esc(state.to) : '<span style="color:#807563;font-weight:400;">' + esc(t('qaToPlaceholder')) + '</span>';
+    const subjBox = $('#subjBox');
+    subjBox.innerHTML = esc(state.subject) || '';
+
+    $('#goldDisplay').innerHTML = '<span class="lbl">' + esc(t('sendGoldLabel')) + '</span> ' + moneyHtml(0, 0, 0);
+    $('#modeGoldBtn').innerHTML = '<span class="coin-dot gold"></span>' + esc(t('sendModeGold'));
+    $('#sendMailBtn').innerHTML = '<span class="pad-pill sm a">A</span>' + esc(t('sendSubmit'));
+
+    const grid = $('#attGrid');
+    let html = '';
+    for (let i = 0; i < 12; i++) {
+      const it = state.attachments[i];
+      if (it) {
+        const q = it.quality || 0;
+        const qClass = q >= 2 ? (q === 2 ? ' q2' : (q === 3 ? ' q3' : ' q4')) : '';
+        html += '<div class="att-slot filled' + qClass + '" data-action="att-remove" data-index="' + i + '" data-tipkey="att:' + i + '">' +
+          '<img src="' + ICO(it.icon) + '" alt="">' + (it.count > 1 ? '<span class="stack">' + it.count + '</span>' : '') + '</div>';
+      } else {
+        html += '<div class="att-slot"></div>';
+      }
+    }
+    grid.innerHTML = html;
+  }
+
+  /* ============================================================
+     RENDER: SETTINGS
+     ============================================================ */
+  function renderSettingsLeft() {
+    const s = state.settings;
+    const root = $('#settingsLeftInner');
+    function trow(key, y) {
+      const on = !!s[key];
+      return '<div class="srow clickable" data-action="set-toggle" data-key="' + key + '" style="top:' + y + 'px">' +
+        '<span class="srow-label">' + esc(t(key)) + '</span><span class="chk' + (on ? ' on' : '') + '">✓</span></div>';
+    }
+    function strow(key, labelKey, value, y, canMinus, canPlus) {
+      return '<div class="srow" style="top:' + y + 'px">' +
+        '<span class="srow-label">' + esc(t(labelKey)) + '</span>' +
+        '<div class="stepper">' +
+        '<button data-action="set-step" data-key="' + key + '" data-dir="-1"' + (canMinus === false ? ' disabled' : '') + '>‹</button>' +
+        '<span class="pill">' + esc(value) + '</span>' +
+        '<button data-action="set-step" data-key="' + key + '" data-dir="1"' + (canPlus === false ? ' disabled' : '') + '>›</button>' +
+        '</div></div>';
+    }
+
+    let html = '<div class="sec-head" style="position:absolute;left:0;right:0;top:0"><span class="lbl">' + esc(t('setSecCollection')) + '</span><div class="line"></div></div>';
+    html += strow('expiringDays', 'setExpiringDays', s.expiringDays + t('unitDays'), 16, s.expiringDays > 1, s.expiringDays < 29);
+    html += strow('keepFreeSlots', 'setKeepFreeSlots', String(s.keepFreeSlots), 42, s.keepFreeSlots > 0, s.keepFreeSlots < 16);
+    html += strow('lootInterval', 'setLootSpeed', s.lootInterval.toFixed(2) + 's', 68, s.lootInterval > 0.155, s.lootInterval < 0.595);
+    html += trow('setReplaceBlizzard', 94);
+    html += trow('setAutoOpenBags', 120);
+    html += trow('setAutoCollectMoney', 146);
+    html += trow('setMoneyWhenFull', 172);
+    html += trow('setSkipUnreadClean', 198);
+    html += '<div class="sec-head" style="position:absolute;left:0;right:0;top:227px"><span class="lbl">' + esc(t('setSecAppearance')) + '</span><div class="line"></div></div>';
+    // Language row: shows the active mock language (change it from the toolbar selector).
+    html += '<div class="srow" style="top:243px"><span class="srow-label">' + esc(t('setLanguage')) + '</span><div class="stepper"><button disabled>‹</button><span class="pill" style="min-width:86px">' + esc(langLabel(LANG)) + '</span><button disabled>›</button></div></div>';
+    html += strow('panelScale', 'setPanelScale', s.panelScale + '%', 269, s.panelScale > 75, s.panelScale < 135);
+    html += trow('setAlwaysShowHints', 295);
+    html += trow('setPlaySound', 321);
+    root.innerHTML = html;
+  }
+
+  function ruleTag(rule) {
+    const fixed = Object.prototype.hasOwnProperty.call(rule, 'fixed');
+    if (fixed) return { cls: 'muted', html: esc(t('qaBuiltinTag')), plain: t('qaBuiltinTip') };
+    const res = resolveRoute(rule.route);
+    if (res.mode === 'none') return { cls: 'muted', html: esc(t('qaJustAttach')), plain: t('qaJustAttachTip') };
+    if (!res.ok) return { cls: 'warn', html: esc(t('qaNoAltTag', res.noAltName)), plain: t('qaNoAltTagTip', res.unresolved) };
+    const prefix = res.sourceLabel ? esc(res.sourceLabel) + ' · ' : '';
+    const detail = res.rankText || res.detail || res.sourceLabel || '';
+    return {
+      cls: 'ok',
+      html: '<span class="muted">' + prefix + '</span><span style="color:' + res.color + '">' + esc(res.recipient) + '</span>',
+      plain: t('qaFillsToPrefix') + res.recipient + (detail ? ' (' + detail + ')' : ''),
+    };
+  }
+
+  function renderProfRouting() {
+    const ovr = state.overrideProf;
+    let html = '<div class="prof-route-row" data-action="prof-override-toggle" style="top:0;height:22px;cursor:pointer;background:linear-gradient(180deg,#3d2a15 0%,#2b1d0e 100%);border-color:#b08b4a">' +
+      '<span class="pname" style="width:auto;flex:1;color:#ffd966">' + esc(t('optOverrideProfMails')) + '</span>' +
+      '<span class="chk' + (ovr ? ' on' : '') + '">✓</span></div>';
+    PROFESSIONS.forEach((prof, i) => {
+      const r = resolveProf(prof.key);
+      let val;
+      if (!r) val = '<span style="color:#9c8f7a">' + esc(t('profRouteAutoNone')) + '</span>';
+      else val = t('profRouteAuto', '<span style="color:' + r.color + '">' + esc(r.recipient) + '</span>', r.rank);
+      html += '<div class="prof-route-row" style="top:' + (26 + i * 24) + 'px" title="' + esc(t('qaProfPickerNote')) + '">' +
+        '<img src="' + ICO(prof.icon) + '" alt="">' +
+        '<span class="pname">' + esc(profName(prof.key)) + '</span>' +
+        '<span class="valbox"><span class="vb-txt">' + val + '</span></span></div>';
+    });
+    html += '<div class="ink-hint">' + esc(t('optOverrideProfHintMKB')) + '</div>';
+    return html;
+  }
+
+  function renderQARules() {
+    const customCount = state.rules.custom.length;
+    let html = '<div class="rules-list">';
+    allRules().forEach((rule) => {
+      const editable = !Object.prototype.hasOwnProperty.call(rule, 'fixed');
+      const tag = ruleTag(rule);
+      const act = editable ? SVG_PEN : SVG_LOCK;
+      html += '<div class="rule-row ' + (editable ? 'editable' : 'locked') + (state.flashRow === rule.id ? ' flash' : '') + '"' +
+        ' title="' + esc(tag.plain + (editable ? ' — ' + t('qaRowEditHint') : '')) + '"' +
+        (editable ? ' data-action="rule-edit" data-rule="' + esc(rule.id) + '"' : '') + '>' +
+        '<span class="rr-ico"><img src="' + ICO(rule.icon) + '" alt=""></span>' +
+        '<span class="rr-name">' + esc(rule.label) + '</span>' +
+        '<span class="rr-tag ' + tag.cls + '">' + tag.html + '</span>' +
+        '<span class="rr-act">' + act + '</span>' +
+        '</div>';
+    });
+    html += '</div>';
+    const full = customCount >= 5;
+    html += '<div class="qa-foot">' +
+      '<button class="wow-btn' + (full ? ' disabled' : '') + '" data-action="rule-new"><span class="plus">+</span> ' + esc(t('qaRuleNew')) + '</button>' +
+      '<span class="qa-count">' + esc(t('qaCustomCount', customCount, 5)) + '</span>' +
+      '</div>';
+    html += '<div class="qa-hint" title="' + esc(t('qaRulesHint')) + '">' + esc(t('qaRulesHint')) + '</div>';
+    return html;
+  }
+
+  function renderSettingsRight() {
+    const root = $('#settingsRightInner');
+    const customCount = state.rules.custom.length;
+    let html = '<div class="sec-head" style="position:absolute;left:0;right:0;top:0"><span class="lbl">' + esc(t('qaSecMailRouting')) + '</span><div class="line"></div></div>';
+    html += '<div class="subtabs">' +
+      '<button class="subtab' + (state.subtab === 'professions' ? ' active' : '') + '" data-action="subtab" data-sub="professions">' + esc(t('qaSubtabProfessions')) + '</button>' +
+      '<button class="subtab' + (state.subtab === 'quickattach' ? ' active' : '') + '" data-action="subtab" data-sub="quickattach">' + esc(t('qaSubtabQuickAttach')) + (customCount > 0 ? '<span class="cnt">' + customCount + '</span>' : '') + '</button>' +
+      '</div>';
+    html += '<div class="settings-content">' + (state.subtab === 'professions' ? renderProfRouting() : renderQARules()) + '</div>';
+    root.innerHTML = html;
+  }
+
+  /* ============================================================
+     RENDER: TRAY, PROMPT BAR, CHROME
+     ============================================================ */
+  function renderTray() {
+    const tray = $('#tray');
+    let html = '';
+    if (state.tab === 'send') {
+      html += '<div class="tray-stats">' +
+        '<img class="tray-ico" src="' + ICO('inv_misc_bag_08') + '" alt=""><span class="k">' + state.attachments.length + '/12</span>' +
+        '<span class="sep"></span>' +
+        '<img class="tray-ico" src="' + ICO('inv_letter_15') + '" alt=""><span><span class="c-s">1' + esc(t('qaCoinS')) + '</span> <span class="c-c">20' + esc(t('qaCoinC')) + '</span></span>' +
+        '<span class="sep"></span>' +
+        '<img class="tray-ico" src="' + ICO('inv_misc_coin_02') + '" alt=""><span>' + moneyHtml(148, 12, 40) + '</span>' +
+        '</div>';
+    } else {
+      html += '<div class="tray-stats"><span class="k">PadMail</span> <span class="dim">v0.6.0-mock</span><span class="sep"></span><span class="dim">EU-RP:Alliance</span><span class="sep"></span><span class="g">' + esc(t('settingsAltsCount', 4)) + '</span></div>';
+    }
+
+    let statusText = '', statusCls = 'muted';
+    if (state.hover) {
+      const tip = getTip(state.hover);
+      if (tip) { statusText = tip.tray || ''; statusCls = 'muted'; }
+    } else if (state.tab === 'send') {
+      if (state.feedback) { statusText = state.feedback.text; statusCls = state.feedback.tone || 'muted'; }
+    } else if (state.resetArmed) {
+      statusText = t('resetArmedMsg'); statusCls = 'warn';
+    }
+    html += '<div class="tray-status ' + statusCls + '" title="' + esc(statusText) + '">' + esc(statusText) + '</div>';
+
+    html += '<div class="tray-stats"><img class="tray-ico" src="' + ICO('inv_misc_bag_08') + '" alt=""><span class="g">14</span></div>';
+
+    html += '<div class="tray-btns">';
+    if (state.tab === 'settings') {
+      html += '<button class="wow-btn tray-btn' + (state.resetArmed ? ' primary' : '') + '" data-action="reset-defaults" style="min-width:96px;padding:0 8px">' + esc(state.resetArmed ? t('resetArmedBtn') : t('btnReset')) + '</button>';
+    }
+    html += '<button class="wow-btn tray-btn icon" data-action="mock-blizz" title="' + esc(t('btnBlizzardUI')) + '"><img src="' + ICO('inv_misc_gear_01') + '" alt=""></button>' +
+      '<button class="wow-btn tray-btn icon" data-action="mock-bags" title="' + esc(t('btnBags')) + '"><img src="' + ICO('inv_misc_bag_08') + '" alt=""></button>' +
+      '</div>';
+    tray.innerHTML = html;
+  }
+
+  function pad(kind, text) {
+    return '<span class="pad-pill ' + kind + '">' + text + '</span>';
+  }
+  function renderPromptBar() {
+    const bar = $('#promptBar');
+    if (state.tab === 'send') {
+      bar.innerHTML =
+        '<span class="prompt-item">' + pad('a', 'A') + ' ' + esc(t('hintFocus')) + '</span>' +
+        '<span class="prompt-item">' + pad('x', 'X') + ' ' + esc(t('sendSubmit')) + '</span>' +
+        '<span class="prompt-item">' + pad('y', 'Y') + ' ' + esc(t('promptAltsList')) + '</span>' +
+        '<span class="prompt-item">' + pad('sh', 'RT') + ' ' + esc(t('btnBags')) + '</span>' +
+        '<span class="prompt-item">' + pad('sh', 'LB') + '/' + pad('sh', 'RB') + ' Tab</span>' +
+        '<span class="prompt-item">' + pad('b', 'B') + ' ' + esc(t('hintBack')) + '</span>';
+    } else {
+      bar.innerHTML =
+        '<span class="prompt-item">' + pad('a', 'A') + ' ' + esc(t('promptTogglePick')) + '</span>' +
+        '<span class="prompt-item">' + pad('sh', '◄') + '/' + pad('sh', '►') + ' ' + esc(t('promptAdjust')) + '</span>' +
+        '<span class="prompt-item">' + pad('sh', 'LB') + '/' + pad('sh', 'RB') + ' Tab</span>' +
+        '<span class="prompt-item">' + pad('b', 'B') + ' ' + esc(t('hintBack')) + '</span>';
+    }
+  }
+
+  function renderApp() {
+    $('#winTitle').textContent = state.tab === 'send' ? t('titleSend') : t('titleSettings');
+    $$('.side-tab').forEach((el) => el.classList.toggle('active', el.dataset.tab === state.tab));
+    $('#sendView').classList.toggle('hidden', state.tab !== 'send');
+    $('#settingsView').classList.toggle('hidden', state.tab !== 'settings');
+    renderCompose();
+    renderSendRight();
+    renderSettingsLeft();
+    renderSettingsRight();
+    renderTray();
+    renderPromptBar();
+    renderTooltip();
+  }
+
+  /* ============================================================
+     RULE EDITOR MODAL
+     ============================================================ */
+  function closeEditor(skipRender) {
+    if (deleteTimer) { clearTimeout(deleteTimer); deleteTimer = null; }
+    state.editing = null;
+    $('#modalRoot').innerHTML = '';
+    if (!skipRender) { state.hover = null; renderApp(); }
+  }
+
+  function openEditor(ruleId, isNew) {
+    let draft, builtinKey = null;
+    if (isNew) {
+      draft = {
+        id: null, label: '', icon: 'inv_misc_questionmark',
+        keywords: [], classes: [], minQuality: 0,
+        route: { mode: 'none', auto: 'inscription', specific: ALTS[0].name },
+        subject: '',
+      };
+    } else {
+      const rule = findRule(ruleId);
+      if (!rule) return;
+      if (Object.prototype.hasOwnProperty.call(rule, 'fixed')) return;
+      draft = clone(rule);
+      if (!draft.keywords) draft.keywords = [];
+      if (!draft.classes) draft.classes = [];
+      if (!draft.route) draft.route = { mode: 'none' };
+      if (rule.id === 'lockboxes') builtinKey = 'lockboxes';
+    }
+    state.editing = { draft, isNew: !!isNew, builtinKey, iconPaletteOpen: false, deleteArmed: false, error: '' };
+    state.hover = null; state.pin = null;
+    renderTray();
+    renderTooltip();
+    renderModal();
+  }
+
+  function ruleForDraftPreview(ed) {
+    if (ed.builtinKey === 'lockboxes') return { id: 'lockboxes' };
+    return ed.draft;
+  }
+
+  function renderModal() {
+    const ed = state.editing;
+    const root = $('#modalRoot');
+    if (!ed) { root.innerHTML = ''; return; }
+    const d = ed.draft;
+    const builtin = ed.builtinKey === 'lockboxes';
+    const title = builtin ? t('qaEditBuiltinTitle') : (ed.isNew ? t('qaNewTitle') : t('qaEditTitle'));
+
+    root.innerHTML =
+      '<div class="scrim" id="rmScrim"></div>' +
+      '<div class="rule-modal" role="dialog" aria-modal="true">' +
+        '<div class="rm-head">' +
+          '<img id="rmHeadIcon" src="' + ICO(d.icon) + '" alt="">' +
+          '<div class="rm-title">' + esc(title) + '</div>' +
+          (builtin ? '<span class="rm-tag">' + esc(t('qaBuiltinTag')) + '</span>' : (ed.isNew ? '' : '<span class="rm-tag">' + esc(t('qaTagCustom')) + '</span>')) +
+          '<button class="rm-close" id="rmClose" aria-label="' + esc(t('hintBack')) + '">✕</button>' +
+        '</div>' +
+        '<div class="rm-body">' +
+          '<div class="rm-row rm-top">' +
+            '<div class="rm-field grow"><label class="rm-lbl" for="rmLabel">' + esc(t('qaLabelButton')) + '</label>' +
+              '<input id="rmLabel" class="rm-input" maxlength="18" placeholder="' + esc(t('qaLabelPlaceholder')) + '" value="' + esc(builtin ? d.label : d.label) + '"' + (builtin ? ' disabled' : '') + ' autocomplete="off"></div>' +
+            '<div class="rm-field icon-field"><label class="rm-lbl">' + esc(t('qaLabelIcon')) + '</label>' +
+              '<div class="icon-picker">' +
+                '<button type="button" id="rmIconBtn" class="icon-btn' + (builtin ? ' disabled' : '') + '" aria-label="' + esc(t('qaLabelIcon')) + '"><img id="rmIconImg" src="' + ICO(d.icon) + '" alt=""><span class="caret">' + (builtin ? '' : '▾') + '</span></button>' +
+                '<div id="iconPalette" class="icon-palette hidden"></div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="rm-sec">' + esc(t('qaSecMatch')) + '</div>' +
+          '<div id="rmMatchArea"></div>' +
+          '<div class="rm-preview">' +
+            '<div class="pv-head">' + esc(t('qaPvHead')) + '</div>' +
+            '<div class="pv-row"><div class="pv-icons" id="pvIcons"></div><div class="pv-text" id="pvText"></div></div>' +
+          '</div>' +
+          '<div class="rm-sec">' + esc(t('qaSecRecipient')) + '</div>' +
+          '<div class="seg3" id="rmSeg">' +
+            '<button type="button" data-mode="none">' + esc(t('qaRouteNone')) + '</button>' +
+            '<button type="button" data-mode="auto">' + esc(t('qaRouteAuto')) + '</button>' +
+            '<button type="button" data-mode="specific">' + esc(t('qaRouteSpecific')) + '</button>' +
+          '</div>' +
+          '<div id="rmRouteArea"></div>' +
+          '<div class="rm-hint route-hint" id="rmRouteHint"></div>' +
+          '<div class="rm-row center" style="margin-bottom:1px">' +
+            '<div class="rm-side-lbl" style="padding-top:0">' + esc(t('qaSubjectIfEmpty')) + '</div>' +
+            '<div class="rm-main"><input id="rmSubject" class="rm-input" maxlength="60" placeholder="' + esc(t('qaSubjectPlaceholder')) + '" value="' + esc(d.subject || '') + '" autocomplete="off"></div>' +
+          '</div>' +
+          '<div id="rmError" class="rm-error hidden"></div>' +
+        '</div>' +
+        '<div class="rm-foot">' +
+          (builtin
+            ? '<button type="button" class="wow-btn ghost" id="rmReset">' + esc(t('qaBtnResetRule')) + '</button>'
+            : (ed.isNew ? '<span class="builtin-note">' + esc(t('qaCustomNote')) + '</span>' : '<button type="button" class="wow-btn danger" id="rmDelete">' + esc(t('qaBtnDelete')) + '</button>')) +
+          '<div class="spacer"></div>' +
+          '<button type="button" class="wow-btn" id="rmCancel">' + esc(t('qaBtnCancel')) + '</button>' +
+          '<button type="button" class="wow-btn primary" id="rmSave">' + esc(t('qaBtnSave')) + '</button>' +
+        '</div>' +
+      '</div>';
+
+    // --- Match area (custom vs built-in) ---
+    const matchArea = $('#rmMatchArea');
+    if (builtin) {
+      matchArea.innerHTML =
+        '<div class="smart-box">' +
+          '<span class="smart-lock">' + SVG_LOCK + '</span>' +
+          '<div><div class="smart-title">' + esc(t('qaSmartTitle')) + '</div>' +
+          '<div class="smart-sub">' + esc(t('qaSmartDesc')) + '</div></div>' +
+        '</div>';
+    } else {
+      matchArea.innerHTML =
+        '<div class="rm-row">' +
+          '<div class="rm-side-lbl" style="padding-top:3px">' + esc(t('qaNameContains')) + '</div>' +
+          '<div class="rm-main">' +
+            '<input id="rmKeywords" class="rm-input" placeholder="' + esc(t('qaNamePlaceholder')) + '" value="' + esc((d.keywords || []).join(', ')) + '" autocomplete="off">' +
+            '<div class="rm-hint">' + esc(t('qaNameHint')) + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="rm-row">' +
+          '<div class="rm-side-lbl" style="padding-top:2px">' + esc(t('qaItemType')) + '</div>' +
+          '<div class="rm-main"><div class="chips" id="rmChips">' +
+            CLASS_CHIPS.map((c) => {
+              const active = c.id === 'any' ? d.classes.length === 0 : (d.classes.length === c.classes.length && c.classes.every((x) => d.classes.indexOf(x) !== -1));
+              return '<button type="button" class="chip' + (active ? ' active' : '') + '" data-chip="' + c.id + '">' + esc(t(c.msgKey)) + '</button>';
+            }).join('') +
+          '</div></div>' +
+        '</div>' +
+        '<div class="rm-row center">' +
+          '<div class="rm-side-lbl" style="padding-top:0">' + esc(t('qaMinQuality')) + '</div>' +
+          '<div class="rm-main"><div class="stepper rm-stepper">' +
+            '<button type="button" id="rmQualPrev" aria-label="lower">‹</button>' +
+            '<span class="pill" id="rmQualVal">' + esc(qualityLabel(d.minQuality || 0)) + '</span>' +
+            '<button type="button" id="rmQualNext" aria-label="higher">›</button>' +
+          '</div></div>' +
+        '</div>';
+    }
+
+    function showError(msg) {
+      ed.error = msg || '';
+      const el = $('#rmError');
+      if (!el) return;
+      el.textContent = ed.error;
+      el.classList.toggle('hidden', !ed.error);
+    }
+    function clearError() { if (ed.error) showError(''); }
+
+    function updateHeadIcon() {
+      $('#rmIconImg').src = ICO(d.icon);
+      $('#rmHeadIcon').src = ICO(d.icon);
+      $('#iconPalette').innerHTML = ICON_PALETTE.map((ic) => '<button type="button" data-ic="' + ic + '" class="' + (ic === d.icon ? 'active' : '') + '"><img src="' + ICO(ic) + '" alt=""></button>').join('');
+    }
+
+    function updatePreview() {
+      const rule = ruleForDraftPreview(ed);
+      let items;
+      if (builtin) items = matchItems({ id: 'lockboxes' });
+      else {
+        const kws = (d.keywords || []).filter(Boolean);
+        const noCriteria = kws.length === 0 && d.classes.length === 0;
+        items = noCriteria ? [] : BAG.filter((it) => matchItem(rule, it));
+      }
+      const iconsEl = $('#pvIcons'), textEl = $('#pvText');
+      if (items.length === 0) {
+        iconsEl.innerHTML = '';
+        const noCriteria = !builtin && (d.keywords || []).filter(Boolean).length === 0 && d.classes.length === 0;
+        textEl.textContent = noCriteria ? t('qaPvNoCriteria') : t('qaPvNoItems');
+        textEl.title = '';
+        return;
+      }
+      iconsEl.innerHTML = items.slice(0, 3).map((it) => '<img src="' + ICO(it.icon) + '" alt="">').join('');
+      const names = items.slice(0, 2).map((it) => it.name + (it.count > 1 ? ' ×' + it.count : ''));
+      const more = items.length > 2 ? ', ' + t('qaPvMore', items.length - 2) : '';
+      const full = items.map((it) => it.name + (it.count > 1 ? ' ×' + it.count : '')).join(', ');
+      textEl.title = full;
+      textEl.innerHTML = esc(t('qaPvItems', items.length)) + ' <span class="muted">· ' + esc(names.join(', ')) + esc(more) + '</span>';
+    }
+
+    function updateChips() {
+      $$('#rmChips .chip').forEach((btn) => {
+        const c = CLASS_CHIPS.find((x) => x.id === btn.dataset.chip);
+        if (!c) return;
+        const active = c.id === 'any' ? d.classes.length === 0 : (d.classes.length === c.classes.length && c.classes.every((x) => d.classes.indexOf(x) !== -1));
+        btn.classList.toggle('active', active);
+      });
+    }
+
+    function renderRouteArea() {
+      const area = $('#rmRouteArea');
+      const hint = $('#rmRouteHint');
+      const mode = d.route.mode || 'none';
+      $$('#rmSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+
+      if (mode === 'none') {
+        area.innerHTML = '<div class="route-none">' + esc(t('qaRouteNoneDesc')) + '</div>';
+        hint.textContent = t('qaRouteNoneHint');
+        return;
+      }
+      if (mode === 'auto') {
+        const auto = d.route.auto || (builtin ? 'rogue' : 'inscription');
+        d.route.auto = auto;
+        const profOpts = PROFESSIONS.map((p) => '<option value="' + p.key + '"' + (auto === p.key ? ' selected' : '') + '>' + esc(t('qaProfAltOption', profName(p.key))) + '</option>').join('');
+        area.innerHTML = '<div class="route-row">' +
+          '<span class="route-ico" id="routeIco"></span>' +
+          '<select id="rmRouteAuto" class="wow-select">' +
+            '<option value="rogue"' + (auto === 'rogue' ? ' selected' : '') + '>' + esc(t('qaRouteRogue')) + '</option>' +
+            profOpts +
+          '</select>' +
+          '<div class="res-chip" id="resChip"></div>' +
+        '</div>';
+        const sel = $('#rmRouteAuto');
+        sel.addEventListener('change', () => { d.route.auto = sel.value; updateRouteVisuals(); clearError(); });
+      } else {
+        const known = ALTS.some((a) => a.name.toLowerCase() === String(d.route.specific || '').toLowerCase());
+        const spec = known ? d.route.specific : ALTS[0].name;
+        d.route.specific = spec;
+        area.innerHTML = '<div class="route-row">' +
+          '<span class="route-ico" id="routeIco"><img src="' + ICO('inv_letter_17') + '" alt=""></span>' +
+          '<select id="rmRouteSpecific" class="wow-select">' +
+            ALTS.map((a) => '<option value="' + esc(a.name) + '"' + (a.name.toLowerCase() === spec.toLowerCase() ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') +
+          '</select>' +
+          '<div class="res-chip" id="resChip"></div>' +
+        '</div>';
+        const sel = $('#rmRouteSpecific');
+        sel.addEventListener('change', () => {
+          d.route.specific = sel.value;
+          updateRouteVisuals(); clearError();
+        });
+      }
+      updateRouteVisuals();
+    }
+
+    function updateRouteVisuals() {
+      const mode = d.route.mode || 'none';
+      const hint = $('#rmRouteHint');
+      if (mode === 'none') return;
+      const icoEl = $('#routeIco');
+      if (icoEl) {
+        if (mode === 'auto') icoEl.innerHTML = '<img src="' + ICO(d.route.auto === 'rogue' ? 'ability_stealth' : (PROF_BY_KEY[d.route.auto] || {}).icon || 'misc_questionmark') + '" alt="">';
+        else icoEl.innerHTML = '<img src="' + ICO('inv_letter_17') + '" alt="">';
+      }
+      const chip = $('#resChip');
+      const res = resolveRoute(d.route);
+      if (chip) {
+        if (res.ok) {
+          chip.innerHTML = '<span class="dot" style="background:' + res.color + '"></span><span style="color:' + res.color + '">' + esc(res.recipient) + '</span><span class="muted">· ' + esc(res.rankText || res.detail || '') + '</span>';
+        } else {
+          chip.innerHTML = '<span class="warn-dot"></span><span style="color:#ffb44a">' + esc(res.unresolved) + '</span>';
+        }
+      }
+      if (!res.ok) hint.textContent = t('qaRouteHintUnresolved');
+      else if (res.mode === 'auto') hint.textContent = res.target === 'rogue' ? t('qaRouteHintRogue') : t('qaRouteHintAuto');
+      else hint.textContent = t('qaRouteHintSpecific');
+    }
+
+    // Restore route defaults for legacy drafts
+    if (!d.route) d.route = { mode: 'none' };
+    if (d.route.mode === 'auto' && !d.route.auto) d.route.auto = builtin ? 'rogue' : 'inscription';
+    if (d.route.mode === 'specific' && !d.route.specific) d.route.specific = ALTS[0].name;
+
+    updateHeadIcon();
+    renderRouteArea();
+    updatePreview();
+
+    // --- Bindings ---
+    $('#rmLabel').addEventListener('input', (e) => {
+      if (builtin) return;
+      d.label = e.target.value;
+      clearError();
+    });
+
+    $('#rmIconBtn').addEventListener('click', () => {
+      if (builtin) return;
+      ed.iconPaletteOpen = !ed.iconPaletteOpen;
+      $('#iconPalette').classList.toggle('hidden', !ed.iconPaletteOpen);
+    });
+    $('.rule-modal').addEventListener('click', (e) => {
+      if (!ed.iconPaletteOpen) return;
+      if (e.target.closest('.icon-picker')) return;
+      ed.iconPaletteOpen = false;
+      $('#iconPalette').classList.add('hidden');
+    });
+    $('#iconPalette').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-ic]');
+      if (!b) return;
+      d.icon = b.dataset.ic;
+      ed.iconPaletteOpen = false;
+      $('#iconPalette').classList.add('hidden');
+      updateHeadIcon();
+    });
+
+    if (!builtin) {
+      const kwInput = $('#rmKeywords');
+      kwInput.addEventListener('input', () => {
+        d.keywords = kwInput.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+        clearError();
+        updatePreview();
+      });
+
+      $('#rmChips').addEventListener('click', (e) => {
+        const btn = e.target.closest('.chip');
+        if (!btn) return;
+        const c = CLASS_CHIPS.find((x) => x.id === btn.dataset.chip);
+        if (!c) return;
+        if (c.id === 'any') d.classes = [];
+        else {
+          const eq = d.classes.length === c.classes.length && c.classes.every((x) => d.classes.indexOf(x) !== -1);
+          if (eq) d.classes = d.classes.filter((x) => c.classes.indexOf(x) === -1);
+          else d.classes = d.classes.concat(c.classes.filter((x) => d.classes.indexOf(x) === -1)).sort((a, b) => a - b);
+        }
+        updateChips();
+        clearError();
+        updatePreview();
+      });
+
+      const qVal = $('#rmQualVal');
+      function bumpQuality(dir) {
+        d.minQuality = Math.max(0, Math.min(QUALITY_KEYS.length - 1, (d.minQuality || 0) + dir));
+        qVal.textContent = qualityLabel(d.minQuality);
+        clearError();
+        updatePreview();
+      }
+      $('#rmQualPrev').addEventListener('click', () => bumpQuality(-1));
+      $('#rmQualNext').addEventListener('click', () => bumpQuality(1));
+    }
+
+    $('#rmSeg').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-mode]');
+      if (!btn) return;
+      d.route.mode = btn.dataset.mode;
+      if (d.route.mode === 'auto' && !d.route.auto) d.route.auto = builtin ? 'rogue' : 'inscription';
+      if (d.route.mode === 'specific' && !d.route.specific) d.route.specific = ALTS[0].name;
+      clearError();
+      renderRouteArea();
+    });
+
+    $('#rmSubject').addEventListener('input', (e) => { d.subject = e.target.value; clearError(); });
+
+    $('#rmCancel').addEventListener('click', () => closeEditor());
+    $('#rmClose').addEventListener('click', () => closeEditor());
+    $('#rmScrim').addEventListener('click', () => closeEditor());
+
+    $('#rmSave').addEventListener('click', () => {
+      if (builtin) {
+        state.rules.builtin.lockboxes.route = clone(d.route);
+        state.rules.builtin.lockboxes.subject = (d.subject || '').trim();
+        state.flashRow = 'lockboxes';
+      } else {
+        const label = (d.label || '').trim();
+        const kws = (d.keywords || []).filter(Boolean);
+        if (!label) { showError(t('qaErrLabel')); $('#rmLabel').focus(); return; }
+        if (kws.length === 0 && d.classes.length === 0) { showError(t('qaErrCriteria')); return; }
+        if (kws.length > 6) { showError(t('qaErrMaxKw')); return; }
+        if (ed.isNew && state.rules.custom.length >= 5) { showError(t('qaErrMaxRules')); return; }
+        const clean = {
+          id: d.id || ('r' + (state.rules.nextId++)),
+          label,
+          icon: d.icon || 'inv_misc_questionmark',
+          keywords: kws,
+          classes: clone(d.classes || []),
+          minQuality: d.minQuality || 0,
+          route: clone(d.route),
+          subject: (d.subject || '').trim(),
+        };
+        if (ed.isNew) state.rules.custom.push(clean);
+        else {
+          const i = state.rules.custom.findIndex((r) => r.id === clean.id);
+          if (i >= 0) state.rules.custom[i] = clean; else state.rules.custom.push(clean);
+        }
+        state.flashRow = clean.id;
+      }
+      closeEditor(true);
+      state.hover = null;
+      renderApp();
+      setTimeout(() => { if (state.flashRow) { state.flashRow = null; if (!state.editing) renderSettingsRight(); } }, 1350);
+    });
+
+    if (builtin) {
+      $('#rmReset').addEventListener('click', () => {
+        d.route = { mode: 'auto', auto: 'rogue' };
+        d.subject = t('qaBuiltinLockboxes');
+        $('#rmSubject').value = d.subject;
+        renderRouteArea();
+        clearError();
+        updatePreview();
+      });
+    } else if (!ed.isNew) {
+      const delBtn = $('#rmDelete');
+      delBtn.addEventListener('click', () => {
+        if (!ed.deleteArmed) {
+          ed.deleteArmed = true;
+          delBtn.classList.add('armed');
+          delBtn.textContent = t('qaBtnDeleteArmed');
+          if (deleteTimer) clearTimeout(deleteTimer);
+          deleteTimer = setTimeout(() => {
+            if (!state.editing) return;
+            state.editing.deleteArmed = false;
+            const b = $('#rmDelete');
+            if (b) { b.classList.remove('armed'); b.textContent = t('qaBtnDelete'); }
+            deleteTimer = null;
+          }, 3000);
+          return;
+        }
+        state.rules.custom = state.rules.custom.filter((r) => r.id !== d.id);
+        // Keep lastSource/lastSourceRecipient even if this rule is deleted: attachments made by it
+        // are still on the Send tab, so a later rule with another recipient must clear them safely.
+        closeEditor(true);
+        renderApp();
+      });
+    }
+  }
+
+  /* ============================================================
+     HOVER TOOLTIPS (delegated)
+     ============================================================ */
+  win.addEventListener('mouseover', (e) => {
+    const el = e.target.closest('[data-tipkey]');
+    if (!el) return;
+    if (el.contains(e.relatedTarget)) return;
+    setHover(el.dataset.tipkey);
+  });
+  win.addEventListener('mouseout', (e) => {
+    const el = e.target.closest('[data-tipkey]');
+    if (!el) return;
+    if (el.contains(e.relatedTarget)) return;
+    clearHover(el.dataset.tipkey);
+  });
+
+  /* ============================================================
+     GLOBAL CLICK DELEGATION
+     ============================================================ */
+  win.addEventListener('click', (e) => {
+    if (state.editing) return;
+    const el = e.target.closest('[data-action]');
+    // Any real click inside the window dismisses a demo-pinned tooltip (it should not pop back on mouse-out).
+    if (state.pin) { state.pin = null; renderTooltip(); renderTray(); }
+    if (!el) return;
+    const action = el.dataset.action;
+    if (action === 'tab') {
+      go(el.dataset.tab);
+    } else if (action === 'qa-rule') {
+      pressRule(el.dataset.rule);
+    } else if (action === 'qa-clear') {
+      pressClear();
+    } else if (action === 'qa-gear') {
+      go('settings', 'quickattach');
+    } else if (action === 'prof-tile') {
+      pressProf(el.dataset.prof);
+    } else if (action === 'att-remove') {
+      removeAttachment(+el.dataset.index);
+    } else if (action === 'subtab') {
+      state.subtab = el.dataset.sub;
+      state.hover = null; state.pin = null;
+      renderApp();
+    } else if (action === 'rule-edit') {
+      openEditor(el.dataset.rule, false);
+    } else if (action === 'rule-new') {
+      if (state.rules.custom.length >= 5) return;
+      openEditor(null, true);
+    } else if (action === 'set-toggle') {
+      toggleSetting(el.dataset.key);
+    } else if (action === 'set-step') {
+      setSetting(el.dataset.key, +el.dataset.dir);
+    } else if (action === 'prof-override-toggle') {
+      state.overrideProf = !state.overrideProf;
+      renderSettingsRight();
+    } else if (action === 'mock-send' || action === 'mock-mode' || action === 'mock-gold' || action === 'mock-blizz' || action === 'mock-bags') {
+      state.feedback = { text: t('qaMockNoop'), tone: 'muted' };
+      state.hover = null;
+      renderTray();
+    } else if (action === 'reset-defaults') {
+      if (!state.resetArmed) {
+        state.resetArmed = true;
+        renderTray();
+        if (resetTimer) clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          state.resetArmed = false;
+          if (state.tab === 'settings') renderTray();
+          resetTimer = null;
+        }, 3000);
+      } else {
+        state.resetArmed = false;
+        if (resetTimer) { clearTimeout(resetTimer); resetTimer = null; }
+        resetAll(true);
+        renderApp();
+      }
+    }
+  });
+
+  /* ============================================================
+     DEMO ACTIONS / HASH ROUTES / LANGUAGE SWITCH
+     ============================================================ */
+  function resetAll(resetView) {
+    if (deleteTimer) { clearTimeout(deleteTimer); deleteTimer = null; }
+    if (resetTimer) { clearTimeout(resetTimer); resetTimer = null; }
+    state.rules = defaultRules();
+    state.settings = DEFAULT_SETTINGS();
+    state.attachments = [];
+    state.to = '';
+    state.toAuto = false;
+    state.subject = '';
+    state.subjectAuto = false;
+    state.lastSource = null;
+    state.lastSourceRecipient = null;
+    state.feedback = null;
+    state.hover = null;
+    state.pin = null;
+    state.hoveredProf = null;
+    state.overrideProf = false;
+    state.editing = null;
+    state.flashRow = null;
+    state.resetArmed = false;
+    $('#modalRoot').innerHTML = '';
+    if (resetView) { state.tab = 'send'; state.subtab = 'quickattach'; }
+  }
+
+  function runDemo(name) {
+    resetAll(true);
+    if (name === 'lockboxes') {
+      renderApp();
+      pressRule('lockboxes');
+      state.pin = 'rule:lockboxes';
+      renderApp();
+    } else if (name === 'send') {
+      state.pin = 'rule:recipes';
+      renderApp();
+    } else if (name === 'recipes') {
+      renderApp();
+      pressRule('recipes');
+      state.pin = 'rule:recipes';
+      renderApp();
+    } else if (name === 'maxrules') {
+      state.rules.custom.push(
+        { id: 'fish', label: t('qaChipMisc') + ' +', icon: 'inv_misc_fish_06', keywords: ['fish'], classes: [], minQuality: 0, route: { mode: 'none' }, subject: '' },
+        { id: 'ore', label: t('qaChipTrade') + ' +', icon: 'inv_ore_iron_01', keywords: ['ore'], classes: [], minQuality: 0, route: { mode: 'none' }, subject: '' }
+      );
+      renderApp();
+    } else if (name === 'settings') {
+      state.tab = 'settings'; state.subtab = 'quickattach';
+      renderApp();
+    } else if (name === 'edit-recipes') {
+      state.tab = 'settings'; state.subtab = 'quickattach';
+      renderApp();
+      openEditor('recipes', false);
+    } else if (name === 'edit-lockboxes') {
+      state.tab = 'settings'; state.subtab = 'quickattach';
+      renderApp();
+      openEditor('lockboxes', false);
+    } else if (name === 'edit-new') {
+      state.tab = 'settings'; state.subtab = 'quickattach';
+      renderApp();
+      openEditor(null, true);
+    } else if (name === 'professions') {
+      state.tab = 'settings'; state.subtab = 'professions';
+      renderApp();
+    } else if (name === 'gem-warn') {
+      renderApp();
+      pressRule('gems');
+      state.pin = 'rule:gems';
+      renderApp();
+    } else {
+      renderApp();
+    }
+  }
+
+  const DEMO_NAMES = ['lockboxes', 'send', 'recipes', 'maxrules', 'settings', 'edit-recipes', 'edit-lockboxes', 'edit-new', 'professions', 'gem-warn'];
+
+  function currentHashName() {
+    const h = (location.hash || '').replace(/^#/, '');
+    return DEMO_NAMES.indexOf(h) !== -1 ? h : null;
+  }
+
+  function applyHash() {
+    const h = currentHashName();
+    runDemo(h || 'default');
+  }
+
+  function updateDemoChrome() {
+    document.documentElement.lang = LANG;
+    document.body.className = 'lang-' + LANG;
+    $('#demoTitleText').textContent = t('demoTitle');
+    $('#demoVersion').textContent = t('demoVersion');
+    $('#demoBtnLockboxes').textContent = t('demo1');
+    $('#demoBtnSend').textContent = t('demo2');
+    $('#demoBtnSettings').textContent = t('demo3');
+    $('#demoBtnEditRecipes').textContent = t('demo4');
+    $('#demoBtnEditLockboxes').textContent = t('demo5');
+    $('#demoBtnReset').textContent = t('demoReset');
+    $('#demoNote').textContent = t('demoNote');
+    $('#demoLangLbl').textContent = t('demoLang');
+  }
+
+  function safeReplaceUrl(url) {
+    try { history.replaceState(null, '', url); } catch (e) { /* file:// in some browsers forbids history updates */ }
+  }
+
+  function changeLanguage(code) {
+    if (LANG_CODES.indexOf(code) === -1) code = 'enUS';
+    LANG = code;
+    const hash = location.hash || '';
+    safeReplaceUrl(location.pathname + '?lang=' + encodeURIComponent(LANG) + hash);
+    const sel = $('#langSelect');
+    if (sel) sel.value = LANG;
+    rebuildBag();
+    updateDemoChrome();
+    const h = currentHashName();
+    if (h) runDemo(h); else { resetAll(true); renderApp(); }
+  }
+
+  // Build language selector
+  (function initLangSelect() {
+    const sel = $('#langSelect');
+    if (!sel) return;
+    LANGS.forEach((l) => {
+      const o = document.createElement('option');
+      o.value = l.code;
+      o.textContent = l.label;
+      sel.appendChild(o);
+    });
+    sel.value = LANG;
+    sel.addEventListener('change', () => changeLanguage(sel.value));
+  })();
+
+  [
+    ['#demoBtnLockboxes', 'lockboxes'],
+    ['#demoBtnSend', 'send'],
+    ['#demoBtnSettings', 'settings'],
+    ['#demoBtnEditRecipes', 'edit-recipes'],
+    ['#demoBtnEditLockboxes', 'edit-lockboxes'],
+  ].forEach(([sel, demo]) => {
+    $(sel).addEventListener('click', () => {
+      if (location.hash !== '#' + demo) safeReplaceUrl('#' + demo);
+      runDemo(demo);
+    });
+  });
+  $('#demoBtnReset').addEventListener('click', () => {
+    if (location.hash) safeReplaceUrl(location.pathname + location.search);
+    runDemo('default');
+  });
+
+  window.addEventListener('hashchange', applyHash);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.editing) closeEditor();
+  });
+
+  // Expose a tiny hook for screenshots / console tinkering
+  window.PadMailMock = { state, runDemo, openEditor, changeLanguage, get lang() { return LANG; } };
+
+  // Initial paint
+  rebuildBag();
+  updateDemoChrome();
+  resetAll(true);
+  applyHash();
+})();
+</script>
+</body>
+</html>
