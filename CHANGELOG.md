@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.7
+
+- **Global Search Tab (4th Side Tab: Inbox | Send Mail | Global Search | Settings)**:
+  - Added cross-source realm item search across cached incoming mail, banks (PadBank) and bags (PadBag), with unified all-character or per-character scope and source filter toggles (Mail / Banks / Bags).
+  - Responsive item grid with source mini-badges (bag / bank / mail), source-aware tooltips, pagination, and a breakdown list on the right with Shift+Click item links; fully localized across all 11 client locales.
+- **Native Blizzard Controls, Parchment UI & Input-Mode Hints**:
+  - Rebuilt checkboxes, arrow/dropdown/close controls and parchment panes on native Blizzard widgets/atlases where available with Classic/Forever fallbacks, plus refreshed typography and panel scale/alpha handling.
+  - Added live input-mode detection (gamepad vs mouse & keyboard): hints, tooltips and prompts follow the active input device and refresh on `GAME_PAD_ACTIVE_CHANGED` / `INPUT_DEVICE_INTERFACE_TRANSITION`.
+- **Inbox Cache, Optimistic Alt Mail & Performance**:
+  - Cached incoming mail snapshots per character (preserved on Reset Defaults) so Global Search works away from the mailbox; guarded against overwriting snapshots before server inbox data arrives.
+  - Recorded optimistic mail delivery into own alts' inbox cache immediately on `MAIL_SEND_SUCCESS` (reconciled on the alt's next inbox update).
+  - Memoized cross-source search indexes and cached Global Search layout geometry to reduce per-frame layout work.
+- **Localization, Packaging & CI**:
+  - Translated the C.O.D. gamepad warning to all locales and fixed the Polish translation of `Override profession mails` ("Ręczne adresowanie profesji").
+  - Added `LICENSE` (GPL-3.0), declared optional companions `PadBag`, `PadBank`, `ConsolePort` in the TOC, and added a GitHub Actions `validate` workflow (package check + Lua 5.1 syntax check).
+- **Repository / Design Only (not shipped in the addon ZIP)**:
+  - Added an interactive UI mock, 11-language localization data and design notes for the planned v0.6 Quick Attach rules (built-in Lockboxes quick attach + custom sending rules) under `tools/mock/`.
+
 ## 0.5.6
 
 - **To: Dropdown & Profession Override Picker Click Fix (WoW Forever 16001 / Retail)**:
