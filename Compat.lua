@@ -1104,6 +1104,31 @@ local function hideNineSliceCenter(nsFrame, hide)
   return found
 end
 
+
+-- Recursively locate the NineSlice frame belonging to a window/pane (it may
+-- be exposed as .NineSlice or only exist as an unnamed/named child frame).
+local function findNineSliceFrame(root)
+  if type(root) ~= "table" then return nil end
+  if type(root.NineSlice) == "table" then return root.NineSlice end
+  local visited, queue = {}, {}
+  local function add(f)
+    if type(f) == "table" and not visited[f] then visited[f] = true; queue[#queue + 1] = f end
+  end
+  add(root)
+  local i = 1
+  while i <= #queue and i <= 120 do
+    local f = queue[i]; i = i + 1
+    if f ~= root and type(f.GetName) == "function" then
+      local n = f:GetName()
+      if type(n) == "string" and n:find("NineSlice", 1, true) then return f end
+    end
+    if type(f.GetChildren) == "function" then
+      for _, c in ipairs({ f:GetChildren() }) do add(c) end
+    end
+  end
+  return nil
+end
+
 function Compat.ApplyPaneTheme(pane, theme)
   if type(pane) ~= "table" or type(pane.parchment) ~= "table" then return end
   theme = theme or Compat.GetTheme()
@@ -1122,9 +1147,10 @@ function Compat.ApplyPaneTheme(pane, theme)
     for _, v in ipairs(vigs) do
       if type(v) == "table" and type(v.Show) == "function" then v:Show() end
     end
-    if type(pane.NineSlice) == "table" and type(pane.NineSlice.Show) == "function" then
-      pane.NineSlice:Show()
-      hideNineSliceCenter(pane.NineSlice, false)
+    local nsFrame = findNineSliceFrame(pane)
+    if type(nsFrame) == "table" and type(nsFrame.Show) == "function" then
+      nsFrame:Show()
+      hideNineSliceCenter(nsFrame, false)
     end
   else
     pane.parchment:Hide()
@@ -1144,14 +1170,14 @@ function Compat.ApplyPaneTheme(pane, theme)
       if type(v) == "table" and type(v.Hide) == "function" then v:Hide() end
     end
     -- The InsetFrameTemplate's own NineSlice center fill is opaque: hide it
-    -- in Transparent (whole NineSlice as fallback when the center texture
-    -- cannot be identified yet), restore it for the opaque themes.
-    if type(pane.NineSlice) == "table" and type(pane.NineSlice.Show) == "function" then
-      pane.NineSlice:Show()
-      if theme == "transparent" then
-        if not hideNineSliceCenter(pane.NineSlice, true) then pane.NineSlice:Hide() end
-      else
-        hideNineSliceCenter(pane.NineSlice, false)
+    -- in every non-classic theme so the themed fill shows cleanly (whole
+    -- NineSlice as a last-resort fallback for Transparent when the center
+    -- texture still cannot be identified).
+    local nsFrame = findNineSliceFrame(pane)
+    if type(nsFrame) == "table" and type(nsFrame.Show) == "function" then
+      nsFrame:Show()
+      if not hideNineSliceCenter(nsFrame, true) and theme == "transparent" then
+        nsFrame:Hide()
       end
     end
   end
@@ -1215,15 +1241,7 @@ function Compat.ApplyWindowTheme(frame, theme)
       return
     end
   end
-  local nsFrame = frame.NineSlice
-  if type(nsFrame) ~= "table" and type(frame.GetChildren) == "function" then
-    for _, child in ipairs({ frame:GetChildren() }) do
-      if type(child) == "table" and type(child.GetName) == "function" then
-        local n = child:GetName()
-        if type(n) == "string" and n:find("NineSlice", 1, true) then nsFrame = child break end
-      end
-    end
-  end
+  local nsFrame = findNineSliceFrame(frame)
   if type(nsFrame) == "table" and type(nsFrame.Show) == "function" then
     nsFrame:Show()
     if theme == "transparent" then

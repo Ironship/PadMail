@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.7
+
+- **Transparent Theme: More Robust NineSlice Handling**:
+  - The window/pane NineSlice frame is now located recursively (children up to 3 levels deep, not only direct children/properties); non-classic themes hide the center fill of panes while keeping borders, with the whole-NineSlice fallback limited to Transparent.
+
 ## 0.6.6
 
 - **Panel Opacity Slider & Transparent Border Fix**:
