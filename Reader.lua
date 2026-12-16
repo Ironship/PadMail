@@ -95,12 +95,13 @@ local function formatInvoice(index)
   local invType, itemName, playerName, bid, buyout, deposit, consignment, moneyDelay, etaHour, etaMin, count = GetInboxInvoiceInfo(index)
   if type(invType) ~= "string" or invType == "" then return nil end
   local fmt = ns.Compat.FormatMoney
+  local lbl = (ns.Compat and ns.Compat.IsDarkTheme and ns.Compat.IsDarkTheme()) and "ffd966" or "3a220a"
   local lines = {}
   local qtyStr = (tonumber(count) and count > 1) and (" (" .. count .. ")") or ""
   if invType == "seller" or invType == "seller_temp_invoice" then
-    lines[#lines + 1] = "|cff3a220aItem Sold:|r " .. tostring(itemName or "") .. qtyStr
+    lines[#lines + 1] = "|cff" .. lbl .. "Item Sold:|r " .. tostring(itemName or "") .. qtyStr
     if playerName and playerName ~= "" then
-      lines[#lines + 1] = "|cff3a220aPurchased By:|r " .. tostring(playerName)
+      lines[#lines + 1] = "|cff" .. lbl .. "Purchased By:|r " .. tostring(playerName)
     end
     lines[#lines + 1] = ""
     if (tonumber(bid) or 0) > 0 then lines[#lines + 1] = "Sale Price: " .. fmt(bid) end
@@ -114,9 +115,9 @@ local function formatInvoice(index)
       lines[#lines + 1] = "Amount Received: " .. fmt(net)
     end
   elseif invType == "buyer" then
-    lines[#lines + 1] = "|cff3a220aItem Won:|r " .. tostring(itemName or "") .. qtyStr
+    lines[#lines + 1] = "|cff" .. lbl .. "Item Won:|r " .. tostring(itemName or "") .. qtyStr
     if playerName and playerName ~= "" then
-      lines[#lines + 1] = "|cff3a220aSold By:|r " .. tostring(playerName)
+      lines[#lines + 1] = "|cff" .. lbl .. "Sold By:|r " .. tostring(playerName)
     end
     if (tonumber(bid) or 0) > 0 then lines[#lines + 1] = "Price Paid: " .. fmt(bid) end
   end
@@ -128,6 +129,8 @@ local function qualityBorderColor(quality)
     local r, g, b = ns.Compat.GetItemQualityColor(quality)
     if r and g and b then return r, g, b, 1 end
   end
+  local bd = ns.Panel and ns.Panel.COLOR and ns.Panel.COLOR.slotBd
+  if type(bd) == "table" then return bd[1], bd[2], bd[3], bd[4] or 1 end
   return 0.58, 0.46, 0.26, 1
 end
 
@@ -138,6 +141,13 @@ function Reader:Create(parent)
   f:SetAllPoints(parent)
   f:Hide()
   self.frame = f
+  if ns.Compat and ns.Compat.RegisterThemedCallback then
+    ns.Compat.RegisterThemedCallback(function()
+      if Reader.frame and Reader.frame:IsShown() and Reader.mailIndex and type(Reader.Refresh) == "function" then
+        Reader:Refresh()
+      end
+    end)
+  end
 
   -- Top bar: Back button + From / Subject
   local backBtn = makeBtn(f, 92, 22, ns.L("btnBackToList"), function() Reader:Close() end)
@@ -172,8 +182,17 @@ function Reader:Create(parent)
   bodyBox:SetHeight(112)
   if type(bodyBox.SetBackdrop) == "function" then
     bodyBox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    bodyBox:SetBackdropColor(0.95, 0.89, 0.74, 0.42)
-    bodyBox:SetBackdropBorderColor(0.32, 0.21, 0.09, 0.70)
+    local c = ns.Panel and ns.Panel.COLOR
+    if type(c) == "table" and type(c.paperBg) == "table" then
+      bodyBox:SetBackdropColor(unpack(c.paperBg))
+      bodyBox:SetBackdropBorderColor(unpack(c.paperBd))
+    else
+      bodyBox:SetBackdropColor(0.95, 0.89, 0.74, 0.42)
+      bodyBox:SetBackdropBorderColor(0.32, 0.21, 0.09, 0.70)
+    end
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(bodyBox, "paperBg", "paperBd")
+    end
   end
 
   local scroll = CreateFrame("ScrollFrame", nil, bodyBox)
@@ -243,7 +262,10 @@ function Reader:Create(parent)
     if type(s.SetBackdrop) == "function" then
       s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
       s:SetBackdropColor(0.10, 0.07, 0.04, 1)
-      s:SetBackdropBorderColor(0.58, 0.46, 0.26, 1)
+      s:SetBackdropBorderColor(qualityBorderColor(nil))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
+      end
     end
     s.icon = s:CreateTexture(nil, "ARTWORK")
     s.icon:SetPoint("TOPLEFT", 2, -2)

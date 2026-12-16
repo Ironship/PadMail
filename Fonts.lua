@@ -142,34 +142,38 @@ end
 
 local inkStrings = {}
 
-local function inkRGB()
-  local t = ns.db and ns.db.theme
-  if t == "modern" or t == "transparent" or t == "midnight" then
-    return 0.92, 0.88, 0.78
+local function applyInkStyle(fs)
+  local dark = ns.Compat and ns.Compat.IsDarkTheme and ns.Compat.IsDarkTheme()
+  if dark == nil then
+    local t = ns.db and ns.db.theme
+    dark = (t == "modern" or t == "transparent" or t == "midnight")
   end
-  return 0.14, 0.08, 0.02
+  if type(fs.SetShadowOffset) == "function" then
+    if dark then fs:SetShadowOffset(1, -1) else fs:SetShadowOffset(0, 0) end
+  end
+  if type(fs.SetShadowColor) == "function" then
+    if dark then fs:SetShadowColor(0, 0, 0, 0.92) else fs:SetShadowColor(0, 0, 0, 0) end
+  end
+  if type(fs.SetTextColor) == "function" then
+    if dark then fs:SetTextColor(0.94, 0.90, 0.80, 1.0) else fs:SetTextColor(0.14, 0.08, 0.02, 1.0) end
+  end
 end
 
 function Fonts:Ink(parent, layer, key)
   local fs = self:String(parent, layer, key or "NormalSmall")
-  if type(fs.SetShadowOffset) == "function" then fs:SetShadowOffset(0, 0) end
-  if type(fs.SetShadowColor) == "function" then fs:SetShadowColor(0, 0, 0, 0) end
-  if type(fs.SetTextColor) == "function" then
-    local r, g, b = inkRGB()
-    fs:SetTextColor(r, g, b, 1.0)
-  end
+  applyInkStyle(fs)
   inkStrings[#inkStrings + 1] = fs
   return fs
 end
 
 -- Recolor every Ink string for the currently selected theme (called by
--- Compat.ApplyTheme). Classic parchment keeps dark-brown ink; the flat
--- dark themes switch section/pager labels to cream.
+-- Compat.ApplyTheme). Classic parchment keeps crisp dark-brown ink without
+-- shadow; dark/transparent themes switch to warm cream with a drop shadow
+-- so labels stay legible over bright terrain.
 function Fonts:ApplyInkTheme()
-  local r, g, b = inkRGB()
   for _, fs in ipairs(inkStrings) do
     if type(fs) == "table" and type(fs.SetTextColor) == "function" then
-      pcall(fs.SetTextColor, fs, r, g, b, 1.0)
+      pcall(applyInkStyle, fs)
     end
   end
 end

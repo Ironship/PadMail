@@ -12,7 +12,7 @@ ns.Settings = Settings
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local WIN_W = 724
-local WIN_H = 474
+local WIN_H = 512
 local RIGHT_W = 336
 
 local COLOR = {
@@ -25,6 +25,14 @@ local COLOR = {
   rowBd   = { 0.42, 0.32, 0.18, 1.00 },
   hotBg   = { 0.26, 0.18, 0.09, 0.98 },
   hotBd   = { 0.80, 0.62, 0.28, 1.00 },
+  barBg   = { 0.07, 0.05, 0.04, 0.94 },
+  barBd   = { 0.36, 0.28, 0.18, 0.95 },
+  insetBg = { 0.11, 0.08, 0.05, 0.95 },
+  insetBd = { 0.42, 0.32, 0.18, 1.00 },
+  pillBg  = { 0.09, 0.07, 0.05, 0.98 },
+  pillBd  = { 0.55, 0.43, 0.24, 1.00 },
+  popBg   = { 0.09, 0.07, 0.05, 0.98 },
+  popBd   = { 0.86, 0.68, 0.28, 1.00 },
   ink     = { 0.14, 0.08, 0.02, 1.00 },
   inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
@@ -48,6 +56,7 @@ local function makeSection(parent, text)
   row.label:SetText(text)
   row.rule = row:CreateTexture(nil, "ARTWORK")
   row.rule:SetColorTexture(unpack(COLOR.inkRule))
+  if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(row.rule) end
   row.rule:SetHeight(1)
   row.rule:SetPoint("LEFT", row.label, "RIGHT", 6, 0)
   row.rule:SetPoint("RIGHT", row, "RIGHT", 0, 0)
@@ -89,6 +98,9 @@ local function makeRowButton(parent, height, isHighlight, onClick)
     btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     btn:SetBackdropColor(unpack(btn.pmBaseBg))
     btn:SetBackdropBorderColor(unpack(btn.pmBaseBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(btn, isHighlight and "hotBg" or "rowBg", isHighlight and "hotBd" or "rowBd", { bgField = "pmBaseBg", bdField = "pmBaseBd" })
+    end
   end
   btn.pmHideFocusGlyph = true
   btn:SetScript("OnClick", onClick)
@@ -124,7 +136,8 @@ local function makeToggleRow(parent, height, isHighlight, labelKey, getVal, setV
   row.label:SetTextColor(unpack(isHighlight and COLOR.gold or COLOR.cream))
   row.pmLabelKey = labelKey
 
-  chk = ns.Compat.CreateCheckButton(row, 24)
+  local chkSz = math.max(17, math.min(22, (height or 21) - 1))
+  chk = ns.Compat.CreateCheckButton(row, chkSz)
   chk:SetPoint("RIGHT", row, "RIGHT", -5, 0)
   chk.pmSkipPad = true
   chk.pmPadFocus = false
@@ -162,14 +175,16 @@ local function makeToggleRow(parent, height, isHighlight, labelKey, getVal, setV
   return row
 end
 
-local function makeStepperRow(parent, height, labelKey, stepFn, formatFn, canStepFn)
+local function makeStepperRow(parent, height, labelKey, stepFn, formatFn, canStepFn, pillW)
   local row = makeRowButton(parent, height, false, function(_, mouseBtn)
     stepFn(mouseBtn == "RightButton" and -1 or 1)
     ns.Compat.PlaySound("click")
   end)
   row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  local arrSz = math.max(15, math.min(20, (height or 21) - 3))
+  local pillH = math.max(15, math.min(18, (height or 21) - 4))
 
-  local nextBtn = ns.Compat.CreateArrowButton(row, "right", 20, function()
+  local nextBtn = ns.Compat.CreateArrowButton(row, "right", arrSz, function()
     stepFn(1)
     ns.Compat.PlaySound("click")
   end)
@@ -179,12 +194,15 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn, canSte
 
   local okP, pill = pcall(CreateFrame, "Frame", nil, row, "BackdropTemplate")
   if not okP or type(pill) ~= "table" then pill = CreateFrame("Frame", nil, row) end
-  pill:SetSize(74, 18)
+  pill:SetSize(pillW or 74, pillH)
   pill:SetPoint("RIGHT", nextBtn, "LEFT", -2, 0)
   if type(pill.SetBackdrop) == "function" then
     pill:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    pill:SetBackdropColor(0.09, 0.07, 0.05, 1)
-    pill:SetBackdropBorderColor(0.55, 0.43, 0.24, 1)
+    pill:SetBackdropColor(unpack(COLOR.pillBg))
+    pill:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(pill, "pillBg", "pillBd")
+    end
   end
   pill.text = setShadow(ns.Fonts:String(pill, "OVERLAY", "HighlightSmall"))
   pill.text:SetPoint("LEFT", 3, 0)
@@ -195,7 +213,7 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn, canSte
   pill.text:SetTextColor(unpack(COLOR.gold))
   row.pill = pill
 
-  local prevBtn = ns.Compat.CreateArrowButton(row, "left", 20, function()
+  local prevBtn = ns.Compat.CreateArrowButton(row, "left", arrSz, function()
     stepFn(-1)
     ns.Compat.PlaySound("click")
   end)
@@ -249,6 +267,163 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn, canSte
   return row
 end
 
+local function makeSliderRow(parent, height, labelKey, minV, maxV, stepV, getVal, setVal, fmtFn)
+  local row = makeRowButton(parent, height, false, function() end)
+  local pillH = math.max(15, (height or 21) - 4)
+
+  local okP, pill = pcall(CreateFrame, "Frame", nil, row, "BackdropTemplate")
+  if not okP or type(pill) ~= "table" then pill = CreateFrame("Frame", nil, row) end
+  pill:SetSize(42, pillH)
+  pill:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+  if type(pill.SetBackdrop) == "function" then
+    pill:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    pill:SetBackdropColor(unpack(COLOR.pillBg))
+    pill:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(pill, "pillBg", "pillBd")
+    end
+  end
+  pill.text = setShadow(ns.Fonts:String(pill, "OVERLAY", "HighlightSmall"))
+  pill.text:SetAllPoints(pill)
+  pill.text:SetJustifyH("CENTER")
+  pill.text:SetMaxLines(1)
+  pill.text:SetWordWrap(false)
+  pill.text:SetTextColor(unpack(COLOR.gold))
+  row.pill = pill
+
+  local okT, track = pcall(CreateFrame, "Frame", nil, row, "BackdropTemplate")
+  if not okT or type(track) ~= "table" then track = CreateFrame("Frame", nil, row) end
+  track:SetSize(88, 6)
+  track:SetPoint("RIGHT", pill, "LEFT", -6, 0)
+  track:EnableMouse(false)
+  if type(track.SetFrameLevel) == "function" and type(row.GetFrameLevel) == "function" then
+    track:SetFrameLevel((row:GetFrameLevel() or 1) + 1)
+  end
+  if type(track.SetBackdrop) == "function" then
+    track:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    track:SetBackdropColor(unpack(COLOR.pillBg))
+    track:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(track, "pillBg", "pillBd")
+    end
+  end
+
+  local fill = track:CreateTexture(nil, "ARTWORK")
+  fill:SetPoint("TOPLEFT", track, "TOPLEFT", 1, -1)
+  fill:SetPoint("BOTTOMLEFT", track, "BOTTOMLEFT", 1, 1)
+  fill:SetWidth(1)
+  if type(fill.SetColorTexture) == "function" then
+    fill:SetColorTexture(0.92, 0.74, 0.22, 0.96)
+  else
+    fill:SetTexture(WHITE)
+    fill:SetVertexColor(0.92, 0.74, 0.22, 0.96)
+  end
+
+  local okS, slider = pcall(CreateFrame, "Slider", nil, row)
+  if not okS or type(slider) ~= "table" then slider = CreateFrame("Slider", nil, row) end
+  slider:SetSize(88, height or 21)
+  slider:SetPoint("CENTER", track, "CENTER", 0, 0)
+  if type(slider.SetFrameLevel) == "function" and type(track.GetFrameLevel) == "function" then
+    slider:SetFrameLevel((track:GetFrameLevel() or 2) + 2)
+  end
+  if type(slider.SetOrientation) == "function" then slider:SetOrientation("HORIZONTAL") end
+  if type(slider.SetMinMaxValues) == "function" then slider:SetMinMaxValues(minV, maxV) end
+  if type(slider.SetValueStep) == "function" then slider:SetValueStep(stepV) end
+  if type(slider.SetObeyStepOnDrag) == "function" then slider:SetObeyStepOnDrag(true) end
+  slider:EnableMouse(true)
+  slider:EnableMouseWheel(true)
+  slider.pmSkipPad = true
+  slider.pmPadFocus = false
+  slider.track = track
+  slider.fill = fill
+
+  if type(slider.SetThumbTexture) == "function" then
+    slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+    local thumb = type(slider.GetThumbTexture) == "function" and slider:GetThumbTexture() or nil
+    if type(thumb) == "table" then thumb:SetSize(20, 20) end
+  end
+
+  local function snap(v)
+    v = tonumber(v) or minV
+    local n = math.floor(((v - minV) / stepV) + 0.5) * stepV + minV
+    return math.max(minV, math.min(maxV, n))
+  end
+
+  local function updateVisual(v)
+    local span = math.max(0.0001, maxV - minV)
+    local frac = math.max(0, math.min(1, (v - minV) / span))
+    local tw = (track and type(track.GetWidth) == "function" and track:GetWidth()) or 0
+    if tw < 4 then tw = 88 end
+    local fw = math.floor((tw - 2) * frac + 0.5)
+    if fw <= 0 then
+      fill:Hide()
+    else
+      fill:SetWidth(fw)
+      fill:Show()
+    end
+    pill.text:SetText(tostring(fmtFn and fmtFn(v) or v))
+  end
+
+  slider:SetScript("OnSizeChanged", function() updateVisual(snap(getVal())) end)
+  slider:SetScript("OnValueChanged", function(selfS, val)
+    local sv = snap(val)
+    updateVisual(sv)
+    if not selfS._updating and sv ~= snap(getVal()) then
+      setVal(sv)
+    end
+  end)
+  slider:SetScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    setRowHovered(row, true)
+  end)
+  slider:SetScript("OnMouseUp", function() ns.Compat.PlaySound("click") end)
+  slider:SetScript("OnMouseWheel", function(_, delta)
+    local cur = snap(getVal())
+    local nv = snap(cur + ((delta or 0) > 0 and 1 or -1) * stepV)
+    if nv ~= cur then
+      setVal(nv)
+      ns.Compat.PlaySound("click")
+    end
+  end)
+  slider:HookScript("OnEnter", function() setRowHovered(row, true) end)
+  slider:HookScript("OnLeave", function()
+    if not (type(row.IsMouseOver) == "function" and row:IsMouseOver()) then
+      setRowHovered(row, false)
+    end
+  end)
+  row.slider = slider
+
+  row.label = setShadow(ns.Fonts:String(row, "OVERLAY", "HighlightSmall"))
+  row.label:SetPoint("LEFT", 8, 0)
+  row.label:SetPoint("RIGHT", slider, "LEFT", -8, 0)
+  row.label:SetJustifyH("LEFT")
+  row.label:SetMaxLines(1)
+  row.label:SetWordWrap(false)
+  row.label:SetTextColor(unpack(COLOR.cream))
+
+  row.pmStepChoice = function(dir)
+    local cur = snap(getVal())
+    local nv = snap(cur + dir * stepV)
+    if nv ~= cur then
+      setVal(nv)
+      ns.Compat.PlaySound("click")
+    end
+  end
+  row.pmRefresh = function()
+    if type(row.SetBackdropColor) == "function" then
+      row:SetBackdropColor(unpack(row.pmBaseBg))
+      row:SetBackdropBorderColor(unpack(row.pmBaseBd))
+    end
+    row.label:SetText(ns.L(labelKey))
+    local v = snap(getVal())
+    slider._updating = true
+    if type(slider.SetValue) == "function" then slider:SetValue(v) end
+    slider._updating = false
+    updateVisual(v)
+  end
+  return row
+end
+
 ------------------------------------------------------------------------
 -- Reusable Profession Override Picker Popover (Paginated Dropdown + Custom Nick)
 ------------------------------------------------------------------------
@@ -298,8 +473,11 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   pop:EnableMouseWheel(true)
   if type(pop.SetBackdrop) == "function" then
     pop:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
-    pop:SetBackdropColor(0.10, 0.08, 0.05, 0.98)
-    pop:SetBackdropBorderColor(0.84, 0.66, 0.28, 1)
+    pop:SetBackdropColor(unpack(COLOR.popBg))
+    pop:SetBackdropBorderColor(unpack(COLOR.popBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(pop, "popBg", "popBd")
+    end
   end
   pop:SetScript("OnHide", function()
     if hostFrame and hostFrame.pmPopup == pop then hostFrame.pmPopup = nil end
@@ -424,8 +602,11 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   editBg:SetHeight(24)
   if type(editBg.SetBackdrop) == "function" then
     editBg:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    editBg:SetBackdropColor(0.06, 0.05, 0.04, 1)
-    editBg:SetBackdropBorderColor(0.58, 0.46, 0.25, 1)
+    editBg:SetBackdropColor(unpack(COLOR.pillBg))
+    editBg:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(editBg, "pillBg", "pillBd")
+    end
   end
 
   local edit = CreateFrame("EditBox", nil, editBg)
@@ -535,8 +716,11 @@ local function makeRuleInput(parent, maxLetters)
   if not ok or type(bg) ~= "table" then bg = CreateFrame("Frame", nil, parent) end
   if type(bg.SetBackdrop) == "function" then
     bg:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    bg:SetBackdropColor(0.06, 0.05, 0.04, 1)
-    bg:SetBackdropBorderColor(0.48, 0.37, 0.21, 1)
+    bg:SetBackdropColor(unpack(COLOR.pillBg))
+    bg:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(bg, "pillBg", "pillBd")
+    end
   end
   local edit = CreateFrame("EditBox", nil, bg)
   edit:SetPoint("TOPLEFT", 6, -2)
@@ -562,7 +746,7 @@ local function makeRuleInput(parent, maxLetters)
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
   end)
   edit:HookScript("OnEditFocusLost", function()
-    if type(bg.SetBackdropBorderColor) == "function" then bg:SetBackdropBorderColor(0.48, 0.37, 0.21, 1) end
+    if type(bg.SetBackdropBorderColor) == "function" then bg:SetBackdropBorderColor(unpack(COLOR.pillBd)) end
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
   end)
   return bg, edit
@@ -574,6 +758,9 @@ local function makePillButton(parent, height)
   btn:SetHeight(height or 20)
   if type(btn.SetBackdrop) == "function" then
     btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(btn, "rowBg", "rowBd", { bgField = "pmBaseBg", bdField = "pmBaseBd" })
+    end
   end
   btn.pmHideFocusGlyph = true
   btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
@@ -592,12 +779,12 @@ local function paintPillButton(btn, active)
   if not btn then return end
   if type(btn.SetBackdropColor) == "function" then
     if active then
-      btn:SetBackdropColor(0.36, 0.25, 0.09, 1)
-      btn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+      btn.pmBaseBg, btn.pmBaseBd = COLOR.hotBg, COLOR.hotBd
     else
-      btn:SetBackdropColor(0.12, 0.09, 0.06, 0.96)
-      btn:SetBackdropBorderColor(0.36, 0.28, 0.17, 1)
+      btn.pmBaseBg, btn.pmBaseBd = COLOR.rowBg, COLOR.rowBd
     end
+    btn:SetBackdropColor(unpack(btn.pmBaseBg))
+    btn:SetBackdropBorderColor(unpack(btn.pmBaseBd))
   end
   if btn.label then
     if active then btn.label:SetTextColor(1, 0.89, 0.48)
@@ -616,8 +803,11 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   pop:EnableMouse(true)
   if type(pop.SetBackdrop) == "function" then
     pop:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
-    pop:SetBackdropColor(0.09, 0.07, 0.05, 0.99)
-    pop:SetBackdropBorderColor(0.77, 0.60, 0.27, 1)
+    pop:SetBackdropColor(unpack(COLOR.popBg))
+    pop:SetBackdropBorderColor(unpack(COLOR.popBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(pop, "popBg", "popBd")
+    end
   end
   registerSpecialFrame(popName)
   pop.deleteArmed = false
@@ -688,8 +878,11 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   roBg:SetPoint("TOPLEFT", 12, -42)
   if type(roBg.SetBackdrop) == "function" then
     roBg:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    roBg:SetBackdropColor(0.08, 0.06, 0.05, 1)
-    roBg:SetBackdropBorderColor(0.35, 0.28, 0.18, 1)
+    roBg:SetBackdropColor(unpack(COLOR.insetBg))
+    roBg:SetBackdropBorderColor(unpack(COLOR.insetBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(roBg, "insetBg", "insetBd")
+    end
   end
   local roText = setShadow(ns.Fonts:String(roBg, "OVERLAY", "HighlightSmall"))
   roText:SetPoint("LEFT", 7, 0)
@@ -703,8 +896,11 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   iconPrev:SetPoint("TOPLEFT", 374, -42)
   if type(iconPrev.SetBackdrop) == "function" then
     iconPrev:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    iconPrev:SetBackdropColor(0.06, 0.05, 0.04, 1)
-    iconPrev:SetBackdropBorderColor(0.48, 0.37, 0.21, 1)
+    iconPrev:SetBackdropColor(unpack(COLOR.pillBg))
+    iconPrev:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(iconPrev, "pillBg", "pillBd")
+    end
   end
   local iconPrevTex = iconPrev:CreateTexture(nil, "ARTWORK")
   iconPrevTex:SetSize(18, 18)
@@ -846,8 +1042,11 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
     bg:SetPoint("TOPLEFT", 12, y)
     if type(bg.SetBackdrop) == "function" then
       bg:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-      bg:SetBackdropColor(0.09, 0.07, 0.05, 0.98)
-      bg:SetBackdropBorderColor(0.32, 0.25, 0.16, 1)
+      bg:SetBackdropColor(unpack(COLOR.insetBg))
+      bg:SetBackdropBorderColor(unpack(COLOR.insetBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(bg, "insetBg", "insetBd")
+      end
     end
     local head = setShadow(ns.Fonts:String(bg, "OVERLAY", "DisableSmall"))
     head:SetPoint("TOPLEFT", 6, -4)
@@ -870,8 +1069,11 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   smartBox:SetPoint("TOPLEFT", 12, -87)
   if type(smartBox.SetBackdrop) == "function" then
     smartBox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    smartBox:SetBackdropColor(0.09, 0.07, 0.05, 0.98)
-    smartBox:SetBackdropBorderColor(0.32, 0.25, 0.16, 1)
+    smartBox:SetBackdropColor(unpack(COLOR.insetBg))
+    smartBox:SetBackdropBorderColor(unpack(COLOR.insetBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(smartBox, "insetBg", "insetBd")
+    end
   end
   local smartTitle = setShadow(ns.Fonts:String(smartBox, "OVERLAY", "HighlightSmall"))
   smartTitle:SetPoint("TOPLEFT", 7, -4)
@@ -936,8 +1138,11 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   routeIcon:SetPoint("TOPLEFT", 12, -37)
   if type(routeIcon.SetBackdrop) == "function" then
     routeIcon:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    routeIcon:SetBackdropColor(0.08, 0.06, 0.05, 1)
-    routeIcon:SetBackdropBorderColor(0.42, 0.33, 0.20, 1)
+    routeIcon:SetBackdropColor(unpack(COLOR.pillBg))
+    routeIcon:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(routeIcon, "pillBg", "pillBd")
+    end
   end
   local routeIconTex = routeIcon:CreateTexture(nil, "ARTWORK")
   routeIconTex:SetSize(18, 18)
@@ -1555,15 +1760,15 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   local y = -16
   for _, d in ipairs(leftDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(leftPane, 24, d.key, d.step, d.fmt, d.canStep)
-      or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
+      and makeStepperRow(leftPane, 21, d.key, d.step, d.fmt, d.canStep, d.pillW)
+      or makeToggleRow(leftPane, 21, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 20
+    y = y - 23
     view.rows[#view.rows + 1] = r
   end
 
-  y = y - 3
+  y = y - 5
   local secUI = makeSection(leftPane, ns.L("setSecAppearance"))
   secUI:SetHeight(14)
   secUI:SetPoint("TOPLEFT", 0, y)
@@ -1605,7 +1810,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         return (d < 0 and cur > 75) or (d > 0 and cur < 150)
       end,
       fmt  = function() return tostring(ns.db and ns.db.fontScale or 100) .. "%" end },
-    { kind = "step", key = "setTheme",
+    { kind = "step", key = "setTheme", pillW = 100,
       step = function(d)
         local order = (ns.Compat and ns.Compat.THEME_ORDER) or { "classic", "modern", "transparent", "midnight" }
         local cur = (ns.db and ns.db.theme) or "classic"
@@ -1615,13 +1820,10 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         ns.Set("theme", order[idx])
       end,
       fmt  = function() return ns.L("theme_" .. ((ns.db and ns.db.theme) or "classic")) end },
-    { kind = "step", key = "setPanelAlpha",
-      step = function(d) ns.Set("panelAlpha", math.max(15, math.min(100, (ns.db.panelAlpha or 94) + d * 5))) end,
-      canStep = function(d)
-        local cur = ns.db and ns.db.panelAlpha or 94
-        return (d < 0 and cur > 15) or (d > 0 and cur < 100)
-      end,
-      fmt  = function() return tostring(ns.db and ns.db.panelAlpha or 94) .. "%" end },
+    { kind = "slider", key = "setPanelAlpha", min = 15, max = 100, step = 5,
+      get  = function() return (ns.db and ns.db.panelAlpha) or 94 end,
+      set  = function(v) ns.Set("panelAlpha", v) end,
+      fmt  = function(v) return tostring(v) .. "%" end },
     { kind = "toggle", key = "setAlwaysShowHints",
       get = function() return ns.db and ns.db.alwaysShowHints == true end,
       set = function(v) ns.Set("alwaysShowHints", v) end },
@@ -1631,12 +1833,17 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   }
 
   for _, d in ipairs(uiDefs) do
-    local r = d.kind == "step"
-      and makeStepperRow(leftPane, 24, d.key, d.step, d.fmt, d.canStep)
-      or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
+    local r
+    if d.kind == "slider" then
+      r = makeSliderRow(leftPane, 21, d.key, d.min, d.max, d.step, d.get, d.set, d.fmt)
+    elseif d.kind == "step" then
+      r = makeStepperRow(leftPane, 21, d.key, d.step, d.fmt, d.canStep, d.pillW)
+    else
+      r = makeToggleRow(leftPane, 21, false, d.key, d.get, d.set)
+    end
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 20
+    y = y - 23
     view.rows[#view.rows + 1] = r
   end
 
@@ -1654,6 +1861,9 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     b:SetSize(158, 22)
     if type(b.SetBackdrop) == "function" then
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(b, "barBg", "barBd", { bgField = "pmBaseBg", bdField = "pmBaseBd" })
+      end
     end
     b.pmHideFocusGlyph = true
     b.label = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
@@ -1679,12 +1889,12 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     if not btn then return end
     if type(btn.SetBackdropColor) == "function" then
       if active then
-        btn:SetBackdropColor(0.34, 0.23, 0.08, 1)
-        btn:SetBackdropBorderColor(0.89, 0.73, 0.31, 1)
+        btn.pmBaseBg, btn.pmBaseBd = COLOR.hotBg, COLOR.hotBd
       else
-        btn:SetBackdropColor(0.07, 0.05, 0.04, 0.96)
-        btn:SetBackdropBorderColor(0.28, 0.21, 0.13, 1)
+        btn.pmBaseBg, btn.pmBaseBd = COLOR.barBg, COLOR.barBd
       end
+      btn:SetBackdropColor(unpack(btn.pmBaseBg))
+      btn:SetBackdropBorderColor(unpack(btn.pmBaseBd))
     end
     if btn.label then
       if active then btn.label:SetTextColor(1, 0.89, 0.48)
@@ -1736,8 +1946,11 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     valBox:SetHeight(18)
     if type(valBox.SetBackdrop) == "function" then
       valBox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-      valBox:SetBackdropColor(0.08, 0.06, 0.04, 1)
-      valBox:SetBackdropBorderColor(0.45, 0.35, 0.20, 1)
+      valBox:SetBackdropColor(unpack(COLOR.pillBg))
+      valBox:SetBackdropBorderColor(unpack(COLOR.pillBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(valBox, "pillBg", "pillBd")
+      end
     end
     valBox.arrow = ns.Compat.CreateDropdownArrowTexture(valBox, 16)
     valBox.arrow:SetPoint("RIGHT", valBox, "RIGHT", -1, 0)
@@ -2220,6 +2433,7 @@ end
 
 function Settings:EnsureStandalone()
   if self.window then return self.window end
+  if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   local ok, w = pcall(CreateFrame, "Frame", "PadMailSettingsWindow", UIParent, "ButtonFrameTemplate")
   if not ok or type(w) ~= "table" then w = CreateFrame("Frame", "PadMailSettingsWindow", UIParent) end
   w:SetSize(WIN_W, WIN_H)
@@ -2244,6 +2458,7 @@ function Settings:EnsureStandalone()
   end)
   if type(ButtonFrameTemplate_HideButtonBar) == "function" then pcall(ButtonFrameTemplate_HideButtonBar, w) end
   if type(w.Inset) == "table" and type(w.Inset.Hide) == "function" then w.Inset:Hide() end
+  if ns.Compat and ns.Compat.RegisterThemedWindow then ns.Compat.RegisterThemedWindow(w) end
   if type(SetPortraitToTexture) == "function" and type(w.portrait) == "table" then
     pcall(SetPortraitToTexture, w.portrait, "Interface\\Icons\\INV_Misc_Gear_01")
   elseif type(w.PortraitContainer) == "table" and type(w.PortraitContainer.portrait) == "table" and type(SetPortraitToTexture) == "function" then
@@ -2269,8 +2484,11 @@ function Settings:EnsureStandalone()
   strip:SetHeight(28)
   if type(strip.SetBackdrop) == "function" then
     strip:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    strip:SetBackdropColor(0.08, 0.06, 0.04, 0.94)
-    strip:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
+    strip:SetBackdropColor(unpack(COLOR.barBg))
+    strip:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(strip, "barBg", "barBd")
+    end
   end
   w.stripText = setShadow(ns.Fonts:String(strip, "OVERLAY", "HighlightSmall"))
   w.stripText:SetPoint("LEFT", 10, 0)
@@ -2306,8 +2524,11 @@ function Settings:EnsureStandalone()
   tray:SetHeight(30)
   if type(tray.SetBackdrop) == "function" then
     tray:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    tray:SetBackdropColor(0.07, 0.05, 0.04, 0.94)
-    tray:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
+    tray:SetBackdropColor(unpack(COLOR.barBg))
+    tray:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(tray, "barBg", "barBd")
+    end
   end
 
   w.resetBtn = makeWoWButton(tray, 110, 22, ns.L("btnReset"), function()

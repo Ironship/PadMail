@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.6.7"
+ns.VERSION = "0.6.8"
 
 local DEFAULTS = {
   enabled = true,
@@ -31,7 +31,7 @@ local DEFAULTS = {
   panelScale = 100,         -- 75..135 (%)
   fontScale = 100,          -- 75..150 (%) text-only size, independent of panelScale
   theme = "classic",        -- "classic" | "modern" | "transparent" | "midnight"
-  panelAlpha = 94,          -- 50..100 (%)
+  panelAlpha = 94,          -- 15..100 (%)
 
   -- Persistent state (preserved on ResetDefaults)
   window = nil,             -- standalone settings window saved position
@@ -806,7 +806,7 @@ function ns.Set(key, value)
     ns.UpdateInputHints()
   elseif key == "fontScale" then
     if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
-  elseif key == "theme" then
+  elseif key == "theme" or key == "panelAlpha" then
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   elseif key == "enabled" then
     if not value then
@@ -848,6 +848,8 @@ function ns.ResetDefaults()
     end
   end
   ns.UpdateLanguage()
+  if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
+  if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
@@ -1084,6 +1086,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if arg1 ~= ADDON then return end
     ensureDB()
     ns.UpdateLanguage()
+    if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
     if ns.Settings and ns.Settings.RegisterOptionsLauncher then
       ns.Settings:RegisterOptionsLauncher()
     end
@@ -1096,6 +1099,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
     ensureDB()
     ns.UpdateLanguage()
+    if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
     if ns.Compat and ns.Compat.livePadActive == nil and ns.Compat.InitInputMode then
       ns.Compat.InitInputMode()
     end
@@ -1394,6 +1398,9 @@ _G.PadMailAPI = {
   end,
   IsLiveOpen = function()
     return ns.mailOpen == true
+  end,
+  IsSendTabOpen = function()
+    return ns.mailOpen == true and ns.Panel and ns.Panel.activeTab == "send" or false
   end,
   AttachBagSlot = function(bag, slot)
     if not ns.mailOpen or not ns.Send or not ns.Send.AttachBagSlot then return false end

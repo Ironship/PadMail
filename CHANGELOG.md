@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.8
+
+- **Themes, Transparent Chrome & Dark-Theme Readability**:
+  - Replaced recursive NineSlice BFS with direct per-window chrome snapshotting so `Transparent` hides `Bg`, `TopTileStreaks`, `TitleBg`, and explicit center fills while preserving and tinting the 8 outer window border slices (restoring Classic parchment/grain/vignettes cleanly at the chosen opacity).
+  - Updated `InsetFrameTemplate` panes to hide legacy template borders in non-classic themes and draw crisp 1px pixel-aligned borders with scaled translucent fills.
+  - Fixed unreadable light-on-cream text in dark/transparent themes: `Reader` body box and `Send` multiline compose box now use themed `paperBg`/`paperBd` with theme-aware text color and gold (`#ffd966`) AH invoice labels (dark brown `#3a220a` in Classic), and `Reader` refreshes live on theme switch.
+  - Added dark/transparent drop-shadowed cream ink in `Fonts.lua`, registered all previously hardcoded brown surfaces/popups/inputs/subtabs/pill buttons/route tiles/rules (`toMenu` and rule popups stay opaque `popBg`), and applied theme/opacity updates on startup, `ns.Set`, `ResetDefaults`, and standalone Settings creation.
+- **Real Panel Opacity Slider & Settings Layout Fix**:
+  - Replaced the stepper for **Panel opacity** with a real draggable, clickable, scroll-wheel, and gamepad-steppable `Slider` (15–100%, step 5%) and widened the **Theme** value pill (`100px`).
+  - Standardized window height to `512px` and fixed the left Settings pane row height/pitch (`21px` rows at `23px` pitch with scaled checkboxes/arrows and a clean gap before the Appearance header) so rows no longer overlap (`380/390px`).
+- **Companion API**:
+  - Exposed `PadMailAPI.IsSendTabOpen()` so PadBag only displays the mail-attach cursor when the Send Mail tab is active.
+
 ## 0.6.7
 
 - **Transparent Theme: More Robust NineSlice Handling**:

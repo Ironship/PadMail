@@ -1004,48 +1004,178 @@ Compat.THEME_ORDER = { "classic", "modern", "transparent", "midnight" }
 
 local THEME_PALETTES = {
   classic = {
-    pane = { 1.00, 0.96, 0.88 }, paneAlpha = 1.0,
-    colors = {},
+    window    = { 0.11, 0.09, 0.06, 0.96 },
+    titleBg   = { 0.13, 0.09, 0.05, 0.96 },
+    frameTint = nil,
+    pane      = { 1.00, 0.96, 0.88 },
+    paneAlpha = 1.00,
+    paneBd    = nil,
+    colors    = {},
   },
   modern = {
-    pane = { 0.10, 0.12, 0.16 }, paneAlpha = 0.97,
-    colors = {
-      rowBg = { 0.13, 0.15, 0.19, 0.96 }, rowHov = { 0.20, 0.24, 0.31, 0.98 }, rowBd = { 0.35, 0.42, 0.52, 1.00 },
-      hotBg = { 0.16, 0.23, 0.30, 0.97 }, hotBd = { 0.45, 0.75, 0.95, 1.00 },
-      emptyBg = { 0.10, 0.12, 0.16, 0.55 }, emptyBd = { 0.30, 0.38, 0.48, 0.70 },
-      slotBg = { 0.07, 0.09, 0.12, 0.97 }, slotBd = { 0.38, 0.48, 0.60, 1.00 },
-      barBg = { 0.08, 0.10, 0.13, 0.95 }, barBd = { 0.32, 0.40, 0.50, 0.95 },
-      insetBg = { 0.11, 0.13, 0.18, 0.96 }, insetBd = { 0.35, 0.42, 0.52, 1.00 },
+    window    = { 0.08, 0.09, 0.13, 0.96 },
+    titleBg   = { 0.06, 0.08, 0.11, 0.98 },
+    frameTint = { 0.62, 0.68, 0.78, 1.00 },
+    pane      = { 0.10, 0.12, 0.16 },
+    paneAlpha = 0.96,
+    paneBd    = { 0.30, 0.37, 0.47, 0.95 },
+    colors    = {
+      rowBg   = { 0.13, 0.15, 0.20, 0.95 }, rowHov  = { 0.20, 0.24, 0.31, 0.98 }, rowBd   = { 0.35, 0.42, 0.52, 0.95 },
+      hotBg   = { 0.16, 0.23, 0.30, 0.97 }, hotBd   = { 0.45, 0.75, 0.95, 1.00 },
+      emptyBg = { 0.09, 0.11, 0.14, 0.52 }, emptyBd = { 0.30, 0.38, 0.48, 0.68 },
+      slotBg  = { 0.07, 0.09, 0.12, 0.96 }, slotBd  = { 0.38, 0.48, 0.60, 0.95 },
+      barBg   = { 0.07, 0.09, 0.12, 0.95 }, barBd   = { 0.32, 0.40, 0.50, 0.95 },
+      insetBg = { 0.09, 0.11, 0.15, 0.96 }, insetBd = { 0.35, 0.42, 0.52, 0.95 },
+      pillBg  = { 0.05, 0.07, 0.09, 0.96 }, pillBd  = { 0.40, 0.50, 0.63, 0.95 },
+      paperBg = { 0.06, 0.08, 0.11, 0.88 }, paperBd = { 0.34, 0.42, 0.52, 0.85 },
+      popBg   = { 0.07, 0.09, 0.13, 0.98 }, popBd   = { 0.45, 0.75, 0.95, 1.00 },
       inkRule = { 0.45, 0.55, 0.68, 0.55 },
     },
   },
   transparent = {
-    pane = { 0.05, 0.06, 0.08 }, paneAlpha = 0.30,
-    colors = {
-      rowBg = { 0.08, 0.09, 0.11, 0.48 }, rowHov = { 0.16, 0.18, 0.22, 0.58 }, rowBd = { 0.45, 0.50, 0.58, 0.75 },
-      hotBg = { 0.12, 0.20, 0.26, 0.58 }, hotBd = { 0.55, 0.80, 0.98, 0.90 },
-      emptyBg = { 0.06, 0.07, 0.09, 0.35 }, emptyBd = { 0.35, 0.42, 0.52, 0.50 },
-      slotBg = { 0.05, 0.06, 0.08, 0.52 }, slotBd = { 0.42, 0.52, 0.64, 0.80 },
-      barBg = { 0.05, 0.06, 0.08, 0.45 }, barBd = { 0.35, 0.42, 0.52, 0.70 },
-      insetBg = { 0.07, 0.08, 0.10, 0.50 }, insetBd = { 0.38, 0.44, 0.54, 0.80 },
-      inkRule = { 0.50, 0.58, 0.70, 0.40 },
+    window    = { 0.04, 0.05, 0.06, 0.34 },
+    titleBg   = { 0.04, 0.05, 0.07, 0.68 },
+    frameTint = { 0.74, 0.80, 0.90, 0.92 },
+    pane      = { 0.05, 0.06, 0.08 },
+    paneAlpha = 0.36,
+    paneBd    = { 0.54, 0.62, 0.74, 0.72 },
+    colors    = {
+      rowBg   = { 0.07, 0.08, 0.11, 0.56 }, rowHov  = { 0.14, 0.17, 0.22, 0.72 }, rowBd   = { 0.48, 0.54, 0.64, 0.78 },
+      hotBg   = { 0.11, 0.19, 0.26, 0.68 }, hotBd   = { 0.55, 0.80, 0.98, 0.95 },
+      emptyBg = { 0.05, 0.07, 0.09, 0.28 }, emptyBd = { 0.42, 0.49, 0.59, 0.55 },
+      slotBg  = { 0.05, 0.06, 0.08, 0.60 }, slotBd  = { 0.46, 0.55, 0.66, 0.82 },
+      barBg   = { 0.05, 0.06, 0.08, 0.54 }, barBd   = { 0.41, 0.48, 0.58, 0.75 },
+      insetBg = { 0.05, 0.07, 0.09, 0.60 }, insetBd = { 0.44, 0.51, 0.61, 0.80 },
+      pillBg  = { 0.04, 0.05, 0.07, 0.72 }, pillBd  = { 0.50, 0.58, 0.70, 0.85 },
+      paperBg = { 0.05, 0.06, 0.08, 0.66 }, paperBd = { 0.45, 0.53, 0.64, 0.78 },
+      popBg   = { 0.06, 0.08, 0.11, 0.97 }, popBd   = { 0.55, 0.80, 0.98, 0.95 },
+      inkRule = { 0.58, 0.67, 0.80, 0.52 },
     },
   },
   midnight = {
-    pane = { 0.06, 0.05, 0.13 }, paneAlpha = 0.98,
-    colors = {
-      rowBg = { 0.11, 0.10, 0.20, 0.96 }, rowHov = { 0.18, 0.16, 0.32, 0.98 }, rowBd = { 0.42, 0.36, 0.62, 1.00 },
-      hotBg = { 0.20, 0.16, 0.34, 0.97 }, hotBd = { 0.72, 0.58, 1.00, 1.00 },
-      emptyBg = { 0.08, 0.07, 0.16, 0.55 }, emptyBd = { 0.34, 0.28, 0.54, 0.65 },
-      slotBg = { 0.06, 0.05, 0.12, 0.97 }, slotBd = { 0.46, 0.38, 0.68, 1.00 },
-      barBg = { 0.06, 0.05, 0.13, 0.95 }, barBd = { 0.38, 0.32, 0.58, 0.95 },
-      insetBg = { 0.09, 0.08, 0.18, 0.96 }, insetBd = { 0.42, 0.36, 0.62, 1.00 },
-      inkRule = { 0.48, 0.40, 0.72, 0.55 },
+    window    = { 0.05, 0.05, 0.12, 0.96 },
+    titleBg   = { 0.07, 0.05, 0.16, 0.98 },
+    frameTint = { 0.62, 0.54, 0.84, 1.00 },
+    pane      = { 0.07, 0.06, 0.15 },
+    paneAlpha = 0.96,
+    paneBd    = { 0.36, 0.30, 0.54, 0.95 },
+    colors    = {
+      rowBg   = { 0.11, 0.10, 0.20, 0.95 }, rowHov  = { 0.18, 0.16, 0.32, 0.98 }, rowBd   = { 0.42, 0.36, 0.62, 0.95 },
+      hotBg   = { 0.20, 0.16, 0.34, 0.97 }, hotBd   = { 0.72, 0.58, 1.00, 1.00 },
+      emptyBg = { 0.08, 0.07, 0.15, 0.52 }, emptyBd = { 0.34, 0.28, 0.54, 0.65 },
+      slotBg  = { 0.06, 0.05, 0.12, 0.96 }, slotBd  = { 0.46, 0.38, 0.68, 0.95 },
+      barBg   = { 0.06, 0.05, 0.13, 0.95 }, barBd   = { 0.38, 0.32, 0.58, 0.95 },
+      insetBg = { 0.09, 0.08, 0.18, 0.96 }, insetBd = { 0.42, 0.36, 0.62, 0.95 },
+      pillBg  = { 0.05, 0.04, 0.10, 0.96 }, pillBd  = { 0.49, 0.42, 0.73, 0.95 },
+      paperBg = { 0.06, 0.05, 0.13, 0.88 }, paperBd = { 0.41, 0.35, 0.60, 0.85 },
+      popBg   = { 0.07, 0.06, 0.16, 0.98 }, popBd   = { 0.72, 0.58, 1.00, 1.00 },
+      inkRule = { 0.53, 0.45, 0.78, 0.58 },
     },
   },
 }
 
+local CLASSIC_COLOR_DEFAULTS = {
+  rowBg   = { 0.19, 0.14, 0.09, 0.96 }, rowHov  = { 0.31, 0.23, 0.10, 0.98 }, rowBd   = { 0.42, 0.32, 0.18, 1.00 },
+  hotBg   = { 0.31, 0.18, 0.07, 0.96 }, hotBd   = { 0.90, 0.56, 0.14, 1.00 },
+  emptyBg = { 0.14, 0.10, 0.06, 0.55 }, emptyBd = { 0.30, 0.22, 0.12, 0.65 },
+  slotBg  = { 0.09, 0.07, 0.04, 0.96 }, slotBd  = { 0.52, 0.41, 0.24, 1.00 },
+  barBg   = { 0.07, 0.05, 0.04, 0.94 }, barBd   = { 0.36, 0.28, 0.18, 0.95 },
+  insetBg = { 0.11, 0.08, 0.05, 0.95 }, insetBd = { 0.42, 0.32, 0.18, 1.00 },
+  pillBg  = { 0.09, 0.07, 0.05, 0.98 }, pillBd  = { 0.55, 0.43, 0.24, 1.00 },
+  paperBg = { 0.95, 0.89, 0.74, 0.55 }, paperBd = { 0.32, 0.21, 0.09, 0.72 },
+  popBg   = { 0.09, 0.07, 0.05, 0.98 }, popBd   = { 0.86, 0.68, 0.28, 1.00 },
+  inkRule = { 0.24, 0.15, 0.05, 0.60 },
+}
+
+local ALPHA_FLOORS = {
+  rowBg   = 0.14,
+  rowHov  = 0.28,
+  hotBg   = 0.24,
+  emptyBg = 0.08,
+  slotBg  = 0.14,
+  barBg   = 0.16,
+  insetBg = 0.18,
+  pillBg  = 0.45,
+  paperBg = 0.35,
+}
+
+local NINESLICE_BORDER_KEYS = {
+  "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner",
+  "TopEdge", "BottomEdge", "LeftEdge", "RightEdge",
+}
+
+local LEGACY_BORDER_KEYS = {
+  "TopLeftCorner", "TopRightCorner", "TopBorder",
+  "BotLeftCorner", "BotRightCorner", "BottomBorder",
+  "LeftBorder", "RightBorder",
+  "BtnCornerLeft", "BtnCornerRight", "ButtonBottomBorder",
+}
+
 local COLOR_SNAPSHOTS = {}
+Compat._themePanes = Compat._themePanes or {}
+Compat._themeWindows = Compat._themeWindows or {}
+Compat._themeBackdrops = Compat._themeBackdrops or {}
+Compat._themeRules = Compat._themeRules or {}
+Compat._themeCallbacks = Compat._themeCallbacks or {}
+Compat._themeCallbackSet = Compat._themeCallbackSet or {}
+
+local function setSolidColor(tex, r, g, b, a)
+  if type(tex) ~= "table" then return end
+  if type(tex.SetColorTexture) == "function" then
+    tex:SetColorTexture(r, g, b, a)
+  elseif type(tex.SetTexture) == "function" then
+    tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+    if type(tex.SetVertexColor) == "function" then
+      tex:SetVertexColor(r, g, b, a)
+    end
+  end
+end
+
+local function disablePixelSnap(tex)
+  if type(tex) ~= "table" then return end
+  if type(tex.SetSnapToPixelGrid) == "function" then pcall(tex.SetSnapToPixelGrid, tex, false) end
+  if type(tex.SetTexelSnappingBias) == "function" then pcall(tex.SetTexelSnappingBias, tex, 0) end
+end
+
+local function isTextureObject(obj)
+  return type(obj) == "table" and type(obj.IsObjectType) == "function" and obj:IsObjectType("Texture")
+end
+
+local function isOppositeCornerAnchored(tex)
+  if type(tex) ~= "table" or type(tex.GetNumPoints) ~= "function" or type(tex.GetPoint) ~= "function" then
+    return false
+  end
+  local hasTL, hasBR = false, false
+  for i = 1, tex:GetNumPoints() or 0 do
+    local p = tex:GetPoint(i)
+    if p == "TOPLEFT" then hasTL = true
+    elseif p == "BOTTOMRIGHT" then hasBR = true end
+  end
+  return hasTL and hasBR
+end
+
+local function ensureColorSnapshot(tbl)
+  local orig = COLOR_SNAPSHOTS[tbl]
+  if orig then return orig end
+  orig = {}
+  for k, def in pairs(CLASSIC_COLOR_DEFAULTS) do
+    local cur = tbl[k]
+    if type(cur) == "table" then
+      orig[k] = { cur[1] or def[1], cur[2] or def[2], cur[3] or def[3], cur[4] ~= nil and cur[4] or def[4] }
+    else
+      local copy = { def[1], def[2], def[3], def[4] }
+      tbl[k] = copy
+      orig[k] = { def[1], def[2], def[3], def[4] }
+    end
+  end
+  for k, v in pairs(tbl) do
+    if not orig[k] and type(v) == "table" then
+      orig[k] = { v[1], v[2], v[3], v[4] }
+    end
+  end
+  COLOR_SNAPSHOTS[tbl] = orig
+  return orig
+end
 
 function Compat.GetTheme()
   local t = ns.db and ns.db.theme
@@ -1055,129 +1185,434 @@ function Compat.GetTheme()
   return "classic"
 end
 
--- Hide/show only the CENTER fill texture of a NineSlice frame (identified by
--- name or by its large geometry; unnamed regions are common). Returns true
--- when a center texture was found. Borders/corners stay visible.
-local function collectSliceTextures(frame, out, depth)
-  if type(frame) ~= "table" or depth > 2 then return end
-  if type(frame.GetRegions) == "function" then
-    for _, r in ipairs({ frame:GetRegions() }) do
-      if type(r) == "table" and type(r.IsObjectType) == "function" and r:IsObjectType("Texture") then
-        out[#out + 1] = r
-      end
+function Compat.IsDarkTheme(theme)
+  return (theme or Compat.GetTheme()) ~= "classic"
+end
+
+function Compat.GetPanelAlpha()
+  local raw = ns.db and ns.db.panelAlpha
+  if raw == nil then return 0.94 end
+  return math.max(0.15, math.min(1.0, (tonumber(raw) or 94) / 100))
+end
+
+local function computeThemeColor(key, theme, ua)
+  local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local base = (theme == "classic") and CLASSIC_COLOR_DEFAULTS[key] or (pal.colors[key] or CLASSIC_COLOR_DEFAULTS[key])
+  if type(base) ~= "table" then return nil end
+  local a = base[4] ~= nil and base[4] or 1.0
+  local floor = ALPHA_FLOORS[key]
+  if floor ~= nil then
+    a = math.max(floor, a * ua)
+  end
+  return { base[1], base[2], base[3], a }
+end
+
+function Compat.GetThemeColor(key, theme)
+  local activeTheme = Compat.GetTheme()
+  if not theme or theme == activeTheme then
+    local pCol = ns.Panel and type(ns.Panel.COLOR) == "table" and ns.Panel.COLOR[key] or nil
+    if type(pCol) == "table" then return pCol end
+    local sCol = ns.Settings and type(ns.Settings.COLOR) == "table" and ns.Settings.COLOR[key] or nil
+    if type(sCol) == "table" then return sCol end
+  end
+  return computeThemeColor(key, theme or activeTheme, Compat.GetPanelAlpha())
+end
+
+local function applyBackdropEntry(frame, entry)
+  if type(frame) ~= "table" or type(entry) ~= "table" then return end
+  local opts = entry.opts
+  local onlyBg = opts and opts.onlyBg
+  local onlyBd = opts and opts.onlyBd
+  if not onlyBd and type(frame.SetBackdropColor) == "function" then
+    local c = (opts and opts.bgField and type(frame[opts.bgField]) == "table" and frame[opts.bgField])
+      or (entry.bg and Compat.GetThemeColor(entry.bg))
+    if type(c) == "table" then
+      local a = (c[4] ~= nil and c[4] or 1.0) * ((opts and opts.bgAlphaMult) or 1.0)
+      frame:SetBackdropColor(c[1], c[2], c[3], a)
     end
   end
-  if type(frame.GetChildren) == "function" then
-    for _, c in ipairs({ frame:GetChildren() }) do
-      collectSliceTextures(c, out, depth + 1)
+  if not onlyBg and type(frame.SetBackdropBorderColor) == "function" then
+    local c = (opts and opts.bdField and type(frame[opts.bdField]) == "table" and frame[opts.bdField])
+      or (entry.bd and Compat.GetThemeColor(entry.bd))
+    if type(c) == "table" then
+      local a = (c[4] ~= nil and c[4] or 1.0) * ((opts and opts.bdAlphaMult) or 1.0)
+      frame:SetBackdropBorderColor(c[1], c[2], c[3], a)
     end
   end
 end
 
-local function hideNineSliceCenter(nsFrame, hide)
-  if type(nsFrame) ~= "table" then return false end
-  local textures = {}
-  collectSliceTextures(nsFrame, textures, 0)
-  local found = false
-  for _, tex in ipairs(textures) do
-    local n = type(tex.GetName) == "function" and tex:GetName() or nil
-    local isCenter = (type(n) == "string" and n:find("Center", 1, true)) or false
-    if not isCenter and type(tex.GetNumPoints) == "function" and type(tex.GetPoint) == "function" then
-      -- The center fill is the only slice anchored to opposite corners.
-      local hasTL, hasBR = false, false
-      for i = 1, tex:GetNumPoints() or 0 do
-        local p = tex:GetPoint(i)
-        if p == "TOPLEFT" then hasTL = true elseif p == "BOTTOMRIGHT" then hasBR = true end
-      end
-      isCenter = hasTL and hasBR
-    end
-    if not isCenter and type(tex.GetWidth) == "function" and type(tex.GetHeight) == "function" then
-      local w = tex:GetWidth() or 0
-      local h = tex:GetHeight() or 0
-      if w > 80 and h > 80 then isCenter = true end
-    end
-    if isCenter then
-      found = true
-      if hide then tex:Hide() else tex:Show() end
-    end
-  end
-  return found
+function Compat.RegisterThemedBackdrop(frame, bgKey, bdKey, opts)
+  if type(frame) ~= "table" then return end
+  local entry = { bg = bgKey, bd = bdKey, opts = opts }
+  Compat._themeBackdrops[frame] = entry
+  applyBackdropEntry(frame, entry)
 end
 
+function Compat.RegisterThemedRule(tex, alphaMult)
+  if type(tex) ~= "table" then return end
+  local mult = tonumber(alphaMult) or 1.0
+  Compat._themeRules[tex] = mult
+  local c = Compat.GetThemeColor("inkRule")
+  if type(c) == "table" then
+    setSolidColor(tex, c[1], c[2], c[3], (c[4] or 0.5) * mult)
+  end
+end
 
--- Recursively locate the NineSlice frame belonging to a window/pane (it may
--- be exposed as .NineSlice or only exist as an unnamed/named child frame).
-local function findNineSliceFrame(root)
-  if type(root) ~= "table" then return nil end
-  if type(root.NineSlice) == "table" then return root.NineSlice end
-  local visited, queue = {}, {}
-  local function add(f)
-    if type(f) == "table" and not visited[f] then visited[f] = true; queue[#queue + 1] = f end
+function Compat.RegisterThemedCallback(fn)
+  if type(fn) ~= "function" then return end
+  if not Compat._themeCallbackSet[fn] then
+    Compat._themeCallbackSet[fn] = true
+    Compat._themeCallbacks[#Compat._themeCallbacks + 1] = fn
   end
-  add(root)
-  local i = 1
-  while i <= #queue and i <= 120 do
-    local f = queue[i]; i = i + 1
-    if f ~= root and type(f.GetName) == "function" then
-      local n = f:GetName()
-      if type(n) == "string" and n:find("NineSlice", 1, true) then return f end
-    end
-    if type(f.GetChildren) == "function" then
-      for _, c in ipairs({ f:GetChildren() }) do add(c) end
-    end
-  end
-  return nil
+  pcall(fn, Compat.GetTheme(), Compat.GetPanelAlpha())
+end
+
+function Compat.RegisterThemedWindow(frame)
+  if type(frame) ~= "table" then return end
+  Compat._themeWindows[frame] = true
+  Compat.ApplyWindowTheme(frame)
+end
+
+local function ensurePaneBorder(pane)
+  local bd = pane.themeBorder
+  if type(bd) == "table" then return bd end
+  local top = pane:CreateTexture(nil, "BORDER", nil, 1)
+  top:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, 0)
+  top:SetPoint("TOPRIGHT", pane, "TOPRIGHT", 0, 0)
+  top:SetHeight(1)
+  disablePixelSnap(top)
+
+  local bot = pane:CreateTexture(nil, "BORDER", nil, 1)
+  bot:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, 0)
+  bot:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 0)
+  bot:SetHeight(1)
+  disablePixelSnap(bot)
+
+  local left = pane:CreateTexture(nil, "BORDER", nil, 1)
+  left:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -1)
+  left:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, 1)
+  left:SetWidth(1)
+  disablePixelSnap(left)
+
+  local right = pane:CreateTexture(nil, "BORDER", nil, 1)
+  right:SetPoint("TOPRIGHT", pane, "TOPRIGHT", 0, -1)
+  right:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 1)
+  right:SetWidth(1)
+  disablePixelSnap(right)
+
+  bd = { top, bot, left, right }
+  pane.themeBorder = bd
+  return bd
 end
 
 function Compat.ApplyPaneTheme(pane, theme)
   if type(pane) ~= "table" or type(pane.parchment) ~= "table" then return end
   theme = theme or Compat.GetTheme()
   local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
-  local userAlpha = 0.94
-  if ns.db and ns.db.panelAlpha then
-    userAlpha = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
-  end
+  local ua = Compat.GetPanelAlpha()
   local vigs = { pane.vigTop, pane.vigBot, pane.vigLeft, pane.vigRight }
+  local nsFrame = type(pane.NineSlice) == "table" and pane.NineSlice or nil
+
+  -- Always keep InsetFrameTemplate's dark rock fill hidden.
+  if type(pane.Bg) == "table" and type(pane.Bg.Hide) == "function" then pane.Bg:Hide() end
+  if nsFrame and type(nsFrame.Center) == "table" and type(nsFrame.Center.Hide) == "function" then
+    nsFrame.Center:Hide()
+  end
+
   if theme == "classic" then
     if type(pane.themeBg) == "table" and type(pane.themeBg.Hide) == "function" then pane.themeBg:Hide() end
-    pane.parchment:Show()
-    pane.parchment:SetAlpha(userAlpha)
-    pane.parchment:SetVertexColor(1.00, 0.96, 0.88, 1.0)
-    if type(pane.grain) == "table" and type(pane.grain.Show) == "function" then pane.grain:Show() end
-    for _, v in ipairs(vigs) do
-      if type(v) == "table" and type(v.Show) == "function" then v:Show() end
+    if type(pane.themeBorder) == "table" then
+      for _, edge in ipairs(pane.themeBorder) do
+        if type(edge.Hide) == "function" then edge:Hide() end
+      end
     end
-    local nsFrame = findNineSliceFrame(pane)
-    if type(nsFrame) == "table" and type(nsFrame.Show) == "function" then
+    if nsFrame and type(nsFrame.Show) == "function" then
       nsFrame:Show()
-      hideNineSliceCenter(nsFrame, false)
+      if type(nsFrame.Center) == "table" and type(nsFrame.Center.Hide) == "function" then
+        nsFrame.Center:Hide()
+      end
+    end
+    if type(pane._tplRegions) == "table" then
+      for _, entry in ipairs(pane._tplRegions) do
+        if entry.origShown and type(entry.tex.Show) == "function" then
+          entry.tex:Show()
+        elseif type(entry.tex.Hide) == "function" then
+          entry.tex:Hide()
+        end
+      end
+    end
+    if pane._hasFallbackBackdrop and type(pane.SetBackdropBorderColor) == "function" then
+      pane:SetBackdropBorderColor(0.55, 0.44, 0.28, 1.0)
+    end
+    pane.parchment:Show()
+    if type(pane.parchment.SetAlpha) == "function" then pane.parchment:SetAlpha(ua) end
+    pane.parchment:SetVertexColor(1.00, 0.96, 0.88, 1.0)
+    if type(pane.grain) == "table" then
+      if type(pane.grain.Show) == "function" then pane.grain:Show() end
+      if type(pane.grain.SetVertexColor) == "function" then
+        pane.grain:SetVertexColor(1.00, 0.94, 0.80, 0.14 * ua)
+      end
+    end
+    for _, v in ipairs(vigs) do
+      if type(v) == "table" then
+        if type(v.Show) == "function" then v:Show() end
+        if type(v.SetAlpha) == "function" then v:SetAlpha(ua) end
+      end
     end
   else
     pane.parchment:Hide()
-    local bg = pane.themeBg
-    if type(bg) ~= "table" then
-      bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
-      bg:SetPoint("TOPLEFT", pane, "TOPLEFT", 3, -3)
-      bg:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -3, 3)
-      bg:SetTexture("Interface\\Buttons\\WHITE8X8")
-      pane.themeBg = bg
-    end
-    local a = (pal.paneAlpha or 0.97) * userAlpha
-    bg:SetVertexColor(pal.pane[1], pal.pane[2], pal.pane[3], a)
-    bg:Show()
     if type(pane.grain) == "table" and type(pane.grain.Hide) == "function" then pane.grain:Hide() end
     for _, v in ipairs(vigs) do
       if type(v) == "table" and type(v.Hide) == "function" then v:Hide() end
     end
-    -- The InsetFrameTemplate's own NineSlice center fill is opaque: hide it
-    -- in every non-classic theme so the themed fill shows cleanly (whole
-    -- NineSlice as a last-resort fallback for Transparent when the center
-    -- texture still cannot be identified).
-    local nsFrame = findNineSliceFrame(pane)
-    if type(nsFrame) == "table" and type(nsFrame.Show) == "function" then
-      nsFrame:Show()
-      if not hideNineSliceCenter(nsFrame, true) and theme == "transparent" then
-        nsFrame:Hide()
+    if nsFrame and type(nsFrame.Hide) == "function" then nsFrame:Hide() end
+    if type(pane._tplRegions) == "table" then
+      for _, entry in ipairs(pane._tplRegions) do
+        if type(entry.tex.Hide) == "function" then entry.tex:Hide() end
+      end
+    end
+    if pane._hasFallbackBackdrop and type(pane.SetBackdropBorderColor) == "function" then
+      pane:SetBackdropBorderColor(0, 0, 0, 0)
+    end
+
+    local bg = pane.themeBg
+    if type(bg) ~= "table" then
+      bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
+      bg:SetPoint("TOPLEFT", pane, "TOPLEFT", 1, -1)
+      bg:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -1, 1)
+      pane.themeBg = bg
+    end
+    setSolidColor(bg, pal.pane[1], pal.pane[2], pal.pane[3], (pal.paneAlpha or 0.96) * ua)
+    bg:Show()
+
+    local bd = ensurePaneBorder(pane)
+    local bc = pal.paneBd or { 0.35, 0.42, 0.52, 0.9 }
+    for _, edge in ipairs(bd) do
+      setSolidColor(edge, bc[1], bc[2], bc[3], bc[4])
+      edge:Show()
+    end
+  end
+end
+
+-- Snapshot ONLY the direct template chrome of a top-level ButtonFrameTemplate
+-- window (never BFS into child frames, and never hide frame.NineSlice itself,
+-- because ButtonFrameTemplate.NineSlice carries the 8 outer border/corner
+-- slices without a Center texture on modern/Forever clients).
+local function snapshotWindowChrome(frame)
+  local chrome = frame._themeChrome
+  if type(chrome) == "table" then return chrome end
+
+  local fname = type(frame.GetName) == "function" and frame:GetName() or nil
+  local function named(key)
+    local v = frame[key]
+    if type(v) == "table" then return v end
+    if type(fname) == "string" and fname ~= "" and type(_G[fname .. key]) == "table" then
+      return _G[fname .. key]
+    end
+    return nil
+  end
+
+  local seenBg, seenBorder = {}, {}
+  local borders, centers = {}, {}
+
+  local function isShown(obj)
+    if type(obj) ~= "table" then return false end
+    if type(obj.IsShown) ~= "function" then return true end
+    return not not obj:IsShown()
+  end
+
+  local bg = named("Bg") or named("Background")
+  local topTile = named("TopTileStreaks")
+  local titleBg = named("TitleBg")
+  if bg then seenBg[bg] = true end
+  if topTile then seenBg[topTile] = true end
+  if titleBg then seenBg[titleBg] = true end
+
+  local nsFrame = type(frame.NineSlice) == "table" and frame.NineSlice or nil
+  if nsFrame then
+    for _, key in ipairs(NINESLICE_BORDER_KEYS) do
+      local t = nsFrame[key]
+      if type(t) == "table" and not seenBorder[t] then
+        seenBorder[t] = true
+        borders[#borders + 1] = t
+      end
+    end
+    if type(nsFrame.Center) == "table" and not seenBg[nsFrame.Center] then
+      seenBg[nsFrame.Center] = true
+      centers[#centers + 1] = { tex = nsFrame.Center, origShown = isShown(nsFrame.Center) }
+    end
+    if type(nsFrame.Bg) == "table" and not seenBg[nsFrame.Bg] then
+      seenBg[nsFrame.Bg] = true
+      centers[#centers + 1] = { tex = nsFrame.Bg, origShown = isShown(nsFrame.Bg) }
+    end
+    if type(nsFrame.GetRegions) == "function" then
+      for _, r in ipairs({ nsFrame:GetRegions() }) do
+        if isTextureObject(r) and not seenBorder[r] and not seenBg[r] then
+          local rn = type(r.GetName) == "function" and r:GetName() or ""
+          local layer = type(r.GetDrawLayer) == "function" and select(1, r:GetDrawLayer()) or nil
+          if type(rn) == "string" and rn:find("Center", 1, true) then
+            seenBg[r] = true
+            centers[#centers + 1] = { tex = r, origShown = isShown(r) }
+          elseif layer == "BACKGROUND" and isOppositeCornerAnchored(r) then
+            seenBg[r] = true
+            centers[#centers + 1] = { tex = r, origShown = isShown(r) }
+          elseif layer ~= "BACKGROUND" then
+            seenBorder[r] = true
+            borders[#borders + 1] = r
+          end
+        end
+      end
+    end
+  end
+
+  for _, key in ipairs(LEGACY_BORDER_KEYS) do
+    local t = named(key)
+    if type(t) == "table" and not seenBorder[t] and not seenBg[t] then
+      seenBorder[t] = true
+      borders[#borders + 1] = t
+    end
+  end
+
+  if type(frame.GetRegions) == "function" then
+    for _, r in ipairs({ frame:GetRegions() }) do
+      if isTextureObject(r) and not seenBg[r] and not seenBorder[r]
+          and r ~= frame.themeWindowBg and r ~= frame.themeTitleBg then
+        local layer = type(r.GetDrawLayer) == "function" and select(1, r:GetDrawLayer()) or nil
+        if layer == "BACKGROUND" then
+          local rn = type(r.GetName) == "function" and r:GetName() or ""
+          local skip = type(rn) == "string" and (
+            rn:find("Portrait", 1, true) or rn:find("Close", 1, true)
+            or rn:find("Border", 1, true) or rn:find("Corner", 1, true)
+            or rn:find("Edge", 1, true) or rn:find("Icon", 1, true)
+            or rn:find("Highlight", 1, true) or rn:find("Shadow", 1, true)
+            or rn:find("Glow", 1, true)
+          )
+          if not skip then
+            local bgMatch = type(rn) == "string" and (
+              rn:find("Bg", 1, true) or rn:find("Background", 1, true)
+              or rn:find("Center", 1, true) or rn:find("Tile", 1, true)
+              or rn:find("Streak", 1, true)
+            )
+            if bgMatch or isOppositeCornerAnchored(r) then
+              seenBg[r] = true
+              centers[#centers + 1] = { tex = r, origShown = isShown(r) }
+            end
+          end
+        end
+      end
+    end
+  end
+
+  chrome = {
+    bg = bg,
+    bgShown = isShown(bg),
+    topTile = topTile,
+    topTileShown = isShown(topTile),
+    titleBg = titleBg,
+    titleBgShown = isShown(titleBg),
+    nsFrame = nsFrame,
+    centers = centers,
+    borders = borders,
+    hasTemplateChrome = (bg ~= nil) or (topTile ~= nil) or (titleBg ~= nil) or (nsFrame ~= nil) or (#borders > 0),
+  }
+  frame._themeChrome = chrome
+  return chrome
+end
+
+function Compat.ApplyWindowTheme(frame, theme)
+  if type(frame) ~= "table" then return end
+  theme = theme or Compat.GetTheme()
+  local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local ua = Compat.GetPanelAlpha()
+  local chrome = snapshotWindowChrome(frame)
+
+  if not chrome.hasTemplateChrome and type(frame.SetBackdropColor) == "function" and type(frame.GetBackdrop) == "function" then
+    local ok, bd = pcall(frame.GetBackdrop, frame)
+    if ok and type(bd) == "table" then
+      local w = pal.window or { 0.11, 0.09, 0.06, 0.96 }
+      frame:SetBackdropColor(w[1], w[2], w[3], w[4] * ua)
+      if type(frame.SetBackdropBorderColor) == "function" then
+        if pal.frameTint then
+          frame:SetBackdropBorderColor(pal.frameTint[1], pal.frameTint[2], pal.frameTint[3], pal.frameTint[4])
+        else
+          frame:SetBackdropBorderColor(0.60, 0.48, 0.28, 1.0)
+        end
+      end
+      return
+    end
+  end
+
+  if chrome.nsFrame and type(chrome.nsFrame.Show) == "function" then
+    chrome.nsFrame:Show()
+  end
+
+  if theme == "classic" then
+    if type(frame.themeWindowBg) == "table" and type(frame.themeWindowBg.Hide) == "function" then
+      frame.themeWindowBg:Hide()
+    end
+    if type(frame.themeTitleBg) == "table" and type(frame.themeTitleBg.Hide) == "function" then
+      frame.themeTitleBg:Hide()
+    end
+    if chrome.bg and chrome.bgShown then
+      chrome.bg:Show()
+      if type(chrome.bg.SetAlpha) == "function" then chrome.bg:SetAlpha(ua) end
+    end
+    if chrome.topTile and chrome.topTileShown then
+      chrome.topTile:Show()
+      if type(chrome.topTile.SetAlpha) == "function" then chrome.topTile:SetAlpha(ua) end
+    end
+    if chrome.titleBg and chrome.titleBgShown then
+      chrome.titleBg:Show()
+      if type(chrome.titleBg.SetAlpha) == "function" then chrome.titleBg:SetAlpha(math.max(0.55, ua)) end
+    end
+    for _, entry in ipairs(chrome.centers) do
+      if entry.origShown and type(entry.tex.Show) == "function" then
+        entry.tex:Show()
+        if type(entry.tex.SetAlpha) == "function" then entry.tex:SetAlpha(ua) end
+      elseif type(entry.tex.Hide) == "function" then
+        entry.tex:Hide()
+      end
+    end
+    for _, btex in ipairs(chrome.borders) do
+      if type(btex.SetDesaturated) == "function" then pcall(btex.SetDesaturated, btex, false) end
+      if type(btex.SetVertexColor) == "function" then btex:SetVertexColor(1, 1, 1, 1) end
+    end
+  else
+    if chrome.bg and type(chrome.bg.Hide) == "function" then chrome.bg:Hide() end
+    if chrome.topTile and type(chrome.topTile.Hide) == "function" then chrome.topTile:Hide() end
+    if chrome.titleBg and type(chrome.titleBg.Hide) == "function" then chrome.titleBg:Hide() end
+    for _, entry in ipairs(chrome.centers) do
+      if type(entry.tex.Hide) == "function" then entry.tex:Hide() end
+    end
+
+    local wbg = frame.themeWindowBg
+    if type(wbg) ~= "table" then
+      wbg = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
+      wbg:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -21)
+      wbg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -2, 2)
+      frame.themeWindowBg = wbg
+    end
+    local wc = pal.window or { 0.08, 0.09, 0.13, 0.96 }
+    setSolidColor(wbg, wc[1], wc[2], wc[3], wc[4] * ua)
+    wbg:Show()
+
+    local tbg = frame.themeTitleBg
+    if type(tbg) ~= "table" then
+      tbg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
+      tbg:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -2)
+      tbg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, -2)
+      tbg:SetHeight(20)
+      frame.themeTitleBg = tbg
+    end
+    local tc = pal.titleBg or { 0.06, 0.08, 0.11, 0.98 }
+    setSolidColor(tbg, tc[1], tc[2], tc[3], math.max(0.28, tc[4] * ua))
+    tbg:Show()
+
+    local tint = pal.frameTint
+    for _, btex in ipairs(chrome.borders) do
+      if type(btex.SetDesaturated) == "function" then pcall(btex.SetDesaturated, btex, true) end
+      if tint and type(btex.SetVertexColor) == "function" then
+        btex:SetVertexColor(tint[1], tint[2], tint[3], tint[4])
       end
     end
   end
@@ -1186,75 +1621,58 @@ end
 function Compat.ApplyTheme()
   local theme = Compat.GetTheme()
   local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local ua = Compat.GetPanelAlpha()
+
   local targets = {}
   if ns.Panel and type(ns.Panel.COLOR) == "table" then targets[#targets + 1] = ns.Panel.COLOR end
   if ns.Settings and type(ns.Settings.COLOR) == "table" then targets[#targets + 1] = ns.Settings.COLOR end
   for _, tbl in ipairs(targets) do
-    local orig = COLOR_SNAPSHOTS[tbl]
-    if not orig then
-      orig = {}
-      for k, v in pairs(tbl) do
-        if type(v) == "table" then orig[k] = { v[1], v[2], v[3], v[4] } end
-      end
-      COLOR_SNAPSHOTS[tbl] = orig
-    end
+    local orig = ensureColorSnapshot(tbl)
     local src = (theme == "classic") and orig or pal.colors
     for k, vals in pairs(src) do
       local cur = tbl[k]
+      if type(cur) ~= "table" and type(vals) == "table" then
+        cur = {}
+        tbl[k] = cur
+      end
       if type(cur) == "table" and type(vals) == "table" then
-        for i = 1, 4 do
-          if vals[i] ~= nil then cur[i] = vals[i] end
+        cur[1] = vals[1]
+        cur[2] = vals[2]
+        cur[3] = vals[3]
+        local a = vals[4] ~= nil and vals[4] or 1.0
+        local floor = ALPHA_FLOORS[k]
+        if floor ~= nil then
+          a = math.max(floor, a * ua)
         end
+        cur[4] = a
       end
     end
   end
+
   if ns.Fonts and ns.Fonts.ApplyInkTheme then ns.Fonts:ApplyInkTheme() end
-  if Compat._themePanes then
-    for pane in pairs(Compat._themePanes) do
-      Compat.ApplyPaneTheme(pane, theme)
+
+  for frame in pairs(Compat._themeWindows) do
+    Compat.ApplyWindowTheme(frame, theme)
+  end
+  for pane in pairs(Compat._themePanes) do
+    Compat.ApplyPaneTheme(pane, theme)
+  end
+  local ruleCol = Compat.GetThemeColor("inkRule")
+  if type(ruleCol) == "table" then
+    for tex, mult in pairs(Compat._themeRules) do
+      setSolidColor(tex, ruleCol[1], ruleCol[2], ruleCol[3], (ruleCol[4] or 0.5) * mult)
     end
+  end
+  for frame, entry in pairs(Compat._themeBackdrops) do
+    applyBackdropEntry(frame, entry)
+  end
+  for _, fn in ipairs(Compat._themeCallbacks) do
+    pcall(fn, theme, ua)
   end
 end
 
--- Makes the OUTER window frame itself translucent in the Transparent
--- theme: a ButtonFrameTemplate's NineSlice center fill (and any backdrop
--- fallback color) is opaque, so a translucent pane over it still looks
--- solid. Hiding the center in Transparent lets the world show through;
--- borders, portrait and close button stay. Restored for other themes.
-function Compat.ApplyWindowTheme(frame, theme)
-  if type(frame) ~= "table" then return end
-  theme = theme or Compat.GetTheme()
-  if type(frame.SetBackdropColor) == "function" and type(frame.GetBackdrop) == "function" then
-    local ok, bd = pcall(frame.GetBackdrop, frame)
-    if ok and type(bd) == "table" then
-      local ua = 0.94
-      if ns.db and ns.db.panelAlpha then ua = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100)) end
-      if theme == "transparent" then
-        frame:SetBackdropColor(0.05, 0.06, 0.08, 0.30 * ua)
-      elseif theme == "modern" then
-        frame:SetBackdropColor(0.08, 0.10, 0.13, 0.95 * ua)
-      elseif theme == "midnight" then
-        frame:SetBackdropColor(0.06, 0.05, 0.13, 0.98 * ua)
-      else
-        frame:SetBackdropColor(0.11, 0.09, 0.07, 0.98 * ua)
-      end
-      return
-    end
-  end
-  local nsFrame = findNineSliceFrame(frame)
-  if type(nsFrame) == "table" and type(nsFrame.Show) == "function" then
-    nsFrame:Show()
-    if theme == "transparent" then
-      if not hideNineSliceCenter(nsFrame, true) then nsFrame:Hide() end
-    else
-      hideNineSliceCenter(nsFrame, false)
-    end
-  end
-  if type(frame.Bg) == "table" and type(frame.Bg.Hide) == "function" then
-    if theme == "transparent" then frame.Bg:Hide() else frame.Bg:Show() end
-  end
-end
-
+-- Native Blizzard Inset / NineSlice parchment panel with aspect-preserving stationery texture
+-- (no torn borders or stretching) and soft inner edge shadow vignettes.
 function Compat.CreateParchmentPane(parent)
   local pane = nil
   local hasInsetChrome = false
@@ -1282,13 +1700,28 @@ function Compat.CreateParchmentPane(parent)
           insets = { left = 3, right = 3, top = 3, bottom = 3 },
         })
         pane:SetBackdropBorderColor(0.55, 0.44, 0.28, 1.0)
+        pane._hasFallbackBackdrop = true
       end
     end
   end
 
+  -- Hide InsetFrameTemplate's default dark rock fill so warm parchment shows cleanly.
   if type(pane.Bg) == "table" and type(pane.Bg.Hide) == "function" then
     pane.Bg:Hide()
   end
+
+  -- Snapshot initial direct template textures before attaching parchment/vignettes
+  -- so non-classic themes can cleanly hide legacy inset borders and Classic restores them.
+  local tplRegions = {}
+  if type(pane.GetRegions) == "function" then
+    for _, r in ipairs({ pane:GetRegions() }) do
+      if isTextureObject(r) and r ~= pane.Bg then
+        local shown = (type(r.IsShown) ~= "function") and true or (not not r:IsShown())
+        tplRegions[#tplRegions + 1] = { tex = r, origShown = shown }
+      end
+    end
+  end
+  pane._tplRegions = tplRegions
 
   local inset = 3
   local bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -1304,7 +1737,6 @@ function Compat.CreateParchmentPane(parent)
     local du, dv = r - l, b - t
     if type(bg.SetHorizTile) == "function" then bg:SetHorizTile(false) end
     if type(bg.SetVertTile) == "function" then bg:SetVertTile(false) end
-    -- Crop strictly inside QuestBG-Parchment's ragged edges for smooth, high-res parchment
     bg:SetTexCoord(l + du * 0.10, r - du * 0.12, t + dv * 0.09, b - dv * 0.09)
   else
     bg:SetTexture("Interface\\QuestFrame\\QuestBG")
@@ -1313,7 +1745,7 @@ function Compat.CreateParchmentPane(parent)
   bg:SetVertexColor(1.00, 0.96, 0.88, 1.0)
   pane.parchment = bg
 
-  -- 1:1 native-pixel tiled fine grain overlay (eliminates both blur on wide panes and pixelation)
+  -- 1:1 native-pixel tiled fine grain overlay
   local grain = pane:CreateTexture(nil, "BACKGROUND", nil, 2)
   grain:SetPoint("TOPLEFT", pane, "TOPLEFT", inset, -inset)
   grain:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -inset, inset)
@@ -1323,6 +1755,7 @@ function Compat.CreateParchmentPane(parent)
   grain:SetVertexColor(1.00, 0.94, 0.80, 0.14)
   pane.grain = grain
 
+  -- Soft inner shadow vignettes around parchment perimeter
   local vigTop = pane:CreateTexture(nil, "BACKGROUND", nil, 3)
   vigTop:SetPoint("TOPLEFT", pane, "TOPLEFT", inset, -inset)
   vigTop:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -inset, -inset)
@@ -1352,7 +1785,6 @@ function Compat.CreateParchmentPane(parent)
   pane.vigLeft = vigLeft
   pane.vigRight = vigRight
 
-  if not Compat._themePanes then Compat._themePanes = {} end
   Compat._themePanes[pane] = true
   Compat.ApplyPaneTheme(pane)
 
