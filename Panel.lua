@@ -1073,8 +1073,89 @@ function Panel:CloseActivePopup()
   return false
 end
 
+local function isCursorBusy()
+  return (type(CursorHasItem) == "function" and CursorHasItem())
+    or (type(CursorHasSpell) == "function" and CursorHasSpell())
+    or (type(CursorHasMoney) == "function" and CursorHasMoney())
+    or (type(CursorHasMacro) == "function" and CursorHasMacro())
+end
+
+local function positionCursorBadge(badge)
+  if type(GetCursorPosition) ~= "function" then return end
+  local cx, cy = GetCursorPosition()
+  local scale = (UIParent and type(UIParent.GetEffectiveScale) == "function" and UIParent:GetEffectiveScale()) or 1
+  if scale <= 0 then scale = 1 end
+  badge:ClearAllPoints()
+  badge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (cx / scale) + 14, (cy / scale) - 14)
+end
+
+local function ensureActionCursorBadge(panel)
+  local badge = panel._cursorBadge
+  if type(badge) == "table" then return badge end
+  local f = CreateFrame("Frame", nil, UIParent)
+  f:SetSize(26, 26)
+  f:SetFrameStrata("TOOLTIP")
+  f:SetFrameLevel(100)
+  f:EnableMouse(false)
+  f.shadow = f:CreateTexture(nil, "BORDER")
+  f.shadow:SetPoint("TOPLEFT", 1.5, -1.5)
+  f.shadow:SetPoint("BOTTOMRIGHT", 1.5, -1.5)
+  f.shadow:SetTexCoord(0, 1, 0, 1)
+  f.shadow:SetVertexColor(0, 0, 0, 0.55)
+  f.icon = f:CreateTexture(nil, "ARTWORK")
+  f.icon:SetAllPoints()
+  f.icon:SetTexCoord(0, 1, 0, 1)
+  f:Hide()
+  panel._cursorBadge = f
+  return f
+end
+
+local function hideActionCursorBadge(panel)
+  local badge = panel._cursorBadge
+  if type(badge) == "table" then
+    badge:SetScript("OnUpdate", nil)
+    badge:Hide()
+  end
+end
+
+-- Borderless 26x26 transparent cutout icon beside the pointer in MKB mode
+-- (matches PadBag/PadBank's unified action-cutout style).
+function Panel:SetActionCursor(iconPath, ownerSlot)
+  if ownerSlot ~= nil then self._hoveredSlot = ownerSlot end
+  local padLike = ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
+  local blocked = padLike or isCursorBusy()
+    or (self.frame and not self.frame:IsShown())
+  if type(iconPath) ~= "string" or iconPath == "" or blocked then
+    hideActionCursorBadge(self)
+    return
+  end
+  local badge = ensureActionCursorBadge(self)
+  if self._cursorBadgeIcon ~= iconPath then
+    badge.shadow:SetTexture(iconPath)
+    badge.icon:SetTexture(iconPath)
+    self._cursorBadgeIcon = iconPath
+  end
+  positionCursorBadge(badge)
+  if not badge:IsShown() then
+    badge:Show()
+    badge:SetScript("OnUpdate", function(selfB)
+      local slot = Panel._hoveredSlot
+      if not Panel.frame or not Panel.frame:IsShown() or isCursorBusy()
+          or ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
+          or (slot and (not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()))) then
+        Panel._hoveredSlot = nil
+        Panel:SetActionCursor(nil)
+        return
+      end
+      positionCursorBadge(selfB)
+    end)
+  end
+end
+
 function Panel:SelectTab(tab)
   if tab ~= "inbox" and tab ~= "send" and tab ~= "search" and tab ~= "settings" then tab = "inbox" end
+  self._hoveredSlot = nil
+  self:SetActionCursor(nil)
   self:CloseActivePopup()
   self.activeTab = tab
   self.cleanArmedUntil = 0
@@ -1452,6 +1533,28 @@ local function buildInboxPanes(heroPane, topBar)
     if type(row.RegisterForClicks) == "function" then
       row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     end
+    row:HookScript("OnEnter", function(selfBtn)
+      local mailIdx = selfBtn.pmMailIndex
+      local icons = ns.Compat and ns.Compat.ACTION_ICONS
+      if mailIdx and icons and type(GetInboxHeaderInfo) == "function" then
+        local _, _, _, _, money, cod, _, hasItem = GetInboxHeaderInfo(mailIdx)
+        local ico = icons.read
+        if (tonumber(cod) or 0) > 0 then
+          ico = icons.read
+        elseif (tonumber(hasItem) or 0) > 0 then
+          ico = icons.take
+        elseif (tonumber(money) or 0) > 0 then
+          ico = icons.money
+        end
+        Panel:SetActionCursor(ico, selfBtn)
+      else
+        Panel:SetActionCursor(nil)
+      end
+    end)
+    row:HookScript("OnLeave", function(selfBtn)
+      if Panel._hoveredSlot == selfBtn then Panel._hoveredSlot = nil end
+      Panel:SetActionCursor(nil)
+    end)
     listBox.rows[i] = row
   end
 
@@ -2188,13 +2291,21 @@ local function buildSendPanes(leftPane, rightPane)
       if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
     end)
     s:SetScript("OnEnter", function(selfBtn)
-      if GameTooltip and ns.Send:GetAttachment(selfBtn.pmSendSlot) then
+      local hasAtt = ns.Send:GetAttachment(selfBtn.pmSendSlot)
+      if hasAtt then
+        Panel:SetActionCursor(ns.Compat.ACTION_ICONS and ns.Compat.ACTION_ICONS.detach, selfBtn)
+      else
+        Panel:SetActionCursor(nil)
+      end
+      if GameTooltip and hasAtt then
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
         pcall(GameTooltip.SetSendMailItem, GameTooltip, selfBtn.pmSendSlot)
         GameTooltip:Show()
       end
     end)
-    s:SetScript("OnLeave", function()
+    s:SetScript("OnLeave", function(selfBtn)
+      if Panel._hoveredSlot == selfBtn then Panel._hoveredSlot = nil end
+      Panel:SetActionCursor(nil)
       if GameTooltip then GameTooltip:Hide() end
     end)
     s.pmHover = attachSlotHover(s)
@@ -3089,6 +3200,8 @@ function Panel:Create()
     ns.Gamepad:SyncFramePad(f)
   end)
   f:SetScript("OnHide", function()
+    Panel._hoveredSlot = nil
+    Panel:SetActionCursor(nil)
     f.pmPadActive = false
     Panel.bagFocus = false
     if Panel.bagReturnCatcher and Panel.bagReturnCatcher:IsShown() then
@@ -3903,6 +4016,8 @@ end
 
 function Panel:Hide()
   self.cleanArmedUntil = 0
+  self._hoveredSlot = nil
+  if self.SetActionCursor then self:SetActionCursor(nil) end
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
   if self.bagFocus then self:SetBagFocus(false) end
   self:CloseActivePopup()

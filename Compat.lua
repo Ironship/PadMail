@@ -529,9 +529,20 @@ function Compat.ClassColorRGB(classToken)
   return 0.95, 0.90, 0.78
 end
 
+Compat.ACTION_ICONS = {
+  take   = "Interface\\AddOns\\PadMail\\Media\\Actions\\take.tga",
+  money  = "Interface\\AddOns\\PadMail\\Media\\Actions\\money.tga",
+  read   = "Interface\\AddOns\\PadMail\\Media\\Actions\\read.tga",
+  detach = "Interface\\AddOns\\PadMail\\Media\\Actions\\detach.tga",
+}
+
 function Compat.IconMarkup(path, size)
   size = size or 14
-  return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", tostring(path), size, size)
+  local s = tostring(path)
+  if s:find("Media\\Actions\\", 1, true) or s:find("Media/Actions/", 1, true) then
+    return string.format("|T%s:%d:%d:0:0|t", s, size, size)
+  end
+  return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", s, size, size)
 end
 
 ------------------------------------------------------------------------

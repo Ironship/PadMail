@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.9
+
+- **Borderless Cutout Action Icons on Hover (Suite Parity with PadBag & PadBank)**:
+  - Added crisp 64×64 transparent cutout icons (`Media/Actions/take.tga`, `money.tga`, `read.tga`, `detach.tga`) matching PadBag's unified style.
+  - Hovering an **Inbox** row displays the matching borderless 26×26 cutout beside the pointer (loot pouch for item attachments, gold coins for money, envelope for letters/COD); hovering a **Reader** attachment or gold button shows Take/Money, and hovering a filled **Send Mail** attachment slot shows the leather satchel (Detach to bag), with guaranteed hide on leave, drag, tab switch, Reader close, gamepad mode, and window hide.
+
 ## 0.6.8
 
 - **Themes, Transparent Chrome & Dark-Theme Readability**:

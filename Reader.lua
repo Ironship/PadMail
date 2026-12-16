@@ -241,6 +241,17 @@ function Reader:Create(parent)
       ns.Compat.PlaySound("click")
     end
   end)
+  moneyBtn:HookScript("OnEnter", function(selfBtn)
+    if ns.Panel and ns.Panel.SetActionCursor and ns.Compat and ns.Compat.ACTION_ICONS then
+      ns.Panel:SetActionCursor(ns.Compat.ACTION_ICONS.money, selfBtn)
+    end
+  end)
+  moneyBtn:HookScript("OnLeave", function(selfBtn)
+    if ns.Panel and ns.Panel.SetActionCursor then
+      if ns.Panel._hoveredSlot == selfBtn then ns.Panel._hoveredSlot = nil end
+      ns.Panel:SetActionCursor(nil)
+    end
+  end)
   moneyBtn:SetPoint("TOPLEFT", bodyBox, "BOTTOMLEFT", 0, -6)
   moneyBtn:Hide()
   self.moneyBtn = moneyBtn
@@ -303,13 +314,21 @@ function Reader:Create(parent)
       ns.Compat.PlaySound("click")
     end)
     s:SetScript("OnEnter", function(selfBtn)
+      if ns.Panel and ns.Panel.SetActionCursor and ns.Compat and ns.Compat.ACTION_ICONS and Reader.mailIndex and selfBtn.pmAttachSlot then
+        local ico = ((Reader.currentCod or 0) > 0) and ns.Compat.ACTION_ICONS.money or ns.Compat.ACTION_ICONS.take
+        ns.Panel:SetActionCursor(ico, selfBtn)
+      end
       if GameTooltip and Reader.mailIndex and selfBtn.pmAttachSlot then
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
         pcall(GameTooltip.SetInboxItem, GameTooltip, Reader.mailIndex, selfBtn.pmAttachSlot)
         GameTooltip:Show()
       end
     end)
-    s:SetScript("OnLeave", function()
+    s:SetScript("OnLeave", function(selfBtn)
+      if ns.Panel and ns.Panel.SetActionCursor then
+        if ns.Panel._hoveredSlot == selfBtn then ns.Panel._hoveredSlot = nil end
+        ns.Panel:SetActionCursor(nil)
+      end
       if GameTooltip then GameTooltip:Hide() end
     end)
     s.pmHover = attachSlotHover(s)
@@ -399,6 +418,10 @@ function Reader:Close()
   self.confirmUntil = 0
   if self.frame then self.frame:Hide() end
   if ns.Panel then
+    if ns.Panel.SetActionCursor then
+      ns.Panel._hoveredSlot = nil
+      ns.Panel:SetActionCursor(nil)
+    end
     ns.Panel:OnReaderToggled(false)
   end
 end
