@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.5
+
+- **Transparent Theme Fix (pane fills)**:
+  - The previous fix only addressed the outer window frame. The inset panes have their **own opaque NineSlice center fill**, which kept the window looking solid in the Transparent theme. Transparent now hides the NineSlice center fill of every pane and window (identified by name or by large geometry, with a whole-NineSlice fallback), restoring it for Classic/Modern/Midnight.
+
 ## 0.6.4
 
 - **Transparent Theme Is Transparent Now**:
