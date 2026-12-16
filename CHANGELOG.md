@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3
+
+- **Visual Themes (Settings → Theme)**:
+  - Added four live-switchable themes shared across the Pad suite: **Classic** (parchment, default), **Modern** (flat dark slate), **Transparent** (semi-transparent dark glass), and **Midnight** (deep navy/violet). Switching repaints panes, rows, slots, bars and section ink instantly — no `/reload` needed; the left settings pane row pitch is tightened slightly (24→22px) to fit the new row.
+
 ## 0.6.2
 
 - **Font Size Setting**:

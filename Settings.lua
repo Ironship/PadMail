@@ -28,6 +28,7 @@ local COLOR = {
   ink     = { 0.14, 0.08, 0.02, 1.00 },
   inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
+Settings.COLOR = COLOR
 
 -- Language choices come directly from ns.LOCALE_LIST (single source of truth in Locale.lua).
 
@@ -149,6 +150,10 @@ local function makeToggleRow(parent, height, isHighlight, labelKey, getVal, setV
 
   -- Intentionally no pmStepChoice: [A] toggles, while D-Pad Left/Right crosses cleanly between panes.
   row.pmRefresh = function()
+    if type(row.SetBackdropColor) == "function" then
+      row:SetBackdropColor(unpack(row.pmBaseBg))
+      row:SetBackdropBorderColor(unpack(row.pmBaseBd))
+    end
     row.label:SetText(ns.L(labelKey))
     if type(chk.SetChecked) == "function" then
       chk:SetChecked(getVal() == true)
@@ -227,6 +232,10 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn, canSte
     ns.Compat.PlaySound("click")
   end
   row.pmRefresh = function()
+    if type(row.SetBackdropColor) == "function" then
+      row:SetBackdropColor(unpack(row.pmBaseBg))
+      row:SetBackdropBorderColor(unpack(row.pmBaseBd))
+    end
     row.label:SetText(ns.L(labelKey))
     pill.text:SetText(tostring(formatFn()))
     if type(canStepFn) == "function" then
@@ -1494,7 +1503,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     picker = nil,
   }
 
-  -- LEFT PANE: Collection & Safety (8 rows) + Interface & Language (5 rows) = 13 rows fitting cleanly in 351px (24px row pitch)
+  -- LEFT PANE: Collection & Safety (8 rows) + Interface & Language (6 rows) = 14 rows fitting cleanly in 351px (22px row pitch)
   local secCol = makeSection(leftPane, ns.L("setSecCollection"))
   secCol:SetHeight(14)
   secCol:SetPoint("TOPLEFT", 0, 0)
@@ -1550,7 +1559,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 24
+    y = y - 22
     view.rows[#view.rows + 1] = r
   end
 
@@ -1596,6 +1605,16 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         return (d < 0 and cur > 75) or (d > 0 and cur < 150)
       end,
       fmt  = function() return tostring(ns.db and ns.db.fontScale or 100) .. "%" end },
+    { kind = "step", key = "setTheme",
+      step = function(d)
+        local order = (ns.Compat and ns.Compat.THEME_ORDER) or { "classic", "modern", "transparent", "midnight" }
+        local cur = (ns.db and ns.db.theme) or "classic"
+        local idx = 1
+        for i, name in ipairs(order) do if name == cur then idx = i break end end
+        idx = ((idx - 1 + d) % #order) + 1
+        ns.Set("theme", order[idx])
+      end,
+      fmt  = function() return ns.L("theme_" .. ((ns.db and ns.db.theme) or "classic")) end },
     { kind = "toggle", key = "setAlwaysShowHints",
       get = function() return ns.db and ns.db.alwaysShowHints == true end,
       set = function(v) ns.Set("alwaysShowHints", v) end },
@@ -1610,7 +1629,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 24
+    y = y - 22
     view.rows[#view.rows + 1] = r
   end
 

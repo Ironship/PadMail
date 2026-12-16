@@ -140,12 +140,38 @@ function Fonts:String(parent, layer, key)
   return fs
 end
 
+local inkStrings = {}
+
+local function inkRGB()
+  local t = ns.db and ns.db.theme
+  if t == "modern" or t == "transparent" or t == "midnight" then
+    return 0.92, 0.88, 0.78
+  end
+  return 0.14, 0.08, 0.02
+end
+
 function Fonts:Ink(parent, layer, key)
   local fs = self:String(parent, layer, key or "NormalSmall")
   if type(fs.SetShadowOffset) == "function" then fs:SetShadowOffset(0, 0) end
   if type(fs.SetShadowColor) == "function" then fs:SetShadowColor(0, 0, 0, 0) end
-  if type(fs.SetTextColor) == "function" then fs:SetTextColor(0.14, 0.08, 0.02, 1.0) end
+  if type(fs.SetTextColor) == "function" then
+    local r, g, b = inkRGB()
+    fs:SetTextColor(r, g, b, 1.0)
+  end
+  inkStrings[#inkStrings + 1] = fs
   return fs
+end
+
+-- Recolor every Ink string for the currently selected theme (called by
+-- Compat.ApplyTheme). Classic parchment keeps dark-brown ink; the flat
+-- dark themes switch section/pager labels to cream.
+function Fonts:ApplyInkTheme()
+  local r, g, b = inkRGB()
+  for _, fs in ipairs(inkStrings) do
+    if type(fs) == "table" and type(fs.SetTextColor) == "function" then
+      pcall(fs.SetTextColor, fs, r, g, b, 1.0)
+    end
+  end
 end
 
 function Fonts:ApplyTitle(frame)

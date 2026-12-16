@@ -53,9 +53,14 @@ local COLOR = {
   emptyBd = { 0.32, 0.22, 0.10, 0.42 },
   slotBg  = { 0.10, 0.07, 0.04, 1.00 },
   slotBd  = { 0.58, 0.46, 0.26, 1.00 },
+  barBg   = { 0.07, 0.05, 0.04, 0.94 },
+  barBd   = { 0.36, 0.28, 0.18, 0.95 },
+  insetBg = { 0.11, 0.08, 0.05, 0.95 },
+  insetBd = { 0.42, 0.32, 0.18, 1.00 },
   ink     = { 0.14, 0.08, 0.02, 1.00 },
   inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
+Panel.COLOR = COLOR
 
 local VALID_POINTS = {
   TOPLEFT = true, TOP = true, TOPRIGHT = true,
@@ -2781,8 +2786,8 @@ function Panel:Create()
   topBar:SetHeight(30)
   if type(topBar.SetBackdrop) == "function" then
     topBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    topBar:SetBackdropColor(0.07, 0.05, 0.04, 0.94)
-    topBar:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
+    topBar:SetBackdropColor(unpack(COLOR.barBg))
+    topBar:SetBackdropBorderColor(unpack(COLOR.barBd))
   end
   self.topBar = topBar
 
@@ -2852,8 +2857,8 @@ function Panel:Create()
   tray:SetHeight(30)
   if type(tray.SetBackdrop) == "function" then
     tray:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    tray:SetBackdropColor(0.07, 0.05, 0.04, 0.94)
-    tray:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
+    tray:SetBackdropColor(unpack(COLOR.barBg))
+    tray:SetBackdropBorderColor(unpack(COLOR.barBd))
   end
   self.tray = tray
 
@@ -3056,6 +3061,13 @@ function Panel:ApplySettings()
   if not f or not ns.db then return end
   local scale = math.max(0.75, math.min(1.35, (tonumber(ns.db.panelScale) or 100) / 100))
   f:SetScale(scale)
+  if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+  for _, chrome in ipairs({ self.topBar, self.tray }) do
+    if type(chrome) == "table" and type(chrome.SetBackdropColor) == "function" then
+      chrome:SetBackdropColor(unpack(COLOR.barBg))
+      chrome:SetBackdropBorderColor(unpack(COLOR.barBd))
+    end
+  end
 
   local alpha = math.max(0.5, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
   if self.heroOuter and self.heroOuter.parchment then self.heroOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
@@ -3084,8 +3096,8 @@ local function paintSideTab(btn, active, baseY)
     btn:SetSize(42, 38)
     btn:SetPoint("TOPRIGHT", btn:GetParent(), "TOPLEFT", 2, baseY + 1)
     if type(btn.SetBackdropColor) == "function" then
-      btn:SetBackdropColor(0.30, 0.20, 0.08, 0.98)
-      btn:SetBackdropBorderColor(0.98, 0.80, 0.26, 1.0)
+      btn:SetBackdropColor(unpack(COLOR.hotBg))
+      btn:SetBackdropBorderColor(unpack(COLOR.hotBd))
     end
     if btn.icon then
       btn.icon:SetSize(24, 24)
@@ -3096,8 +3108,8 @@ local function paintSideTab(btn, active, baseY)
     btn:SetSize(36, 36)
     btn:SetPoint("TOPRIGHT", btn:GetParent(), "TOPLEFT", 2, baseY)
     if type(btn.SetBackdropColor) == "function" then
-      btn:SetBackdropColor(0.11, 0.09, 0.07, 0.95)
-      btn:SetBackdropBorderColor(0.48, 0.38, 0.22, 0.95)
+      btn:SetBackdropColor(unpack(COLOR.rowBg))
+      btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
     end
     if btn.icon then
       btn.icon:SetSize(22, 22)

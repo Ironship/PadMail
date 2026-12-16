@@ -992,6 +992,140 @@ function Compat.CreateClearButton(parent, size, onClick)
   return btn
 end
 
+------------------------------------------------------------------------
+-- Visual themes (Settings > Theme): classic parchment, flat modern,
+-- translucent and midnight. Palettes mutate the Panel/Settings COLOR
+-- tables IN PLACE (same array identities), so widgets holding pbBaseBg
+-- references repaint with the new values on the next Refresh. Panes are
+-- registered so their flat/translucent backgrounds can be reapplied.
+------------------------------------------------------------------------
+
+Compat.THEME_ORDER = { "classic", "modern", "transparent", "midnight" }
+
+local THEME_PALETTES = {
+  classic = {
+    pane = { 1.00, 0.96, 0.88 }, paneAlpha = 1.0,
+    colors = {},
+  },
+  modern = {
+    pane = { 0.10, 0.12, 0.16 }, paneAlpha = 0.97,
+    colors = {
+      rowBg = { 0.13, 0.15, 0.19, 0.96 }, rowHov = { 0.20, 0.24, 0.31, 0.98 }, rowBd = { 0.35, 0.42, 0.52, 1.00 },
+      hotBg = { 0.16, 0.23, 0.30, 0.97 }, hotBd = { 0.45, 0.75, 0.95, 1.00 },
+      emptyBg = { 0.10, 0.12, 0.16, 0.55 }, emptyBd = { 0.30, 0.38, 0.48, 0.70 },
+      slotBg = { 0.07, 0.09, 0.12, 0.97 }, slotBd = { 0.38, 0.48, 0.60, 1.00 },
+      barBg = { 0.08, 0.10, 0.13, 0.95 }, barBd = { 0.32, 0.40, 0.50, 0.95 },
+      insetBg = { 0.11, 0.13, 0.18, 0.96 }, insetBd = { 0.35, 0.42, 0.52, 1.00 },
+      inkRule = { 0.45, 0.55, 0.68, 0.55 },
+    },
+  },
+  transparent = {
+    pane = { 0.05, 0.06, 0.08 }, paneAlpha = 0.48,
+    colors = {
+      rowBg = { 0.08, 0.09, 0.11, 0.62 }, rowHov = { 0.16, 0.18, 0.22, 0.72 }, rowBd = { 0.45, 0.50, 0.58, 0.75 },
+      hotBg = { 0.12, 0.20, 0.26, 0.72 }, hotBd = { 0.55, 0.80, 0.98, 0.90 },
+      emptyBg = { 0.06, 0.07, 0.09, 0.35 }, emptyBd = { 0.35, 0.42, 0.52, 0.50 },
+      slotBg = { 0.05, 0.06, 0.08, 0.68 }, slotBd = { 0.42, 0.52, 0.64, 0.80 },
+      barBg = { 0.05, 0.06, 0.08, 0.62 }, barBd = { 0.35, 0.42, 0.52, 0.70 },
+      insetBg = { 0.07, 0.08, 0.10, 0.66 }, insetBd = { 0.38, 0.44, 0.54, 0.80 },
+      inkRule = { 0.50, 0.58, 0.70, 0.40 },
+    },
+  },
+  midnight = {
+    pane = { 0.06, 0.05, 0.13 }, paneAlpha = 0.98,
+    colors = {
+      rowBg = { 0.11, 0.10, 0.20, 0.96 }, rowHov = { 0.18, 0.16, 0.32, 0.98 }, rowBd = { 0.42, 0.36, 0.62, 1.00 },
+      hotBg = { 0.20, 0.16, 0.34, 0.97 }, hotBd = { 0.72, 0.58, 1.00, 1.00 },
+      emptyBg = { 0.08, 0.07, 0.16, 0.55 }, emptyBd = { 0.34, 0.28, 0.54, 0.65 },
+      slotBg = { 0.06, 0.05, 0.12, 0.97 }, slotBd = { 0.46, 0.38, 0.68, 1.00 },
+      barBg = { 0.06, 0.05, 0.13, 0.95 }, barBd = { 0.38, 0.32, 0.58, 0.95 },
+      insetBg = { 0.09, 0.08, 0.18, 0.96 }, insetBd = { 0.42, 0.36, 0.62, 1.00 },
+      inkRule = { 0.48, 0.40, 0.72, 0.55 },
+    },
+  },
+}
+
+local COLOR_SNAPSHOTS = {}
+
+function Compat.GetTheme()
+  local t = ns.db and ns.db.theme
+  for _, name in ipairs(Compat.THEME_ORDER) do
+    if t == name then return t end
+  end
+  return "classic"
+end
+
+function Compat.ApplyPaneTheme(pane, theme)
+  if type(pane) ~= "table" or type(pane.parchment) ~= "table" then return end
+  theme = theme or Compat.GetTheme()
+  local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local userAlpha = 0.94
+  if ns.db and ns.db.panelAlpha then
+    userAlpha = math.max(0.5, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
+  end
+  local vigs = { pane.vigTop, pane.vigBot, pane.vigLeft, pane.vigRight }
+  if theme == "classic" then
+    if type(pane.themeBg) == "table" and type(pane.themeBg.Hide) == "function" then pane.themeBg:Hide() end
+    pane.parchment:Show()
+    pane.parchment:SetAlpha(math.max(0.80, userAlpha))
+    pane.parchment:SetVertexColor(1.00, 0.96, 0.88, 1.0)
+    if type(pane.grain) == "table" and type(pane.grain.Show) == "function" then pane.grain:Show() end
+    for _, v in ipairs(vigs) do
+      if type(v) == "table" and type(v.Show) == "function" then v:Show() end
+    end
+  else
+    pane.parchment:Hide()
+    local bg = pane.themeBg
+    if type(bg) ~= "table" then
+      bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
+      bg:SetPoint("TOPLEFT", pane, "TOPLEFT", 3, -3)
+      bg:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -3, 3)
+      bg:SetTexture("Interface\\Buttons\\WHITE8X8")
+      pane.themeBg = bg
+    end
+    local a = (pal.paneAlpha or 0.97) * userAlpha
+    bg:SetVertexColor(pal.pane[1], pal.pane[2], pal.pane[3], a)
+    bg:Show()
+    if type(pane.grain) == "table" and type(pane.grain.Hide) == "function" then pane.grain:Hide() end
+    for _, v in ipairs(vigs) do
+      if type(v) == "table" and type(v.Hide) == "function" then v:Hide() end
+    end
+  end
+end
+
+function Compat.ApplyTheme()
+  local theme = Compat.GetTheme()
+  local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local targets = {}
+  if ns.Panel and type(ns.Panel.COLOR) == "table" then targets[#targets + 1] = ns.Panel.COLOR end
+  if ns.Settings and type(ns.Settings.COLOR) == "table" then targets[#targets + 1] = ns.Settings.COLOR end
+  for _, tbl in ipairs(targets) do
+    local orig = COLOR_SNAPSHOTS[tbl]
+    if not orig then
+      orig = {}
+      for k, v in pairs(tbl) do
+        if type(v) == "table" then orig[k] = { v[1], v[2], v[3], v[4] } end
+      end
+      COLOR_SNAPSHOTS[tbl] = orig
+    end
+    local src = (theme == "classic") and orig or pal.colors
+    for k, vals in pairs(src) do
+      local cur = tbl[k]
+      if type(cur) == "table" and type(vals) == "table" then
+        for i = 1, 4 do
+          if vals[i] ~= nil then cur[i] = vals[i] end
+        end
+      end
+    end
+  end
+  if ns.Fonts and ns.Fonts.ApplyInkTheme then ns.Fonts:ApplyInkTheme() end
+  if Compat._themePanes then
+    for pane in pairs(Compat._themePanes) do
+      Compat.ApplyPaneTheme(pane, theme)
+    end
+  end
+end
+
 function Compat.CreateParchmentPane(parent)
   local pane = nil
   local hasInsetChrome = false
@@ -1088,6 +1222,10 @@ function Compat.CreateParchmentPane(parent)
   pane.vigBot = vigBot
   pane.vigLeft = vigLeft
   pane.vigRight = vigRight
+
+  if not Compat._themePanes then Compat._themePanes = {} end
+  Compat._themePanes[pane] = true
+  Compat.ApplyPaneTheme(pane)
 
   return pane
 end
