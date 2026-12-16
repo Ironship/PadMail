@@ -1058,22 +1058,47 @@ end
 -- Hide/show only the CENTER fill texture of a NineSlice frame (identified by
 -- name or by its large geometry; unnamed regions are common). Returns true
 -- when a center texture was found. Borders/corners stay visible.
+local function collectSliceTextures(frame, out, depth)
+  if type(frame) ~= "table" or depth > 2 then return end
+  if type(frame.GetRegions) == "function" then
+    for _, r in ipairs({ frame:GetRegions() }) do
+      if type(r) == "table" and type(r.IsObjectType) == "function" and r:IsObjectType("Texture") then
+        out[#out + 1] = r
+      end
+    end
+  end
+  if type(frame.GetChildren) == "function" then
+    for _, c in ipairs({ frame:GetChildren() }) do
+      collectSliceTextures(c, out, depth + 1)
+    end
+  end
+end
+
 local function hideNineSliceCenter(nsFrame, hide)
-  if type(nsFrame) ~= "table" or type(nsFrame.GetRegions) ~= "function" then return false end
+  if type(nsFrame) ~= "table" then return false end
+  local textures = {}
+  collectSliceTextures(nsFrame, textures, 0)
   local found = false
-  for _, tex in ipairs({ nsFrame:GetRegions() }) do
-    if type(tex) == "table" and type(tex.GetName) == "function" then
-      local n = tex:GetName()
-      local isCenter = (type(n) == "string" and n:find("Center", 1, true)) or false
-      if not isCenter and type(tex.GetWidth) == "function" and type(tex.GetHeight) == "function" then
-        local w = tex:GetWidth() or 0
-        local h = tex:GetHeight() or 0
-        if w > 80 and h > 80 then isCenter = true end
+  for _, tex in ipairs(textures) do
+    local n = type(tex.GetName) == "function" and tex:GetName() or nil
+    local isCenter = (type(n) == "string" and n:find("Center", 1, true)) or false
+    if not isCenter and type(tex.GetNumPoints) == "function" and type(tex.GetPoint) == "function" then
+      -- The center fill is the only slice anchored to opposite corners.
+      local hasTL, hasBR = false, false
+      for i = 1, tex:GetNumPoints() or 0 do
+        local p = tex:GetPoint(i)
+        if p == "TOPLEFT" then hasTL = true elseif p == "BOTTOMRIGHT" then hasBR = true end
       end
-      if isCenter then
-        found = true
-        if hide then tex:Hide() else tex:Show() end
-      end
+      isCenter = hasTL and hasBR
+    end
+    if not isCenter and type(tex.GetWidth) == "function" and type(tex.GetHeight) == "function" then
+      local w = tex:GetWidth() or 0
+      local h = tex:GetHeight() or 0
+      if w > 80 and h > 80 then isCenter = true end
+    end
+    if isCenter then
+      found = true
+      if hide then tex:Hide() else tex:Show() end
     end
   end
   return found
@@ -1085,13 +1110,13 @@ function Compat.ApplyPaneTheme(pane, theme)
   local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
   local userAlpha = 0.94
   if ns.db and ns.db.panelAlpha then
-    userAlpha = math.max(0.5, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
+    userAlpha = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
   end
   local vigs = { pane.vigTop, pane.vigBot, pane.vigLeft, pane.vigRight }
   if theme == "classic" then
     if type(pane.themeBg) == "table" and type(pane.themeBg.Hide) == "function" then pane.themeBg:Hide() end
     pane.parchment:Show()
-    pane.parchment:SetAlpha(math.max(0.80, userAlpha))
+    pane.parchment:SetAlpha(userAlpha)
     pane.parchment:SetVertexColor(1.00, 0.96, 0.88, 1.0)
     if type(pane.grain) == "table" and type(pane.grain.Show) == "function" then pane.grain:Show() end
     for _, v in ipairs(vigs) do
@@ -1176,14 +1201,16 @@ function Compat.ApplyWindowTheme(frame, theme)
   if type(frame.SetBackdropColor) == "function" and type(frame.GetBackdrop) == "function" then
     local ok, bd = pcall(frame.GetBackdrop, frame)
     if ok and type(bd) == "table" then
+      local ua = 0.94
+      if ns.db and ns.db.panelAlpha then ua = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100)) end
       if theme == "transparent" then
-        frame:SetBackdropColor(0.05, 0.06, 0.08, 0.30)
+        frame:SetBackdropColor(0.05, 0.06, 0.08, 0.30 * ua)
       elseif theme == "modern" then
-        frame:SetBackdropColor(0.08, 0.10, 0.13, 0.95)
+        frame:SetBackdropColor(0.08, 0.10, 0.13, 0.95 * ua)
       elseif theme == "midnight" then
-        frame:SetBackdropColor(0.06, 0.05, 0.13, 0.98)
+        frame:SetBackdropColor(0.06, 0.05, 0.13, 0.98 * ua)
       else
-        frame:SetBackdropColor(0.11, 0.09, 0.07, 0.98)
+        frame:SetBackdropColor(0.11, 0.09, 0.07, 0.98 * ua)
       end
       return
     end

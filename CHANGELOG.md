@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.6
+
+- **Panel Opacity Slider & Transparent Border Fix**:
+  - New **Panel opacity** setting (15–100%) exposes the existing `panelAlpha` value and scales pane/window alphas in every theme (previously clamped to a minimum of 50%/80%).
+  - NineSlice center detection now also walks child frames and identifies the center fill by its opposite-corner anchors, so window/pane borders survive in the Transparent theme instead of the whole NineSlice disappearing.
+
 ## 0.6.5
 
 - **Transparent Theme Fix (pane fills)**:

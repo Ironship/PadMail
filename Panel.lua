@@ -3070,10 +3070,10 @@ function Panel:ApplySettings()
     end
   end
 
-  local alpha = math.max(0.5, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
-  if self.heroOuter and self.heroOuter.parchment then self.heroOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
-  if self.leftOuter and self.leftOuter.parchment then self.leftOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
-  if self.rightOuter and self.rightOuter.parchment then self.rightOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
+  local alpha = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
+  if self.heroOuter and self.heroOuter.parchment then self.heroOuter.parchment:SetAlpha(alpha) end
+  if self.leftOuter and self.leftOuter.parchment then self.leftOuter.parchment:SetAlpha(alpha) end
+  if self.rightOuter and self.rightOuter.parchment then self.rightOuter.parchment:SetAlpha(alpha) end
 
   if ns.mailOpen and not self.showingBlizzard then
     if ns.db.enabled and ns.db.replaceBlizzard ~= false then

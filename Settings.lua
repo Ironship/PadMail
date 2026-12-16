@@ -1559,7 +1559,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 22
+    y = y - 20
     view.rows[#view.rows + 1] = r
   end
 
@@ -1615,6 +1615,13 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         ns.Set("theme", order[idx])
       end,
       fmt  = function() return ns.L("theme_" .. ((ns.db and ns.db.theme) or "classic")) end },
+    { kind = "step", key = "setPanelAlpha",
+      step = function(d) ns.Set("panelAlpha", math.max(15, math.min(100, (ns.db.panelAlpha or 94) + d * 5))) end,
+      canStep = function(d)
+        local cur = ns.db and ns.db.panelAlpha or 94
+        return (d < 0 and cur > 15) or (d > 0 and cur < 100)
+      end,
+      fmt  = function() return tostring(ns.db and ns.db.panelAlpha or 94) .. "%" end },
     { kind = "toggle", key = "setAlwaysShowHints",
       get = function() return ns.db and ns.db.alwaysShowHints == true end,
       set = function(v) ns.Set("alwaysShowHints", v) end },
@@ -1629,7 +1636,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 22
+    y = y - 20
     view.rows[#view.rows + 1] = r
   end
 
