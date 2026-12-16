@@ -1020,14 +1020,14 @@ local THEME_PALETTES = {
     },
   },
   transparent = {
-    pane = { 0.05, 0.06, 0.08 }, paneAlpha = 0.48,
+    pane = { 0.05, 0.06, 0.08 }, paneAlpha = 0.30,
     colors = {
-      rowBg = { 0.08, 0.09, 0.11, 0.62 }, rowHov = { 0.16, 0.18, 0.22, 0.72 }, rowBd = { 0.45, 0.50, 0.58, 0.75 },
-      hotBg = { 0.12, 0.20, 0.26, 0.72 }, hotBd = { 0.55, 0.80, 0.98, 0.90 },
+      rowBg = { 0.08, 0.09, 0.11, 0.48 }, rowHov = { 0.16, 0.18, 0.22, 0.58 }, rowBd = { 0.45, 0.50, 0.58, 0.75 },
+      hotBg = { 0.12, 0.20, 0.26, 0.58 }, hotBd = { 0.55, 0.80, 0.98, 0.90 },
       emptyBg = { 0.06, 0.07, 0.09, 0.35 }, emptyBd = { 0.35, 0.42, 0.52, 0.50 },
-      slotBg = { 0.05, 0.06, 0.08, 0.68 }, slotBd = { 0.42, 0.52, 0.64, 0.80 },
-      barBg = { 0.05, 0.06, 0.08, 0.62 }, barBd = { 0.35, 0.42, 0.52, 0.70 },
-      insetBg = { 0.07, 0.08, 0.10, 0.66 }, insetBd = { 0.38, 0.44, 0.54, 0.80 },
+      slotBg = { 0.05, 0.06, 0.08, 0.52 }, slotBd = { 0.42, 0.52, 0.64, 0.80 },
+      barBg = { 0.05, 0.06, 0.08, 0.45 }, barBd = { 0.35, 0.42, 0.52, 0.70 },
+      insetBg = { 0.07, 0.08, 0.10, 0.50 }, insetBd = { 0.38, 0.44, 0.54, 0.80 },
       inkRule = { 0.50, 0.58, 0.70, 0.40 },
     },
   },
@@ -1122,6 +1122,50 @@ function Compat.ApplyTheme()
   if Compat._themePanes then
     for pane in pairs(Compat._themePanes) do
       Compat.ApplyPaneTheme(pane, theme)
+    end
+  end
+end
+
+-- Makes the OUTER window frame itself translucent in the Transparent
+-- theme: a ButtonFrameTemplate's NineSlice center fill (and any backdrop
+-- fallback color) is opaque, so a translucent pane over it still looks
+-- solid. Hiding the center in Transparent lets the world show through;
+-- borders, portrait and close button stay. Restored for other themes.
+function Compat.ApplyWindowTheme(frame, theme)
+  if type(frame) ~= "table" then return end
+  theme = theme or Compat.GetTheme()
+  if type(frame.SetBackdropColor) == "function" and type(frame.GetBackdrop) == "function" then
+    local ok, bd = pcall(frame.GetBackdrop, frame)
+    if ok and type(bd) == "table" then
+      if theme == "transparent" then
+        frame:SetBackdropColor(0.05, 0.06, 0.08, 0.30)
+      elseif theme == "modern" then
+        frame:SetBackdropColor(0.08, 0.10, 0.13, 0.95)
+      elseif theme == "midnight" then
+        frame:SetBackdropColor(0.06, 0.05, 0.13, 0.98)
+      else
+        frame:SetBackdropColor(0.11, 0.09, 0.07, 0.98)
+      end
+      return
+    end
+  end
+  local nsFrame = frame.NineSlice
+  if type(nsFrame) ~= "table" and type(frame.GetChildren) == "function" then
+    for _, child in ipairs({ frame:GetChildren() }) do
+      if type(child) == "table" and type(child.GetName) == "function" then
+        local n = child:GetName()
+        if type(n) == "string" and n:find("NineSlice", 1, true) then nsFrame = child break end
+      end
+    end
+  end
+  if type(nsFrame) == "table" and type(nsFrame.GetRegions) == "function" then
+    for _, tex in ipairs({ nsFrame:GetRegions() }) do
+      if type(tex) == "table" and type(tex.GetName) == "function" then
+        local n = tex:GetName()
+        if type(n) == "string" and n:find("Center", 1, true) then
+          if theme == "transparent" then tex:Hide() else tex:Show() end
+        end
+      end
     end
   end
 end

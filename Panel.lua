@@ -3062,6 +3062,7 @@ function Panel:ApplySettings()
   local scale = math.max(0.75, math.min(1.35, (tonumber(ns.db.panelScale) or 100) / 100))
   f:SetScale(scale)
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+  if ns.Compat and ns.Compat.ApplyWindowTheme then ns.Compat.ApplyWindowTheme(self.frame) end
   for _, chrome in ipairs({ self.topBar, self.tray }) do
     if type(chrome) == "table" and type(chrome.SetBackdropColor) == "function" then
       chrome:SetBackdropColor(unpack(COLOR.barBg))

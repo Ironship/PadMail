@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.4
+
+- **Transparent Theme Is Transparent Now**:
+  - The Transparent theme now also makes the outer window frame translucent: the opaque NineSlice center fill of the main window (and standalone settings window) is hidden in this theme so the world actually shows through, and the pane/row/slot/bar alphas are lowered (pane 0.48 → 0.30). Borders, portrait and close button remain; switching back to any other theme restores the fill.
+
 ## 0.6.3
 
 - **Visual Themes (Settings → Theme)**:
