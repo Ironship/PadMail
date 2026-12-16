@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.6.1"
+ns.VERSION = "0.6.2"
 
 local DEFAULTS = {
   enabled = true,
@@ -29,6 +29,7 @@ local DEFAULTS = {
 
   -- Appearance
   panelScale = 100,         -- 75..135 (%)
+  fontScale = 100,          -- 75..150 (%) text-only size, independent of panelScale
   panelAlpha = 94,          -- 50..100 (%)
 
   -- Persistent state (preserved on ResetDefaults)
@@ -802,6 +803,8 @@ function ns.Set(key, value)
     if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   elseif key == "alwaysShowHints" then
     ns.UpdateInputHints()
+  elseif key == "fontScale" then
+    if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
   elseif key == "enabled" then
     if not value then
       if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end

@@ -1494,7 +1494,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     picker = nil,
   }
 
-  -- LEFT PANE: Collection & Safety (8 rows) + Interface & Language (4 rows) = 12 rows fitting cleanly in 351px
+  -- LEFT PANE: Collection & Safety (8 rows) + Interface & Language (5 rows) = 13 rows fitting cleanly in 351px (24px row pitch)
   local secCol = makeSection(leftPane, ns.L("setSecCollection"))
   secCol:SetHeight(14)
   secCol:SetPoint("TOPLEFT", 0, 0)
@@ -1550,7 +1550,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 26
+    y = y - 24
     view.rows[#view.rows + 1] = r
   end
 
@@ -1589,6 +1589,13 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         return (d < 0 and cur > 75) or (d > 0 and cur < 135)
       end,
       fmt  = function() return tostring(ns.db and ns.db.panelScale or 100) .. "%" end },
+    { kind = "step", key = "setFontScale",
+      step = function(d) ns.Set("fontScale", math.max(75, math.min(150, (ns.db.fontScale or 100) + d * 5))) end,
+      canStep = function(d)
+        local cur = ns.db and ns.db.fontScale or 100
+        return (d < 0 and cur > 75) or (d > 0 and cur < 150)
+      end,
+      fmt  = function() return tostring(ns.db and ns.db.fontScale or 100) .. "%" end },
     { kind = "toggle", key = "setAlwaysShowHints",
       get = function() return ns.db and ns.db.alwaysShowHints == true end,
       set = function(v) ns.Set("alwaysShowHints", v) end },
@@ -1603,7 +1610,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(leftPane, 24, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 26
+    y = y - 24
     view.rows[#view.rows + 1] = r
   end
 

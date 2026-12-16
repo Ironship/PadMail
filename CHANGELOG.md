@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.2
+
+- **Font Size Setting**:
+  - Added **Settings → Font size (75–150%)**, an independent live text-size stepper so mail text can be enlarged without scaling the whole window (Panel scale still sizes frames); left settings pane row pitch tightened to fit the new row.
+- **Blizzard UI Return Button Fix**:
+  - The **PadMail** return button now sits inside the MailFrame title bar instead of floating above the window, and hides automatically when the Blizzard mailbox closes.
+- Note: binding bag items to the action bar (Triangle/[Y]) remains a PadBag/PadBank feature — in PadMail's Send tab `[Y]` opens the recipient dropdown, and PadBag docks alongside the mailbox for `[L2]/[R2]` switching.
+
 ## 0.6.1
 
 - **Quick Attach UI & Compatibility Fixes**:

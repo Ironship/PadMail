@@ -655,22 +655,44 @@ end
 ------------------------------------------------------------------------
 
 local returnToPadMailBtn
+local returnBtnHooked = false
+local showReturnButton
 
-local function showReturnButton(shown)
-  if not shown then
+local function ensureReturnBtnHook()
+  local mail = _G.MailFrame
+  if returnBtnHooked or type(mail) ~= "table" or type(mail.HookScript) ~= "function" then return end
+  returnBtnHooked = true
+  mail:HookScript("OnShow", function()
+    if Panel.showingBlizzard then showReturnButton(true) end
+  end)
+  mail:HookScript("OnHide", function()
+    showReturnButton(false)
+  end)
+end
+
+showReturnButton = function(shown)
+  if not shown or not Panel.showingBlizzard then
     if returnToPadMailBtn then returnToPadMailBtn:Hide() end
     return
   end
-  if not returnToPadMailBtn and _G.MailFrame then
+  ensureReturnBtnHook()
+  local mail = _G.MailFrame
+  if type(mail) ~= "table" or not (type(mail.IsVisible) == "function" and mail:IsVisible()) then
+    if returnToPadMailBtn then returnToPadMailBtn:Hide() end
+    return
+  end
+  if not returnToPadMailBtn then
     returnToPadMailBtn = makeWoWButton(UIParent, 94, 24, "PadMail", function()
       Panel.showingBlizzard = false
       showReturnButton(false)
       Panel:ShowForMailbox()
     end)
     returnToPadMailBtn:SetFrameStrata("HIGH")
-    returnToPadMailBtn:SetPoint("BOTTOMRIGHT", _G.MailFrame, "TOPRIGHT", 0, 4)
   end
-  if returnToPadMailBtn then returnToPadMailBtn:Show() end
+  returnToPadMailBtn:ClearAllPoints()
+  -- Inside the MailFrame title bar (left of its close button) instead of floating above it.
+  returnToPadMailBtn:SetPoint("TOPRIGHT", mail, "TOPRIGHT", -38, -5)
+  returnToPadMailBtn:Show()
 end
 
 -- Suppresses stale tooltips owned by Blizzard's hidden MailFrame while PadMail replaces it.
@@ -761,6 +783,7 @@ function Panel:SwitchToBlizzardUI()
   self.showingBlizzard = true
   self:Hide()
   self:SuppressBlizzardMail(false)
+  ensureReturnBtnHook()
   if ns.mailOpen then showReturnButton(true) end
 end
 
@@ -3702,7 +3725,9 @@ function Panel:InstallMailHooks()
   local mail = _G.MailFrame
   if type(mail) == "table" and type(mail.HookScript) == "function" then
     mail:HookScript("OnShow", function()
-      if not ns.mailOpen and ns.db and ns.db.enabled and ns.db.autoOpen and not Panel.showingBlizzard then
+      if Panel.showingBlizzard then
+        showReturnButton(true)
+      elseif not ns.mailOpen and ns.db and ns.db.enabled and ns.db.autoOpen and not Panel.showingBlizzard then
         ns.mailOpen = true
         if ns.Engine and ns.Engine.OnMailShow then ns.Engine:OnMailShow() end
         Panel:ShowForMailbox()

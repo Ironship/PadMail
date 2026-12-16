@@ -2,7 +2,7 @@
 ## Title: PadMail
 ## Notes: Gamepad-first mailbox companion with fast batch looting, money-only, expiring mail filter, AH filter, global search, alt address book, Quick Attach rules (built-in Lockboxes + custom sending rules), and full mouse support. Type /pm for settings.
 ## Author: Ironship
-## Version: 0.6.1
+## Version: 0.6.2
 ## Category: Inventory
 ## SavedVariables: PadMailDB
 ## OptionalDeps: PadBag, PadBank, ConsolePort

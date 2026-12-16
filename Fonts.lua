@@ -84,16 +84,24 @@ local function widePath()
 end
 
 function Fonts:Update(langCode)
+  if langCode then self.langCode = langCode end
+  langCode = self.langCode
   local mode = (langCode == "plPL" or langCode == "ruRU") and "wide"
     or (SCRIPT_FONTS[langCode] and langCode or "default")
-  if self.fontMode == mode then return end
+  -- User text-only size (Settings > Font size), independent of the panel scale.
+  local userScale = 1.0
+  if ns.db and ns.db.fontScale then
+    userScale = math.max(75, math.min(150, tonumber(ns.db.fontScale) or 100)) / 100
+  end
+  if self.fontMode == mode and self.fontUserScale == userScale then return end
   self.fontMode = mode
+  self.fontUserScale = userScale
 
   local path = nil
-  local scale = 1.0
+  local scale = userScale
   if mode == "wide" then
     path = widePath()
-    scale = 1.07
+    scale = 1.07 * userScale
   elseif SCRIPT_FONTS[mode] then
     -- Only override on non-native clients when the CJK font file actually exists.
     local client = type(GetLocale) == "function" and GetLocale() or "enUS"
@@ -113,7 +121,14 @@ function Fonts:Update(langCode)
       end
     end
     if not done and origPath then
-      pcall(entry.font.SetFont, entry.font, origPath, origSize, origFlags or "")
+      local scaledDone = false
+      if userScale ~= 1.0 then
+        local ok, res = pcall(entry.font.SetFont, entry.font, origPath, math.floor((origSize or 12) * userScale + 0.5), origFlags or "")
+        scaledDone = ok and (res == true or res == 1)
+      end
+      if not scaledDone then
+        pcall(entry.font.SetFont, entry.font, origPath, origSize, origFlags or "")
+      end
     end
   end
 end
