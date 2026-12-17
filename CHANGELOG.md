@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.15
+
+- **Grey Out Unavailable Buttons Across Inbox & Send Mail**:
+  - Inbox Quick Collect buttons (*Take All*, *Money Only*, *Expiring*, *AH Mail*, *Clean Empty*) now desaturate their icons and grey out whenever their eligible count / gold total is `0` (tooltips remain available on hover).
+  - Send Mail buttons (*Send Mail*, Quick Attach rules, *Clear*, Profession tiles, and Quick Gold buttons) now grey out whenever they have no matching items, no attachments/money to clear, no recipient/content to send, or insufficient gold.
+  - Read `ns.VERSION` dynamically from `PadMail.toc` metadata.
+
 ## 0.6.14
 
 - **Bottom Labeled Inbox Action Bar**:

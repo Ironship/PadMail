@@ -1465,12 +1465,17 @@ local function makeQuickPill(parent, iconPath, shortcutKey, onClick)
     end
   end
   btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
-  btn.label:SetPoint("TOPLEFT", 4, -4)
-  btn.label:SetPoint("TOPRIGHT", -4, -4)
+  btn.label:SetPoint("TOP", btn, "TOP", 8, -4)
   btn.label:SetJustifyH("CENTER")
   btn.label:SetMaxLines(1)
   btn.label:SetWordWrap(false)
   btn.label:SetTextColor(unpack(COLOR.cream))
+
+  btn.icon = btn:CreateTexture(nil, "ARTWORK")
+  btn.icon:SetSize(14, 14)
+  btn.icon:SetPoint("RIGHT", btn.label, "LEFT", -4, 0)
+  if iconPath then btn.icon:SetTexture(iconPath) end
+  btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
   btn.value = setShadow(ns.Fonts:String(btn, "OVERLAY", "NormalSmall"))
   btn.value:SetPoint("BOTTOMLEFT", 4, 3)
@@ -1480,7 +1485,7 @@ local function makeQuickPill(parent, iconPath, shortcutKey, onClick)
   btn.value:SetWordWrap(false)
   btn.value:SetTextColor(unpack(COLOR.muted))
   btn:SetScript("OnEnter", function(selfBtn)
-    if type(selfBtn.SetBackdropColor) == "function" then
+    if not selfBtn.pmDisabled and type(selfBtn.SetBackdropColor) == "function" then
       selfBtn:SetBackdropColor(unpack(COLOR.rowHov))
       selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
     end
@@ -1508,7 +1513,10 @@ local function makeQuickPill(parent, iconPath, shortcutKey, onClick)
     end
     if GameTooltip then GameTooltip:Hide() end
   end)
-  btn:SetScript("OnClick", onClick)
+  btn:SetScript("OnClick", function(selfBtn, mouseBtn)
+    if selfBtn.pmDisabled then return end
+    if type(onClick) == "function" then onClick(selfBtn, mouseBtn) end
+  end)
   btn:HookScript("OnMouseDown", function()
     if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
   end)
@@ -2251,12 +2259,19 @@ local function buildSendPanes(leftPane, rightPane)
   ui.subjEdit = subjEdit
   subjEdit:HookScript("OnTextChanged", function()
     if not Panel._settingSubj then Panel.subjAuto = false end
+    if Panel.UpdateSendButtonStates then Panel:UpdateSendButtonStates() end
   end)
 
   local bodyBox, bodyEdit = makeEditBox(leftPane, 76, true)
   bodyBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 0, -60)
   bodyBox:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", 0, -60)
   ui.bodyEdit = bodyEdit
+  bodyEdit:HookScript("OnTextChanged", function()
+    if Panel.UpdateSendButtonStates then Panel:UpdateSendButtonStates() end
+  end)
+  toEdit:HookScript("OnTextChanged", function()
+    if Panel.UpdateSendButtonStates then Panel:UpdateSendButtonStates() end
+  end)
 
   -- Smooth keyboard compose flow: Tab / Shift+Tab cycles To -> Subject -> Body, Ctrl+Enter sends
   local function isShiftHeld() return type(IsShiftKeyDown) == "function" and IsShiftKeyDown() end
@@ -2583,6 +2598,7 @@ local function buildSendPanes(leftPane, rightPane)
       local sendPrefix = showPad and (ns.Compat.KeyGlyph("PAD3", 18) .. " ") or ""
       ui.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
     end
+    if Panel.UpdateSendButtonStates then Panel:UpdateSendButtonStates() end
   end
 
   local function syncCoinBoxesFromModel(force)
@@ -2638,11 +2654,47 @@ local function buildSendPanes(leftPane, rightPane)
     { label = "0" .. coinG,   delta = 0 },
   }
   for i, d in ipairs(goldDefs) do
-    rightPane.goldBtns[i] = makeWoWButton(rightPane, 50, 24, d.label, function()
+    local gb = makeWoWButton(rightPane, 50, 24, d.label, function()
       ns.Send:AddGold(d.delta)
       syncCoinBoxesFromModel(true)
       Panel:Refresh()
     end)
+    gb.pmDelta = d.delta
+    rightPane.goldBtns[i] = gb
+  end
+end
+
+function Panel:UpdateSendButtonStates()
+  local ui = self.sendUI
+  if ui and ui.sendBtn then
+    local toTxt = (ui.toEdit and ui.toEdit:GetText() or ""):match("^%s*(.-)%s*$") or ""
+    local subjTxt = (ui.subjEdit and ui.subjEdit:GetText() or ""):match("^%s*(.-)%s*$") or ""
+    local bodyTxt = (ui.bodyEdit and ui.bodyEdit:GetText() or ""):match("^%s*(.-)%s*$") or ""
+    local attCount = ns.Send:CountAttachments()
+    local copper = ns.Send.moneyCopper or 0
+    local hasContent = (attCount > 0) or (copper > 0) or (subjTxt ~= "") or (bodyTxt ~= "")
+    local canSend = (ns.mailOpen == true) and (toTxt ~= "") and hasContent
+    ui.sendBtn:SetEnabled(canSend)
+    ui.sendBtn:SetAlpha(canSend and 1.0 or 0.50)
+  end
+  local sr = self.sendRight
+  if sr and sr.goldBtns then
+    local copper = ns.Send.moneyCopper or 0
+    local playerMoney = (type(GetMoney) == "function" and GetMoney()) or 0
+    local maxSend = math.max(0, playerMoney - ns.Send:GetPostage())
+    for _, gb in ipairs(sr.goldBtns) do
+      local delta = gb.pmDelta or 0
+      local enabled = (ns.mailOpen == true)
+      if enabled then
+        if delta <= 0 then
+          enabled = (copper > 0)
+        elseif not ns.Send.codMode then
+          enabled = (maxSend > copper)
+        end
+      end
+      gb:SetEnabled(enabled)
+      gb:SetAlpha(enabled and 1.0 or 0.45)
+    end
   end
 end
 
@@ -3586,39 +3638,54 @@ function Panel:UpdatePromptBar()
   end
 end
 
-local function updateQuickActionPill(tiles, showPad, key, shortLabel, title, tip, valText, valColor, hot, greenActive)
+local function updateQuickActionPill(tiles, showPad, key, shortLabel, title, tip, valText, valColor, hot, greenActive, enabled)
   local t = tiles and tiles[key]
   if not t then return end
   t.pmEmpty = false
   t.pmTitle = title
   t.pmTip = tip
-  local ico = t.pmIconPath and ns.Compat.IconMarkup(t.pmIconPath, 13) or ""
-  local glyph = (showPad and t.pmShortcutKey) and (ns.Compat.KeyGlyph(t.pmShortcutKey, 14) .. " ") or ""
-  local topText = (ico ~= "" and (ico .. " ") or "") .. tostring(shortLabel or title or "")
-  t.label:SetText(topText)
-  t.label:SetTextColor(unpack((key == "clean" and hot) and COLOR.red or COLOR.cream))
+  local runningThis = ns.Engine:IsRunning() and ns.Engine.mode == key
+  local disabled = (enabled == false) and (not runningThis)
+  t.pmDisabled = disabled
+  local glyph = (showPad and t.pmShortcutKey and not disabled) and (ns.Compat.KeyGlyph(t.pmShortcutKey, 14) .. " ") or ""
+  t.label:SetText(tostring(shortLabel or title or ""))
   local subText = (key == "clean" and hot)
     and ns.L("actConfirmCleanShort", tonumber(valText) or 0)
     or (glyph .. tostring(valText or ""))
   if t.value then
     t.value:SetText(subText)
-    t.value:SetTextColor(unpack(valColor or COLOR.cream))
   end
-  local runningThis = ns.Engine:IsRunning() and ns.Engine.mode == key
-  if runningThis then
-    t.pmBaseBg, t.pmBaseBd = COLOR.rowHov, COLOR.gold
-  elseif hot then
-    t.pmBaseBg, t.pmBaseBd = (key == "clean") and COLOR.codBg or COLOR.hotBg, (key == "clean") and COLOR.codBd or COLOR.hotBd
-  elseif greenActive then
-    t.pmBaseBg, t.pmBaseBd = { 0.10, 0.24, 0.13, 0.96 }, COLOR.green
-  else
+  if disabled then
     t.pmBaseBg, t.pmBaseBd = COLOR.rowBg, COLOR.rowBd
+    if t.icon then
+      if type(t.icon.SetDesaturated) == "function" then t.icon:SetDesaturated(true) end
+      t.icon:SetVertexColor(0.55, 0.55, 0.55, 0.65)
+    end
+    t.label:SetTextColor(0.52, 0.50, 0.46, 1)
+    if t.value then t.value:SetTextColor(0.50, 0.48, 0.44, 1) end
+    t:SetAlpha(0.45)
+  else
+    if t.icon then
+      if type(t.icon.SetDesaturated) == "function" then t.icon:SetDesaturated(false) end
+      t.icon:SetVertexColor(1, 1, 1, 1)
+    end
+    t.label:SetTextColor(unpack((key == "clean" and hot) and COLOR.red or COLOR.cream))
+    if t.value then t.value:SetTextColor(unpack(valColor or COLOR.cream)) end
+    if runningThis then
+      t.pmBaseBg, t.pmBaseBd = COLOR.rowHov, COLOR.gold
+    elseif hot then
+      t.pmBaseBg, t.pmBaseBd = (key == "clean") and COLOR.codBg or COLOR.hotBg, (key == "clean") and COLOR.codBd or COLOR.hotBd
+    elseif greenActive then
+      t.pmBaseBg, t.pmBaseBd = { 0.10, 0.24, 0.13, 0.96 }, COLOR.green
+    else
+      t.pmBaseBg, t.pmBaseBd = COLOR.rowBg, COLOR.rowBd
+    end
+    t:SetAlpha(1.0)
   end
   if type(t.SetBackdropColor) == "function" then
     t:SetBackdropColor(unpack(t.pmBaseBg))
     t:SetBackdropBorderColor(unpack(t.pmBaseBd))
   end
-  t:SetAlpha(1.0)
 end
 
 function Panel:RequestRefresh()
@@ -3816,24 +3883,29 @@ function Panel:Refresh()
     ns.Reader:Refresh()
   end
 
-  -- Bottom Labeled Quick Collect Strip (5 icon + label + count/gold pills above the status tray)
+  -- Bottom Labeled Quick Collect Strip (5 icon + label + count/gold pills above the status tray; greyed out when 0)
   local tiles = self.topBar and self.topBar.tiles
   if tiles then
-    updateQuickActionPill(tiles, showPad, "all", ns.L("actTakeAllShort"), ns.L("actTakeAll"), ns.L("actTakeAllTip"),
-      tostring(s.allEligible or 0), (s.allEligible or 0) > 0 and COLOR.green or COLOR.muted, false, (s.allEligible or 0) > 0)
-    updateQuickActionPill(tiles, showPad, "money", ns.L("actTakeMoneyShort"), ns.L("actTakeMoney"), ns.L("actTakeMoneyTip"),
-      ns.Compat.FormatMoneyCompact(s.totalMoney or 0), (s.totalMoney or 0) > 0 and COLOR.gold or COLOR.muted, (s.totalMoney or 0) > 0, false)
-    updateQuickActionPill(tiles, showPad, "expiring", ns.L("actTakeExpiringShort", expDays), ns.L("actTakeExpiring", expDays), ns.L("actTakeExpiringTip", expDays),
-      tostring(s.expiring or 0), (s.expiring or 0) > 0 and COLOR.amber or COLOR.muted, (s.expiring or 0) > 0, false)
-    updateQuickActionPill(tiles, showPad, "ah", ns.L("actTakeAHShort"), ns.L("actTakeAH"), ns.L("actTakeAHTip"),
-      tostring(s.ahEligible or 0), (s.ahEligible or 0) > 0 and COLOR.green or COLOR.muted, false, false)
+    local canAll = (s.allEligible or 0) > 0
+    local canMoney = (s.totalMoney or 0) > 0
+    local canExp = (s.expiring or 0) > 0
+    local canAH = (s.ahEligible or 0) > 0
     local armed = self.cleanArmedUntil and GetTime() < self.cleanArmedUntil
+    local canClean = ((s.cleanEligible or 0) > 0) or armed
+    updateQuickActionPill(tiles, showPad, "all", ns.L("actTakeAllShort"), ns.L("actTakeAll"), ns.L("actTakeAllTip"),
+      tostring(s.allEligible or 0), canAll and COLOR.green or COLOR.muted, false, canAll, canAll)
+    updateQuickActionPill(tiles, showPad, "money", ns.L("actTakeMoneyShort"), ns.L("actTakeMoney"), ns.L("actTakeMoneyTip"),
+      ns.Compat.FormatMoneyCompact(s.totalMoney or 0), canMoney and COLOR.gold or COLOR.muted, canMoney, false, canMoney)
+    updateQuickActionPill(tiles, showPad, "expiring", ns.L("actTakeExpiringShort", expDays), ns.L("actTakeExpiring", expDays), ns.L("actTakeExpiringTip", expDays),
+      tostring(s.expiring or 0), canExp and COLOR.amber or COLOR.muted, canExp, false, canExp)
+    updateQuickActionPill(tiles, showPad, "ah", ns.L("actTakeAHShort"), ns.L("actTakeAH"), ns.L("actTakeAHTip"),
+      tostring(s.ahEligible or 0), canAH and COLOR.green or COLOR.muted, false, false, canAH)
     updateQuickActionPill(tiles, showPad, "clean",
       ns.L("actCleanEmptyShort"),
       armed and ns.L("actConfirmClean", s.cleanEligible or 0) or ns.L("actCleanEmpty"),
       ns.L("actCleanEmptyTip"),
       tostring(s.cleanEligible or 0),
-      armed and COLOR.red or ((s.cleanEligible or 0) > 0 and COLOR.cream or COLOR.muted), armed, false)
+      armed and COLOR.red or ((s.cleanEligible or 0) > 0 and COLOR.cream or COLOR.muted), armed, false, canClean)
   end
   elseif tab == "send" then
   -- Send Mail Left: Compose + 12 Live Attachment Slots
@@ -3889,6 +3961,20 @@ function Panel:Refresh()
   local sr = self.sendRight
   sr.attachHead.label:SetText(ns.L("sendAttachHeader"))
   self:ConfigureQuickAttachButtons(sr)
+  local attCount = ns.Send:CountAttachments()
+  for _, b in ipairs(sr.attachBtns or {}) do
+    local d = b.pmRule
+    if d and b:IsShown() then
+      local enabled = false
+      if d.kind == "clear" then
+        enabled = (ns.mailOpen == true) and (attCount > 0)
+      else
+        enabled = (ns.mailOpen == true) and (attCount < 12) and ns.Send:HasRuleMatch(d)
+      end
+      b:SetEnabled(enabled)
+      b:SetAlpha(enabled and 1.0 or 0.42)
+    end
+  end
   self:LayoutPanes()
   sr.profHead.label:SetText(ns.L("secSendByProf"))
   sr.goldHead.label:SetText(ns.L("sendGoldHeader"))
@@ -3897,24 +3983,28 @@ function Panel:Refresh()
     local prof = ns.PROFESSION_BY_KEY[tile.pmProfKey]
     if prof then
       local route = ns.ResolveProfessionRecipient(prof.key)
-      local active = route.recipient ~= nil
+      local hasRoute = route.recipient ~= nil
+      local hasItems = hasRoute and (ns.mailOpen == true) and (attCount < 12) and ns.Send:HasProfessionMatch(prof.key)
       if type(tile.ico.SetDesaturated) == "function" then
-        tile.ico:SetDesaturated(not active)
+        tile.ico:SetDesaturated(not hasItems)
       end
-      tile.ico:SetVertexColor(active and 1 or 0.55, active and 1 or 0.55, active and 1 or 0.55, active and 1 or 0.72)
-      if active then
+      tile.ico:SetVertexColor(hasItems and 1 or 0.55, hasItems and 1 or 0.55, hasItems and 1 or 0.55, hasItems and 1 or 0.65)
+      if hasRoute then
+        local r, g, b = ns.Compat.ClassColorRGB(route.class)
+        tile.dot:SetColorTexture(r, g, b, hasItems and 1 or 0.55)
+        tile.dot:Show()
+      else
+        tile.dot:Hide()
+      end
+      if hasItems then
         tile.pmBaseBg = COLOR.rowBg
         tile.pmBaseBd = COLOR.hotBd
-        local r, g, b = ns.Compat.ClassColorRGB(route.class)
-        tile.dot:SetColorTexture(r, g, b, 1)
-        tile.dot:Show()
         tile:SetAlpha(1.0)
       else
         tile.pmBaseBg = COLOR.rowBg
         tile.pmBaseBd = COLOR.rowBd
         tile.lbl:SetTextColor(unpack(COLOR.muted))
-        tile.dot:Hide()
-        tile:SetAlpha(0.75)
+        tile:SetAlpha(0.45)
       end
       if type(tile.SetBackdropColor) == "function" then
         tile:SetBackdropColor(unpack(tile.pmBaseBg))
@@ -3923,6 +4013,7 @@ function Panel:Refresh()
     end
   end
   updateProfBanner(self.hoveredProf)
+  self:UpdateSendButtonStates()
 
   if ui.toMenu and ui.toMenu:IsShown() then
     self:PopulateToDropdown()

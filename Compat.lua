@@ -1377,8 +1377,8 @@ function Compat.ApplyPaneTheme(pane, theme)
       pane:SetBackdropBorderColor(0.55, 0.44, 0.28, 1.0)
     end
     pane.parchment:Show()
+    pane.parchment:SetVertexColor(1.00, 0.96, 0.88, ua)
     if type(pane.parchment.SetAlpha) == "function" then pane.parchment:SetAlpha(ua) end
-    pane.parchment:SetVertexColor(1.00, 0.96, 0.88, 1.0)
     if type(pane.grain) == "table" then
       if type(pane.grain.Show) == "function" then pane.grain:Show() end
       if type(pane.grain.SetVertexColor) == "function" then

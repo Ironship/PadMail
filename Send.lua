@@ -622,6 +622,12 @@ function Send:RunSendRule(ruleOrId)
 end
 
 -- Profession tile click: auto-addresses + attaches profession materials, with safe source switching.
+function Send:HasProfessionMatch(profKey)
+  local prof = ns.PROFESSION_BY_KEY and ns.PROFESSION_BY_KEY[profKey]
+  if not prof then return false end
+  return scanBagItems(function(ctx) return itemMatchesProfession(prof, ctx.classID, ctx.subClassID) end, function() return true end)
+end
+
 -- Returns added, feedbackMessage, isWarn.
 function Send:RunProfessionTile(profKey)
   if not ns.mailOpen then return 0, ns.L("chatNeedMailbox"), true end
