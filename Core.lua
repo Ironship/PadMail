@@ -1402,6 +1402,11 @@ _G.PadMailAPI = {
   IsSendTabOpen = function()
     return ns.mailOpen == true and ns.Panel and ns.Panel.activeTab == "send" or false
   end,
+  SyncSendFrame = function()
+    if ns.mailOpen and ns.Send and ns.Send.SyncHiddenSendFrame then
+      ns.Send:SyncHiddenSendFrame(ns.Panel and ns.Panel.activeTab == "send")
+    end
+  end,
   AttachBagSlot = function(bag, slot)
     if not ns.mailOpen or not ns.Send or not ns.Send.AttachBagSlot then return false end
     return ns.Send:AttachBagSlot(bag, slot)

@@ -169,18 +169,36 @@ function Send:HookHiddenBlizzEdits()
   end
 end
 
--- Ensures Blizzard's hidden SendMailFrame is shown in the background when on our Send tab
--- so right-clicking items in bags automatically attaches them to the 12 send slots.
+function Send:FindEmptySlot()
+  for i = 1, ATTACH_MAX do
+    if not self:GetAttachment(i) then return i end
+  end
+  return nil
+end
+
+-- Ensures Blizzard's hidden SendMailFrame is shown (and MailFrame tab 2 is selected)
+-- when on our Send tab so right-clicking items in bags attaches them instead of using them.
 function Send:SyncHiddenSendFrame(active)
   if not (_G.MailFrame and _G.MailFrame:IsShown()) then return end
   self:HookHiddenBlizzEdits()
   if active then
     if _G.InboxFrame and _G.InboxFrame:IsShown() then _G.InboxFrame:Hide() end
     if _G.OpenMailFrame and _G.OpenMailFrame:IsShown() then _G.OpenMailFrame:Hide() end
+    _G.MailFrame.selectedTab = 2
+    if type(PanelTemplates_SetTab) == "function" then
+      pcall(PanelTemplates_SetTab, _G.MailFrame, 2)
+    end
     if _G.SendMailFrame and not _G.SendMailFrame:IsShown() then _G.SendMailFrame:Show() end
+    if ns.Panel and ns.Panel.blizzardSuppressed and ns.Panel.SuppressFrameMouse and _G.SendMailFrame then
+      ns.Panel:SuppressFrameMouse(_G.SendMailFrame)
+    end
     -- Clear Blizzard's hidden SendMail editboxes immediately so they never steal keyboard/pad focus!
     clearHiddenBlizzMailFocus()
   else
+    _G.MailFrame.selectedTab = 1
+    if type(PanelTemplates_SetTab) == "function" then
+      pcall(PanelTemplates_SetTab, _G.MailFrame, 1)
+    end
     if _G.SendMailFrame and _G.SendMailFrame:IsShown() then _G.SendMailFrame:Hide() end
     if _G.InboxFrame and not _G.InboxFrame:IsShown() then _G.InboxFrame:Show() end
   end
@@ -214,16 +232,9 @@ function Send:ToggleCODMode()
   ns.Compat.PlaySound("click")
 end
 
-function Send:AddGold(goldDelta)
+function Send:SetMoneyCopper(copper, silent)
   self:DisarmConfirm()
-  if goldDelta == 0 then
-    self.moneyCopper = 0
-    self:ApplyMoneyToAPI()
-    ns.Compat.PlaySound("click")
-    return
-  end
-  local deltaCopper = goldDelta * 10000
-  local target = (self.moneyCopper or 0) + deltaCopper
+  local target = math.max(0, math.floor(tonumber(copper) or 0))
   if not self.codMode then
     local playerMoney = (type(GetMoney) == "function" and GetMoney()) or 0
     local maxSend = math.max(0, playerMoney - self:GetPostage())
@@ -231,7 +242,17 @@ function Send:AddGold(goldDelta)
   end
   self.moneyCopper = math.max(0, target)
   self:ApplyMoneyToAPI()
-  ns.Compat.PlaySound("click")
+  if not silent then ns.Compat.PlaySound("click") end
+  return self.moneyCopper
+end
+
+function Send:AddGold(goldDelta)
+  if goldDelta == 0 then
+    self:SetMoneyCopper(0)
+    return
+  end
+  local deltaCopper = goldDelta * 10000
+  self:SetMoneyCopper((self.moneyCopper or 0) + deltaCopper)
 end
 
 function Send:ClickSlot(slot)
@@ -495,7 +516,12 @@ local function attachMatching(self, predicate, emptyMsg)
     if type(CursorHasItem) ~= "function" or CursorHasItem() then
       if type(ClickSendMailItemButton) == "function" then
         local before = self:CountAttachments()
-        pcall(ClickSendMailItemButton)
+        local freeSlot = self:FindEmptySlot()
+        if freeSlot then
+          pcall(ClickSendMailItemButton, freeSlot)
+        else
+          pcall(ClickSendMailItemButton)
+        end
         local after = self:CountAttachments()
         if after > before then
           added = added + (after - before)
@@ -682,7 +708,12 @@ function Send:AttachBagSlot(bag, slot)
   local attached = false
   if (type(CursorHasItem) ~= "function" or CursorHasItem()) and type(ClickSendMailItemButton) == "function" then
     local before = self:CountAttachments()
-    pcall(ClickSendMailItemButton)
+    local freeSlot = self:FindEmptySlot()
+    if freeSlot then
+      pcall(ClickSendMailItemButton, freeSlot)
+    else
+      pcall(ClickSendMailItemButton)
+    end
     local after = self:CountAttachments()
     attached = (after > before)
   end

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.10
+
+- **Manual Gold / Silver / Copper Input on Send Mail**:
+  - Added three themed numeric input boxes (Gold, Silver, Copper with Tab navigation, Enter commit, and live sync with `+1g/+10g/+50g/-1g/0g`, C.O.D./Send mode, and player balance clamping) above the Quick Gold buttons on the Send tab so exact amounts can be typed directly.
+- **Reliable Right-Click Bag Attach Sync**:
+  - `Send:SyncHiddenSendFrame` now sets `MailFrame.selectedTab = 2` (`PanelTemplates_SetTab`) and suppresses mouse on `SendMailFrame` without hiding it, and `Send:AttachBagSlot` / batch attach target the first empty slot (`FindEmptySlot`) instead of risking slot-1 swaps; exposed `PadMailAPI.SyncSendFrame()` for PadBag.
+
 ## 0.6.9
 
 - **Borderless Cutout Action Icons on Hover (Suite Parity with PadBag & PadBank)**:

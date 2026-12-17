@@ -782,6 +782,12 @@ local function restoreTreeMouse(saved)
   end
 end
 
+function Panel:SuppressFrameMouse(frame)
+  if not self.blizzardSuppressed or type(frame) ~= "table" or ns.Compat.InCombat() then return end
+  self.suppressedMouseFrames = self.suppressedMouseFrames or {}
+  disableTreeMouse(frame, self.suppressedMouseFrames)
+end
+
 function Panel:SuppressBlizzardMail(suppress)
   local mail = _G.MailFrame
   local openMail = _G.OpenMailFrame
@@ -2503,6 +2509,95 @@ local function buildSendPanes(leftPane, rightPane)
   rightPane.profBanner = banner
 
   rightPane.goldHead = makeSection(rightPane, ns.L("sendGoldHeader"))
+
+  -- Manual Gold / Silver / Copper numeric inputs (live-synced with ns.Send.moneyCopper)
+  local function makeCoinEdit(maxChars, iconPath)
+    local box, edit = makeEditBox(rightPane, 50, 24, false)
+    if type(edit.SetNumeric) == "function" then pcall(edit.SetNumeric, edit, true) end
+    edit:SetMaxLetters(maxChars)
+    edit:SetJustifyH("RIGHT")
+    edit:ClearAllPoints()
+    edit:SetPoint("TOPLEFT", 5, -2)
+    edit:SetPoint("BOTTOMRIGHT", -18, 2)
+    local ico = box:CreateTexture(nil, "OVERLAY")
+    ico:SetSize(12, 12)
+    ico:SetPoint("RIGHT", box, "RIGHT", -4, 0)
+    ico:SetTexture(iconPath)
+    box.coinIcon = ico
+    return box, edit
+  end
+
+  local gBox, gEdit = makeCoinEdit(7, "Interface\\MoneyFrame\\UI-GoldIcon")
+  local sBox, sEdit = makeCoinEdit(2, "Interface\\MoneyFrame\\UI-SilverIcon")
+  local cBox, cEdit = makeCoinEdit(2, "Interface\\MoneyFrame\\UI-CopperIcon")
+  rightPane.goldBox, rightPane.goldEdit = gBox, gEdit
+  rightPane.silverBox, rightPane.silverEdit = sBox, sEdit
+  rightPane.copperBox, rightPane.copperEdit = cBox, cEdit
+
+  local function readCoinInputs()
+    local g = tonumber(gEdit:GetText()) or 0
+    local s = math.min(99, tonumber(sEdit:GetText()) or 0)
+    local c = math.min(99, tonumber(cEdit:GetText()) or 0)
+    return g * 10000 + s * 100 + c
+  end
+
+  local function syncCoinDisplayOnly()
+    local ui = Panel.sendUI
+    if not ui then return end
+    local goldLbl = ns.Send.codMode and ns.L("sendCodLabel") or ns.L("sendGoldLabel")
+    if ui.goldDisplay then
+      ui.goldDisplay:SetText("|cffe2be68" .. goldLbl .. "|r " .. ns.Compat.FormatMoney(ns.Send.moneyCopper or 0))
+    end
+    if ui.sendBtn then
+      local showPad = ns.Compat.ShouldShowGamepadHints()
+      local sendPrefix = showPad and (ns.Compat.KeyGlyph("PAD3", 18) .. " ") or ""
+      ui.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
+    end
+  end
+
+  local function syncCoinBoxesFromModel(force)
+    if Panel._syncingMoneyInputs then return end
+    local total = math.max(0, math.floor(tonumber(ns.Send.moneyCopper) or 0))
+    local g = math.floor(total / 10000)
+    local s = math.floor((total % 10000) / 100)
+    local c = total % 100
+    Panel._syncingMoneyInputs = true
+    if force or not gEdit:HasFocus() then gEdit:SetText(g > 0 and tostring(g) or "") end
+    if force or not sEdit:HasFocus() then sEdit:SetText((s > 0 or g > 0) and tostring(s) or "") end
+    if force or not cEdit:HasFocus() then cEdit:SetText((c > 0 or s > 0 or g > 0) and tostring(c) or "") end
+    Panel._syncingMoneyInputs = false
+  end
+  Panel.SyncMoneyInputs = syncCoinBoxesFromModel
+
+  local function onCoinChanged(_, isUser)
+    if Panel._syncingMoneyInputs then return end
+    if isUser == false then return end
+    ns.Send:SetMoneyCopper(readCoinInputs(), true)
+    syncCoinDisplayOnly()
+  end
+
+  local function onCoinCommit(selfEdit)
+    ns.Send:SetMoneyCopper(readCoinInputs(), true)
+    syncCoinBoxesFromModel(true)
+    syncCoinDisplayOnly()
+    if selfEdit and type(selfEdit.ClearFocus) == "function" then selfEdit:ClearFocus() end
+  end
+
+  for _, ed in ipairs({ gEdit, sEdit, cEdit }) do
+    ed:SetScript("OnTextChanged", onCoinChanged)
+    ed:SetScript("OnEnterPressed", onCoinCommit)
+    ed:HookScript("OnEditFocusLost", function()
+      if not Panel._syncingMoneyInputs then
+        ns.Send:SetMoneyCopper(readCoinInputs(), true)
+        syncCoinBoxesFromModel(true)
+        syncCoinDisplayOnly()
+      end
+    end)
+  end
+  gEdit:SetScript("OnTabPressed", function() sEdit:SetFocus() end)
+  sEdit:SetScript("OnTabPressed", function() cEdit:SetFocus() end)
+  cEdit:SetScript("OnTabPressed", function() gEdit:SetFocus() end)
+
   rightPane.goldBtns = {}
   local coinG = "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12:0:0|t"
   local goldDefs = {
@@ -2515,6 +2610,7 @@ local function buildSendPanes(leftPane, rightPane)
   for i, d in ipairs(goldDefs) do
     rightPane.goldBtns[i] = makeWoWButton(rightPane, 50, 24, d.label, function()
       ns.Send:AddGold(d.delta)
+      syncCoinBoxesFromModel(true)
       Panel:Refresh()
     end)
   end
@@ -2819,9 +2915,23 @@ function Panel:LayoutPanes()
       b:SetSize(qW + (i == gCount and qRem or 0), 25)
       b:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", (i - 1) * (qW + gGap), 0)
     end
+    if sr.goldBox and sr.silverBox and sr.copperBox then
+      local cW = 54
+      local sW = 54
+      local gW = math.max(70, rw - sW - cW - 8)
+      sr.goldBox:ClearAllPoints()
+      sr.goldBox:SetSize(gW, 24)
+      sr.goldBox:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 29)
+      sr.silverBox:ClearAllPoints()
+      sr.silverBox:SetSize(sW, 24)
+      sr.silverBox:SetPoint("LEFT", sr.goldBox, "RIGHT", 4, 0)
+      sr.copperBox:ClearAllPoints()
+      sr.copperBox:SetSize(cW, 24)
+      sr.copperBox:SetPoint("LEFT", sr.silverBox, "RIGHT", 4, 0)
+    end
     sr.goldHead:ClearAllPoints()
-    sr.goldHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 28)
-    sr.goldHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, 28)
+    sr.goldHead:SetPoint("BOTTOMLEFT", sr, "BOTTOMLEFT", 0, 56)
+    sr.goldHead:SetPoint("BOTTOMRIGHT", sr, "BOTTOMRIGHT", 0, 56)
     return
   end
 
@@ -3713,6 +3823,7 @@ function Panel:Refresh()
 
   local goldLbl = ns.Send.codMode and ns.L("sendCodLabel") or ns.L("sendGoldLabel")
   ui.goldDisplay:SetText("|cffe2be68" .. goldLbl .. "|r " .. ns.Compat.FormatMoney(ns.Send.moneyCopper or 0))
+  if self.SyncMoneyInputs then self.SyncMoneyInputs(false) end
   local modeIcon = ns.Send.codMode
     and ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_17", 14)
     or "|TInterface\\MoneyFrame\\UI-GoldIcon:13:13:0:0|t"
