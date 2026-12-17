@@ -3526,7 +3526,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "Find item across all alts...",
     globalSearchAllHint = "Type an item name above to search across all cached incoming mail, banks, and bags.",
     globalSearchNone = "No matching items found.",
-    hintMouseSearch = "Shift+Click Link · Ctrl+F",
+    hintMouseSearch = "Shift+Click Link",
     hintUnifiedSearch = "%s Inspect   %s/%s Tab   %s Close",
   },
   plPL = {
@@ -3539,7 +3539,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "Znajdź przedmiot na serwerze...",
     globalSearchAllHint = "Wpisz nazwę przedmiotu powyżej, aby przeszukać pocztę, banki i torby.",
     globalSearchNone = "Nie znaleziono pasujących przedmiotów.",
-    hintMouseSearch = "Shift+LPM Link · Ctrl+F",
+    hintMouseSearch = "Shift+LPM Link",
     hintUnifiedSearch = "%s Podgląd   %s/%s Karta   %s Zamknij",
   },
   deDE = {
@@ -3552,7 +3552,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "Auf allen Twinks suchen...",
     globalSearchAllHint = "Gib einen Namen ein, um Posteingänge, Banken und Taschen zu durchsuchen.",
     globalSearchNone = "Keine passenden Gegenstände gefunden.",
-    hintMouseSearch = "Umschalt+Klick Link · Strg+F",
+    hintMouseSearch = "Umschalt+Klick Link",
     hintUnifiedSearch = "%s Ansehen   %s/%s Tab   %s Schließen",
   },
   frFR = {
@@ -3565,7 +3565,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "Chercher sur tous les persos...",
     globalSearchAllHint = "Saisissez un nom pour rechercher dans le courrier, les banques et les sacs.",
     globalSearchNone = "Aucun objet correspondant.",
-    hintMouseSearch = "Maj+Clic Lien · Ctrl+F",
+    hintMouseSearch = "Maj+Clic Lien",
     hintUnifiedSearch = "%s Voir   %s/%s Onglet   %s Fermer",
   },
   esES = {
@@ -3578,7 +3578,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "Buscar en todos los alters...",
     globalSearchAllHint = "Escribe un nombre para buscar en correo, bancos y bolsas.",
     globalSearchNone = "No se encontraron objetos.",
-    hintMouseSearch = "Mayús+Clic Enlace · Ctrl+F",
+    hintMouseSearch = "Mayús+Clic Enlace",
     hintUnifiedSearch = "%s Ver   %s/%s Pestaña   %s Cerrar",
   },
   ptBR = {
@@ -3591,7 +3591,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "Buscar em todos os alts...",
     globalSearchAllHint = "Digite um nome para buscar no correio, bancos e bolsas.",
     globalSearchNone = "Nenhum item encontrado.",
-    hintMouseSearch = "Shift+Clique Link · Ctrl+F",
+    hintMouseSearch = "Shift+Clique Link",
     hintUnifiedSearch = "%s Ver   %s/%s Aba   %s Fechar",
   },
   itIT = {
@@ -3604,7 +3604,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "Cerca su tutti gli alt...",
     globalSearchAllHint = "Digita un nome per cercare in posta, banche e borse.",
     globalSearchNone = "Nessun oggetto trovato.",
-    hintMouseSearch = "Maiusc+Clic Link · Ctrl+F",
+    hintMouseSearch = "Maiusc+Clic Link",
     hintUnifiedSearch = "%s Mostra   %s/%s Scheda   %s Chiudi",
   },
   ruRU = {
@@ -3617,7 +3617,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "Найти у всех персонажей...",
     globalSearchAllHint = "Введите название для поиска в почте, банках и сумках.",
     globalSearchNone = "Совпадений не найдено.",
-    hintMouseSearch = "Shift+Клик Ссылка · Ctrl+F",
+    hintMouseSearch = "Shift+Клик Ссылка",
     hintUnifiedSearch = "%s Обзор   %s/%s Вкладка   %s Закрыть",
   },
   koKR = {
@@ -3630,7 +3630,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "모든 캐릭터에서 검색...",
     globalSearchAllHint = "받은 우편, 은행, 가방에서 아이템을 검색하려면 이름을 입력하세요.",
     globalSearchNone = "일치하는 아이템이 없습니다.",
-    hintMouseSearch = "Shift+클릭 링크 · Ctrl+F",
+    hintMouseSearch = "Shift+클릭 링크",
     hintUnifiedSearch = "%s 보기   %s/%s 탭   %s 닫기",
   },
   zhCN = {
@@ -3643,7 +3643,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "跨角色搜索物品...",
     globalSearchAllHint = "输入物品名称，搜索所有角色的未领取邮件、银行与背包。",
     globalSearchNone = "未找到匹配物品。",
-    hintMouseSearch = "Shift+点击 链接 · Ctrl+F",
+    hintMouseSearch = "Shift+点击 链接",
     hintUnifiedSearch = "%s 查看   %s/%s 标签   %s 关闭",
   },
   zhTW = {
@@ -3656,7 +3656,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchPh = "跨角色搜尋物品...",
     globalSearchAllHint = "輸入物品名稱，搜尋所有角色的未領取郵件、銀行與背包。",
     globalSearchNone = "找不到符合的物品。",
-    hintMouseSearch = "Shift+點擊 連結 · Ctrl+F",
+    hintMouseSearch = "Shift+點擊 連結",
     hintUnifiedSearch = "%s 檢視   %s/%s 分頁   %s 關閉",
   },
 }

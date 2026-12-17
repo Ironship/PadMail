@@ -640,7 +640,7 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
     local txt = (edit:GetText() or ""):match("^%s*(.-)%s*$"):gsub("%s+", " ")
     if txt ~= "" and ns.IsSelfName and ns.IsSelfName(txt) then
       ns.Compat.PlaySound("warn")
-      pop.customLbl:SetText("|cffffaa44" .. ns.L("pickerSelfWarn") .. "|r")
+      pop.customLbl:SetText("|cffffaa44" .. ns.L("pickerSelfWarn", txt) .. "|r")
       return
     end
     if txt ~= "" and ns.db and not ns.db.overrideProfessionMails then
@@ -1535,10 +1535,18 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
     if not d then return end
     local subj = subjEdit:GetText() or ""
     local rawRoute = d.route or { mode = "none" }
-    if rawRoute.mode == "specific" and (type(rawRoute.specific) ~= "string" or ns.TrimSendRuleText(rawRoute.specific) == "") then
-      pop:ShowError(ns.L("qaErrNoSpecific"))
-      ns.Compat.PlaySound("warn")
-      return
+    if rawRoute.mode == "specific" then
+      local cleanTarget = type(rawRoute.specific) == "string" and ns.TrimSendRuleText(rawRoute.specific) or ""
+      if cleanTarget == "" then
+        pop:ShowError(ns.L("qaErrNoSpecific"))
+        ns.Compat.PlaySound("warn")
+        return
+      end
+      if ns.IsSelfName and ns.IsSelfName(cleanTarget) then
+        pop:ShowError(ns.L("pickerSelfWarn", cleanTarget))
+        ns.Compat.PlaySound("warn")
+        return
+      end
     end
     if d.builtin then
       local route = ns.CopySendRoute(rawRoute)
@@ -2012,10 +2020,9 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     view:OpenRuleEditor(nil, true, view.qaNewBtn)
   end)
   view.qaNewBtn:SetPoint("BOTTOMLEFT", rightPane, "BOTTOMLEFT", 0, 28)
-  view.qaCountText = setShadow(ns.Fonts:String(rightPane, "OVERLAY", "HighlightSmall"))
+  view.qaCountText = ns.Fonts:Ink(rightPane, "OVERLAY", "HighlightSmall")
   view.qaCountText:SetPoint("RIGHT", rightPane, "BOTTOMRIGHT", -2, 39)
   view.qaCountText:SetJustifyH("RIGHT")
-  view.qaCountText:SetTextColor(0.25, 0.16, 0.05)
   view.qaCountText:SetText("")
 
   view.ruleEditor = buildRuleEditor(hostFrame, rightPane, view)
@@ -2313,7 +2320,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
           local route = ns.ResolveProfessionRecipient(prof.key)
           local rawOvr = ns.GetProfessionOverride(prof.key)
           if ovrEnabled and rawOvr then
-            local hex = (route.selfOverride or (ns.IsSelfName and ns.IsSelfName(rawOvr)))
+            local hex = (route.isSelfOverride or (ns.IsSelfName and ns.IsSelfName(rawOvr)))
               and "ffaa44"
               or (route.class and ns.Compat.ClassColorHex(route.class) or "ffd966")
             r.valBox.text:SetText("|cff" .. hex .. rawOvr .. "|r")

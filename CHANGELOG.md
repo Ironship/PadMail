@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.12
+
+- **Settings, Send Mail & Button Audit Fixes**:
+  - Fixed Gold / Silver / Copper manual input creation (`makeEditBox(rightPane, 24, false)` instead of accidental multiline parchment `ScrollFrame`).
+  - Fixed Send tab attachment slots to support Right-Click detach and Drag-and-Drop (`OnReceiveDrag`), clamped `moneyCopper` when toggling from C.O.D. back to Send Money, colored send validation errors in amber (`not ok`), and cleared coin EditBox focus on combat start.
+  - Fixed live Inbox count refresh when changing `expiringDays`, `skipUnreadClean`, or clicking `Reset Defaults` (and re-scanned before arming `Clean Empty`), fixed Inbox row icon/tooltip lookup when attachment slot 1 was already looted, and fixed `pickerSelfWarn` missing name argument and Lockboxes self-mail validation.
+  - Fixed Gamepad `[B]` escape from focused EditBoxes inside `OverridePicker` and `RuleEditor`, guarded Gamepad `HandleBagsClick` when `OpenBags()` returns `false`, fixed `qaCountText` and realm search slot theming/alpha, aligned `panelAlpha` default to `95`, exposed `PadMailAPI.GetAutoOpenBags` / `SetAutoOpenBags` for two-way sync with PadBag, and removed the unimplemented `Ctrl+F` hint from Search.
+
 ## 0.6.11
 
 - **Fixed Auto-Open Bags at Mailbox with PadBag**:

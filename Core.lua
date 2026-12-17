@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.6.11"
+ns.VERSION = "0.6.12"
 
 local DEFAULTS = {
   enabled = true,
@@ -31,7 +31,7 @@ local DEFAULTS = {
   panelScale = 100,         -- 75..135 (%)
   fontScale = 100,          -- 75..150 (%) text-only size, independent of panelScale
   theme = "classic",        -- "classic" | "modern" | "transparent" | "midnight"
-  panelAlpha = 94,          -- 15..100 (%)
+  panelAlpha = 95,          -- 15..100 (%)
 
   -- Persistent state (preserved on ResetDefaults)
   window = nil,             -- standalone settings window saved position
@@ -808,6 +808,14 @@ function ns.Set(key, value)
     if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
   elseif key == "theme" or key == "panelAlpha" then
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+  elseif key == "expiringDays" or key == "skipUnreadClean" then
+    if ns.mailOpen and ns.Engine and ns.Engine.Scan then ns.Engine:Scan() end
+  elseif key == "autoOpenBags" then
+    if not ns._syncingCompanionAutoOpen and type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.SetAutoOpen) == "function" then
+      ns._syncingCompanionAutoOpen = true
+      pcall(_G.PadBagAPI.SetAutoOpen, "mail", value == true)
+      ns._syncingCompanionAutoOpen = nil
+    end
   elseif key == "enabled" then
     if not value then
       if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end
@@ -847,12 +855,20 @@ function ns.ResetDefaults()
       r.lockboxes = { route = { mode = "auto", auto = "rogue" } }
     end
   end
+  if ns.mailOpen and ns.Engine and ns.Engine.Scan then ns.Engine:Scan() end
   ns.UpdateLanguage()
   if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
+  if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.ApplyPosition then
+    ns.Panel:ApplyPosition()
+  end
+  if ns.Settings and ns.Settings.window and ns.Settings.window:IsShown() then
+    ns.Settings.window:ClearAllPoints()
+    ns.Settings.window:SetPoint("CENTER")
+  end
   if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
   if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
   ns.UpdateInputHints()
@@ -1395,6 +1411,17 @@ _G.PadMailAPI = {
   IsEnabled = function()
     ensureDB()
     return ns.db and ns.db.enabled == true and ns.db.autoOpen ~= false
+  end,
+  GetAutoOpenBags = function()
+    ensureDB()
+    return ns.db and ns.db.autoOpenBags ~= false
+  end,
+  SetAutoOpenBags = function(on)
+    ensureDB()
+    if ns._syncingCompanionAutoOpen then return end
+    ns._syncingCompanionAutoOpen = true
+    ns.Set("autoOpenBags", on == true)
+    ns._syncingCompanionAutoOpen = nil
   end,
   IsLiveOpen = function()
     return ns.mailOpen == true

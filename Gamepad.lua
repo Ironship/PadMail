@@ -135,7 +135,8 @@ local function focusedPadMailEditBox()
   local focus = GetCurrentKeyBoardFocus()
   if not focus then return nil end
   local target = Gamepad:ActiveTarget()
-  if target and isDescendantOf(focus, target) then
+  if target and (isDescendantOf(focus, target)
+      or (type(target.pmPopup) == "table" and isDescendantOf(focus, target.pmPopup))) then
     return focus
   end
   return nil

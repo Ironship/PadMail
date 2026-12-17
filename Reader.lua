@@ -634,7 +634,7 @@ function Reader:Refresh()
   self.takeBtn:SetText(ns.L("readerTakeMail"))
   self.takeBtn:SetEnabled(canTake)
   self.replyBtn:SetText(ns.L("readerReply"))
-  self.replyBtn:SetEnabled(canReply == true)
+  self.replyBtn:SetEnabled(canReply and true or false)
 
   local canDel = (type(InboxItemCanDelete) == "function" and InboxItemCanDelete(self.mailIndex)) and true or false
   local canAct = (not canDel) or (money == 0 and hasItem == 0 and cod == 0)

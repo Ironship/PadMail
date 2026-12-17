@@ -518,6 +518,18 @@ local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onC
   btn.pmHideFocusGlyph = true
   btn.pmShowArrow = true
 
+local function firstInboxAttachment(mailIdx)
+  if type(GetInboxItem) ~= "function" then return nil, nil, nil end
+  local maxAtt = ATTACHMENTS_MAX_RECEIVE or 16
+  for slot = 1, maxAtt do
+    local name, _, tex, cnt = GetInboxItem(mailIdx, slot)
+    if name or tex then
+      return slot, tex, cnt
+    end
+  end
+  return nil, nil, nil
+end
+
   btn:SetScript("OnEnter", function(self)
     if self.pmEmpty then return end
     if type(self.SetBackdropColor) == "function" then
@@ -535,7 +547,8 @@ local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onC
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       local _, _, sender, subject, money, cod, _, hasItem = GetInboxHeaderInfo(self.pmMailIndex)
       if (tonumber(hasItem) or 0) > 0 then
-        local ok = pcall(GameTooltip.SetInboxItem, GameTooltip, self.pmMailIndex, 1)
+        local firstSlot = firstInboxAttachment(self.pmMailIndex) or 1
+        local ok = pcall(GameTooltip.SetInboxItem, GameTooltip, self.pmMailIndex, firstSlot)
         if not ok then
           GameTooltip:SetText(tostring(subject or sender or "Mail"), 1, 0.82, 0)
         end
@@ -1023,7 +1036,7 @@ function Panel:SubmitSendMail()
   local subj = self.sendUI.subjEdit:GetText()
   local body = self.sendUI.bodyEdit:GetText()
   local ok, msg = ns.Send:Submit(target, subj, body)
-  self:SetSendFeedback(msg, false)
+  self:SetSendFeedback(msg, not ok)
   self:Refresh()
   return ok
 end
@@ -1042,6 +1055,7 @@ function Panel:HandleCleanClick()
     ns.Engine:Stop(true)
     return
   end
+  if ns.mailOpen and ns.Engine and ns.Engine.Scan then ns.Engine:Scan() end
   local count = ns.Engine.stats and ns.Engine.stats.cleanEligible or 0
   if count <= 0 then
     ns.Engine.statusText = ns.L("statusNothingClean")
@@ -1333,8 +1347,9 @@ end
 function Panel:HandleBagsClick()
   if ns.Compat.IsGamepadMode() then
     if not ns.Compat.IsAnyBagOpen() then
-      ns.Compat.OpenBags()
-      self:SetBagFocus(true)
+      if ns.Compat.OpenBags() then
+        self:SetBagFocus(true)
+      end
     else
       self:SetBagFocus(not self.bagFocus)
     end
@@ -2289,7 +2304,14 @@ local function buildSendPanes(leftPane, rightPane)
     s.count:SetPoint("BOTTOMRIGHT", -3, 2)
     s.pmHideFocusGlyph = true
     s.pmSendSlot = i
+    if type(s.RegisterForClicks) == "function" then
+      s:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    end
     s:SetScript("OnClick", function(selfBtn)
+      ns.Send:ClickSlot(selfBtn.pmSendSlot)
+      Panel:Refresh()
+    end)
+    s:SetScript("OnReceiveDrag", function(selfBtn)
       ns.Send:ClickSlot(selfBtn.pmSendSlot)
       Panel:Refresh()
     end)
@@ -2512,7 +2534,7 @@ local function buildSendPanes(leftPane, rightPane)
 
   -- Manual Gold / Silver / Copper numeric inputs (live-synced with ns.Send.moneyCopper)
   local function makeCoinEdit(maxChars, iconPath)
-    local box, edit = makeEditBox(rightPane, 50, 24, false)
+    local box, edit = makeEditBox(rightPane, 24, false)
     if type(edit.SetNumeric) == "function" then pcall(edit.SetNumeric, edit, true) end
     edit:SetMaxLetters(maxChars)
     edit:SetJustifyH("RIGHT")
@@ -2684,6 +2706,9 @@ local function buildSearchPanes(leftPane, rightPane)
       s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
       s:SetBackdropColor(unpack(COLOR.slotBg))
       s:SetBackdropBorderColor(unpack(COLOR.slotBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
+      end
     end
     s.icon = s:CreateTexture(nil, "ARTWORK")
     s.icon:SetPoint("TOPLEFT", 2, -2)
@@ -3689,7 +3714,15 @@ function Panel:Refresh()
       local iconTex = pkgIcon or (money > 0 and "Interface\\Icons\\INV_Misc_Coin_02") or statIcon or "Interface\\Icons\\INV_Letter_15"
       local stackStr = ""
       if hasItem > 0 and type(GetInboxItem) == "function" then
-        local _, _, tex, cnt = GetInboxItem(mailIdx, 1)
+        local _, tex, cnt
+        local maxAtt = ATTACHMENTS_MAX_RECEIVE or 16
+        for attSlot = 1, maxAtt do
+          local attName, _, attTex, attCnt = GetInboxItem(mailIdx, attSlot)
+          if attName or attTex then
+            tex, cnt = attTex, attCnt
+            break
+          end
+        end
         if tex then iconTex = tex end
         if hasItem > 1 then stackStr = "+" .. hasItem
         elseif tonumber(cnt) and cnt > 1 then stackStr = tostring(cnt) end
@@ -4109,6 +4142,7 @@ function Panel:OnCombatChanged(inCombat)
     if type(GetCurrentKeyBoardFocus) == "function" then
       local focus = GetCurrentKeyBoardFocus()
       if focus and ((self.sendUI and (focus == self.sendUI.toEdit or focus == self.sendUI.subjEdit or focus == self.sendUI.bodyEdit))
+          or (self.sendRight and (focus == self.sendRight.goldEdit or focus == self.sendRight.silverEdit or focus == self.sendRight.copperEdit))
           or (self.searchUI and focus == self.searchUI.searchEdit)) then
         if type(focus.ClearFocus) == "function" then pcall(focus.ClearFocus, focus) end
       end

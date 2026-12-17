@@ -227,8 +227,7 @@ end
 
 function Send:ToggleCODMode()
   self.codMode = not self.codMode
-  self:DisarmConfirm()
-  self:ApplyMoneyToAPI()
+  self:SetMoneyCopper(self.moneyCopper or 0, true)
   ns.Compat.PlaySound("click")
 end
 
