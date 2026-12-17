@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.11
+
+- **Fixed Auto-Open Bags at Mailbox with PadBag**:
+  - Removed the `IsBagOpen(0)` fallback from `Compat.IsAnyBagOpen()` and added explicit `PadBagAPI.IsReplacing()` / `IsEnabled()` handling: when PadBag reparents Blizzard's bag frames into its hidden host (`PadBagHiddenBlizzHost`), Blizzard's `MailFrame` calling `OpenAllBags` made `IsBagOpen(0)` return `true` even though PadBag was closed, preventing `Auto-open bags at mailbox` from opening PadBag (and misaligning docking and Gamepad Bags focus).
+  - Checked `ContainerFrameCombinedBags` and `ContainerFrame1..6` via `:IsVisible()` so PadMail also handles Blizzard UI fallback and third-party bag addons cleanly without false positives.
+
 ## 0.6.10
 
 - **Manual Gold / Silver / Copper Input on Send Mail**:

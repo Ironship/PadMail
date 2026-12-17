@@ -339,12 +339,30 @@ local function isFrameVisible(f)
   return type(f) == "table" and ((f.IsVisible and f:IsVisible()) or (not f.IsVisible and f.IsShown and f:IsShown())) == true
 end
 
+local function isPadBagActive()
+  local api = _G.PadBagAPI
+  if type(api) ~= "table" then return false end
+  if type(api.IsReplacing) == "function" then
+    local ok, active = pcall(api.IsReplacing)
+    return ok and active == true
+  end
+  if type(api.IsEnabled) == "function" then
+    local ok, enabled = pcall(api.IsEnabled)
+    return ok and enabled == true
+  end
+  return type(api.Open) == "function"
+end
+
 function Compat.IsAnyBagOpen()
   if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown() then
     return true
   end
-  -- Baganator reparents Blizzard's ContainerFrameCombinedBags into a hidden parent, so
-  -- IsBagOpen(0) and ContainerFrameCombinedBags:IsShown() stay true even when Baganator is closed!
+  -- PadBag and Baganator reparent Blizzard's ContainerFrameCombinedBags / ContainerFrame1..6
+  -- into a hidden host frame, so Blizzard's MailFrame calling OpenAllBags marks IsBagOpen(0)
+  -- and :IsShown() true even while the player's bags are actually closed.
+  if isPadBagActive() then
+    return false
+  end
   if type(_G.Baganator) == "table" then
     for _, f in ipairs(findAddonBagFrames()) do
       if isFrameVisible(f) then return true end
@@ -352,22 +370,23 @@ function Compat.IsAnyBagOpen()
     return false
   end
 
-  if isFrameVisible(_G.ContainerFrameCombinedBags) or isFrameVisible(_G.ContainerFrame1) then
+  if isFrameVisible(_G.ContainerFrameCombinedBags) then
     return true
+  end
+  for i = 1, 6 do
+    if isFrameVisible(_G["ContainerFrame" .. i]) then
+      return true
+    end
   end
   for _, f in ipairs(findAddonBagFrames()) do
     if isFrameVisible(f) then return true end
-  end
-  if type(IsBagOpen) == "function" then
-    local ok, open = pcall(IsBagOpen, 0)
-    if ok and open then return true end
   end
   return false
 end
 
 function Compat.OpenBags()
   if Compat.InCombat() or Compat.IsAnyBagOpen() then return false end
-  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.Open) == "function" then
+  if isPadBagActive() and type(_G.PadBagAPI.Open) == "function" then
     pcall(_G.PadBagAPI.Open, true)
     return Compat.IsAnyBagOpen()
   end
@@ -410,7 +429,9 @@ end
 
 function Compat.ToggleBags()
   if Compat.InCombat() then return end
-  if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.Toggle) == "function" then
+  if (type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
+      and type(_G.PadBagAPI.Toggle) == "function")
+      or (isPadBagActive() and type(_G.PadBagAPI.Toggle) == "function") then
     pcall(_G.PadBagAPI.Toggle)
     return
   end
