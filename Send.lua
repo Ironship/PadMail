@@ -179,6 +179,9 @@ end
 -- Ensures Blizzard's hidden SendMailFrame is shown (and MailFrame tab 2 is selected)
 -- when on our Send tab so right-clicking items in bags attaches them instead of using them.
 function Send:SyncHiddenSendFrame(active)
+  if not active and type(SetSendMailShowing) == "function" then
+    pcall(SetSendMailShowing, false)
+  end
   if not (_G.MailFrame and _G.MailFrame:IsShown()) then return end
   self:HookHiddenBlizzEdits()
   if active then
@@ -189,6 +192,9 @@ function Send:SyncHiddenSendFrame(active)
       pcall(PanelTemplates_SetTab, _G.MailFrame, 2)
     end
     if _G.SendMailFrame and not _G.SendMailFrame:IsShown() then _G.SendMailFrame:Show() end
+    if type(SetSendMailShowing) == "function" then
+      pcall(SetSendMailShowing, true)
+    end
     if ns.Panel and ns.Panel.blizzardSuppressed and ns.Panel.SuppressFrameMouse and _G.SendMailFrame then
       ns.Panel:SuppressFrameMouse(_G.SendMailFrame)
     end
@@ -694,7 +700,14 @@ function Send:AttachBagSlot(bag, slot)
     return false
   end
   local itemID, _, _, locked, isBound = ns.Compat.GetBagItemInfo(bag, slot)
-  if not itemID or locked or isBagItemBound(bag, slot, isBound) then
+  if not itemID or locked then
+    return false
+  end
+  if isBagItemBound(bag, slot, isBound) then
+    ns.Compat.PlaySound("warn")
+    if _G.UIErrorsFrame and type(_G.UIErrorsFrame.AddMessage) == "function" and type(_G.ERR_MAIL_BOUND_ITEM) == "string" then
+      pcall(_G.UIErrorsFrame.AddMessage, _G.UIErrorsFrame, _G.ERR_MAIL_BOUND_ITEM, 1.0, 0.1, 0.1)
+    end
     return false
   end
   if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab ~= "send" then
@@ -842,6 +855,9 @@ function Send:OnSendSuccess()
 end
 
 function Send:OnMailClosed()
+  if type(SetSendMailShowing) == "function" then
+    pcall(SetSendMailShowing, false)
+  end
   self:ResetState()
 end
 

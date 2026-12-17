@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.13
+
+- **Fixed Native Right-Click Bag Attach (`SetSendMailShowing`)**:
+  - `Send:SyncHiddenSendFrame` now calls WoW's `SetSendMailShowing(true/false)` (and `Send:OnMailClosed` resets `SetSendMailShowing(false)`), so WoW's client-side `UseContainerItem` recognizes Send Mail mode when PadMail's Send tab is open instead of trying to equip gear or consume scrolls/potions.
+  - `PadMailAPI.IsSendTabOpen()` now verifies that PadMail's panel frame is actually shown, and `Send:AttachBagSlot` plays the warn sound and displays `ERR_MAIL_BOUND_ITEM` when attempting to attach a soulbound item.
+
 ## 0.6.12
 
 - **Settings, Send Mail & Button Audit Fixes**:

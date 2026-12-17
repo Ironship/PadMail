@@ -1427,7 +1427,7 @@ _G.PadMailAPI = {
     return ns.mailOpen == true
   end,
   IsSendTabOpen = function()
-    return ns.mailOpen == true and ns.Panel and ns.Panel.activeTab == "send" or false
+    return ns.mailOpen == true and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() == true and ns.Panel.activeTab == "send" or false
   end,
   SyncSendFrame = function()
     if ns.mailOpen and ns.Send and ns.Send.SyncHiddenSendFrame then
