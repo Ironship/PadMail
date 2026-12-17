@@ -1450,7 +1450,7 @@ end
 local function makeQuickPill(parent, iconPath, shortcutKey, onClick)
   local okB, btn = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
   if not okB or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
-  btn:SetHeight(24)
+  btn:SetHeight(36)
   btn.pmBaseBg = COLOR.rowBg
   btn.pmBaseBd = COLOR.rowBd
   btn.pmIconPath = iconPath
@@ -1465,12 +1465,20 @@ local function makeQuickPill(parent, iconPath, shortcutKey, onClick)
     end
   end
   btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
-  btn.label:SetPoint("LEFT", 4, 0)
-  btn.label:SetPoint("RIGHT", -4, 0)
+  btn.label:SetPoint("TOPLEFT", 4, -4)
+  btn.label:SetPoint("TOPRIGHT", -4, -4)
   btn.label:SetJustifyH("CENTER")
   btn.label:SetMaxLines(1)
   btn.label:SetWordWrap(false)
   btn.label:SetTextColor(unpack(COLOR.cream))
+
+  btn.value = setShadow(ns.Fonts:String(btn, "OVERLAY", "NormalSmall"))
+  btn.value:SetPoint("BOTTOMLEFT", 4, 3)
+  btn.value:SetPoint("BOTTOMRIGHT", -4, 3)
+  btn.value:SetJustifyH("CENTER")
+  btn.value:SetMaxLines(1)
+  btn.value:SetWordWrap(false)
+  btn.value:SetTextColor(unpack(COLOR.muted))
   btn:SetScript("OnEnter", function(selfBtn)
     if type(selfBtn.SetBackdropColor) == "function" then
       selfBtn:SetBackdropColor(unpack(COLOR.rowHov))
@@ -1632,7 +1640,7 @@ local function buildInboxPanes(heroPane, topBar)
   -- Inline Mail Reader inside the exact same Full-Width Pane
   ns.Reader:Create(heroPane)
 
-  -- TOP ACTION BAR: 5 compact horizontal Quick Collect icon+count pills beside the portrait!
+  -- BOTTOM ACTION BAR: 5 labeled Quick Collect buttons (icon + label + count/gold) above the status tray!
   topBar.tiles = {}
   local defs = {
     { key = "all",      icon = "Interface\\Icons\\INV_Misc_Bag_08",         shortcut = "PAD3", fn = function() ns.Engine:Start("all") end },
@@ -2828,9 +2836,9 @@ function Panel:LayoutPanes()
   local tab = self.activeTab or "inbox"
 
   if tab == "inbox" then
-    -- 1. Top Quick Collect strip: 5 equal compact horizontal pills beside portrait
+    -- 1. Bottom Quick Collect strip: 5 equal labeled buttons above the status tray
     if self.topBar and self.topBar.tiles then
-      local tbW = tonumber(self.topBar:GetWidth()) or (WIN_WIDTH - 68)
+      local tbW = tonumber(self.topBar:GetWidth()) or (WIN_WIDTH - 20)
       local padX = 4
       local gap = 4
       local n = #self.topBar.tiles
@@ -2839,7 +2847,7 @@ function Panel:LayoutPanes()
       local pRem = avail - pW * n
       for i, t in ipairs(self.topBar.tiles) do
         t:ClearAllPoints()
-        t:SetSize(pW + (i == n and pRem or 0), 24)
+        t:SetSize(pW + (i == n and pRem or 0), 36)
         t:SetPoint("LEFT", self.topBar, "LEFT", padX + (i - 1) * (pW + gap), 0)
       end
     end
@@ -3076,12 +3084,12 @@ function Panel:Create()
   end
   self.focusGlow = glow
 
-  -- Top compact action strip beside portrait (Inbox Quick Collect pills — stats live at the bottom!)
+  -- Bottom labeled Quick Collect action bar (Inbox tab, directly above the unified status tray)
   local okTop, topBar = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
   if not okTop or type(topBar) ~= "table" then topBar = CreateFrame("Frame", nil, f) end
-  topBar:SetPoint("TOPLEFT", f, "TOPLEFT", 58, -29)
-  topBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -29)
-  topBar:SetHeight(30)
+  topBar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 44)
+  topBar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 44)
+  topBar:SetHeight(44)
   if type(topBar.SetBackdrop) == "function" then
     topBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     topBar:SetBackdropColor(unpack(COLOR.barBg))
@@ -3104,10 +3112,10 @@ function Panel:Create()
     return c
   end
 
-  -- Full-width hero parchment pane (Inbox) + Dual parchment panes (Send / Settings)
+  -- Full-width hero parchment pane (Inbox, above the bottom Quick Collect bar) + Dual parchment panes (Send / Settings)
   local heroOuter = makeParchmentPane(f)
   heroOuter:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -64)
-  heroOuter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 44)
+  heroOuter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 94)
   self.heroOuter = heroOuter
 
   local inboxHero = makeInner(heroOuter, false)
@@ -3578,17 +3586,24 @@ function Panel:UpdatePromptBar()
   end
 end
 
-local function updateQuickActionPill(tiles, showPad, key, title, tip, valText, valColor, hot, greenActive)
+local function updateQuickActionPill(tiles, showPad, key, shortLabel, title, tip, valText, valColor, hot, greenActive)
   local t = tiles and tiles[key]
   if not t then return end
   t.pmEmpty = false
   t.pmTitle = title
   t.pmTip = tip
-  local ico = t.pmIconPath and ns.Compat.IconMarkup(t.pmIconPath, 14) or ""
-  local glyph = (showPad and t.pmShortcutKey) and (" " .. ns.Compat.KeyGlyph(t.pmShortcutKey, 15)) or ""
-  local shortLbl = (key == "clean" and hot) and (ns.L("actConfirmClean", valText)) or ((valText and valText ~= "") and (ico .. " " .. valText .. glyph) or (ico .. glyph))
-  t.label:SetText(shortLbl)
-  t.label:SetTextColor(unpack(valColor or COLOR.cream))
+  local ico = t.pmIconPath and ns.Compat.IconMarkup(t.pmIconPath, 13) or ""
+  local glyph = (showPad and t.pmShortcutKey) and (ns.Compat.KeyGlyph(t.pmShortcutKey, 14) .. " ") or ""
+  local topText = (ico ~= "" and (ico .. " ") or "") .. tostring(shortLabel or title or "")
+  t.label:SetText(topText)
+  t.label:SetTextColor(unpack((key == "clean" and hot) and COLOR.red or COLOR.cream))
+  local subText = (key == "clean" and hot)
+    and ns.L("actConfirmCleanShort", tonumber(valText) or 0)
+    or (glyph .. tostring(valText or ""))
+  if t.value then
+    t.value:SetText(subText)
+    t.value:SetTextColor(unpack(valColor or COLOR.cream))
+  end
   local runningThis = ns.Engine:IsRunning() and ns.Engine.mode == key
   if runningThis then
     t.pmBaseBg, t.pmBaseBd = COLOR.rowHov, COLOR.gold
@@ -3801,19 +3816,20 @@ function Panel:Refresh()
     ns.Reader:Refresh()
   end
 
-  -- Top Compact Quick Collect Strip (5 icon+count pills beside the portrait)
+  -- Bottom Labeled Quick Collect Strip (5 icon + label + count/gold pills above the status tray)
   local tiles = self.topBar and self.topBar.tiles
   if tiles then
-    updateQuickActionPill(tiles, showPad, "all", ns.L("actTakeAll"), ns.L("actTakeAllTip"),
+    updateQuickActionPill(tiles, showPad, "all", ns.L("actTakeAllShort"), ns.L("actTakeAll"), ns.L("actTakeAllTip"),
       tostring(s.allEligible or 0), (s.allEligible or 0) > 0 and COLOR.green or COLOR.muted, false, (s.allEligible or 0) > 0)
-    updateQuickActionPill(tiles, showPad, "money", ns.L("actTakeMoney"), ns.L("actTakeMoneyTip"),
+    updateQuickActionPill(tiles, showPad, "money", ns.L("actTakeMoneyShort"), ns.L("actTakeMoney"), ns.L("actTakeMoneyTip"),
       ns.Compat.FormatMoneyCompact(s.totalMoney or 0), (s.totalMoney or 0) > 0 and COLOR.gold or COLOR.muted, (s.totalMoney or 0) > 0, false)
-    updateQuickActionPill(tiles, showPad, "expiring", ns.L("actTakeExpiring", expDays), ns.L("actTakeExpiringTip", expDays),
+    updateQuickActionPill(tiles, showPad, "expiring", ns.L("actTakeExpiringShort", expDays), ns.L("actTakeExpiring", expDays), ns.L("actTakeExpiringTip", expDays),
       tostring(s.expiring or 0), (s.expiring or 0) > 0 and COLOR.amber or COLOR.muted, (s.expiring or 0) > 0, false)
-    updateQuickActionPill(tiles, showPad, "ah", ns.L("actTakeAH"), ns.L("actTakeAHTip"),
+    updateQuickActionPill(tiles, showPad, "ah", ns.L("actTakeAHShort"), ns.L("actTakeAH"), ns.L("actTakeAHTip"),
       tostring(s.ahEligible or 0), (s.ahEligible or 0) > 0 and COLOR.green or COLOR.muted, false, false)
     local armed = self.cleanArmedUntil and GetTime() < self.cleanArmedUntil
     updateQuickActionPill(tiles, showPad, "clean",
+      ns.L("actCleanEmptyShort"),
       armed and ns.L("actConfirmClean", s.cleanEligible or 0) or ns.L("actCleanEmpty"),
       ns.L("actCleanEmptyTip"),
       tostring(s.cleanEligible or 0),

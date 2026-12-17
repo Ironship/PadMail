@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.14
+
+- **Bottom Labeled Inbox Action Bar**:
+  - Moved the 5 Inbox Quick Collect buttons (*Take All*, *Money Only*, *Expiring*, *AH Mail*, *Clean Empty*) from the top portrait strip to a full-width bar at the bottom directly above the status tray.
+  - Upgraded each button to a 2-line labeled pill showing its icon and localized action name on top (all 11 locales) with the live item count / gold total (and confirm prompt when armed) below.
+
 ## 0.6.13
 
 - **Fixed Native Right-Click Bag Attach (`SetSendMailShowing`)**:
