@@ -550,6 +550,36 @@ function Compat.ClassColorRGB(classToken)
   return 0.95, 0.90, 0.78
 end
 
+local CLASS_NAME_FALLBACK = {
+  WARRIOR = "Warrior",
+  PALADIN = "Paladin",
+  HUNTER = "Hunter",
+  ROGUE = "Rogue",
+  PRIEST = "Priest",
+  DEATHKNIGHT = "Death Knight",
+  SHAMAN = "Shaman",
+  MAGE = "Mage",
+  WARLOCK = "Warlock",
+  MONK = "Monk",
+  DRUID = "Druid",
+  DEMONHUNTER = "Demon Hunter",
+  EVOKER = "Evoker",
+}
+
+function Compat.LocalizedClassName(classToken)
+  if type(classToken) ~= "string" or classToken == "" then return "" end
+  local upper = classToken:upper()
+  local male = _G.LOCALIZED_CLASS_NAMES_MALE
+  if type(male) == "table" and type(male[upper]) == "string" and male[upper] ~= "" then
+    return male[upper]
+  end
+  local female = _G.LOCALIZED_CLASS_NAMES_FEMALE
+  if type(female) == "table" and type(female[upper]) == "string" and female[upper] ~= "" then
+    return female[upper]
+  end
+  return CLASS_NAME_FALLBACK[upper] or (upper:sub(1, 1) .. upper:sub(2):lower())
+end
+
 Compat.ACTION_ICONS = {
   take   = "Interface\\AddOns\\PadMail\\Media\\Actions\\take.tga",
   money  = "Interface\\AddOns\\PadMail\\Media\\Actions\\money.tga",
@@ -794,17 +824,19 @@ function Compat.GetRegionalRuleset()
   return "PvE"
 end
 
--- Returns (fullName, firstName) for the logged-in character.
--- On WoW Forever (RegionalUniqueNamesEnabled), UnitName("player") returns (firstName, surname) -> "First Last".
--- On Classic/Retail, returns the single-word character name.
-function Compat.GetPlayerName()
+-- Returns (fullName, firstName) for any unit token ("player", "party1", "raid1", ...).
+-- On WoW Forever (RegionalUniqueNamesEnabled), UnitName returns (firstName, surname) -> "First Last".
+-- On Classic/Retail, returns the single-word character name, or "Name-Realm" for cross-realm units.
+function Compat.GetUnitFullName(unit)
+  if type(unit) ~= "string" or unit == "" then return nil, nil end
+  local isPlayer = (unit == "player")
   local first, second
   if type(UnitName) == "function" then
-    first, second = UnitName("player")
+    first, second = UnitName(unit)
   end
   if (not Compat.IsReadable(first) or type(first) ~= "string" or first == "")
-      and type(UnitFullName) == "function" then
-    first, second = UnitFullName("player")
+      and isPlayer and type(UnitFullName) == "function" then
+    first, second = UnitFullName(unit)
   end
   if not Compat.IsReadable(first) or type(first) ~= "string" or first == "" then
     return nil, nil
@@ -813,7 +845,7 @@ function Compat.GetPlayerName()
   local regional = Compat.HasRegionalUniqueNames()
   if (not Compat.IsReadable(second) or type(second) ~= "string" or second == "")
       and regional and type(UnitFullName) == "function" then
-    local _, s2 = UnitFullName("player")
+    local _, s2 = UnitFullName(unit)
     if Compat.IsReadable(s2) and type(s2) == "string" and s2 ~= "" then
       second = s2
     end
@@ -826,11 +858,37 @@ function Compat.GetPlayerName()
     local realm = type(GetRealmName) == "function" and GetRealmName() or nil
     local normRealm = type(GetNormalizedRealmName) == "function" and GetNormalizedRealmName() or nil
     if second ~= realm and second ~= normRealm then
-      return first .. Compat.NameSurnameSeparator() .. second, first
+      return first .. "-" .. second, first
     end
+  elseif regional and not isPlayer then
+    return nil, nil
   end
 
   return first, first
+end
+
+-- Returns (fullName, firstName) for the logged-in character.
+function Compat.GetPlayerName()
+  return Compat.GetUnitFullName("player")
+end
+
+-- Returns (classToken, level) safely guarded against secret values and unknown (-1/0) levels.
+function Compat.GetUnitClassAndLevel(unit)
+  if type(unit) ~= "string" or unit == "" then return nil, nil end
+  local classToken, level
+  if type(UnitClass) == "function" then
+    local _, tok = UnitClass(unit)
+    if Compat.IsReadable(tok) and type(tok) == "string" and tok ~= "" then
+      classToken = tok
+    end
+  end
+  if type(UnitLevel) == "function" then
+    local lvl = UnitLevel(unit)
+    if Compat.IsReadable(lvl) and type(lvl) == "number" and lvl > 0 then
+      level = math.floor(lvl)
+    end
+  end
+  return classToken, level
 end
 
 ------------------------------------------------------------------------

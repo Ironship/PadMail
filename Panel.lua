@@ -5,8 +5,15 @@ local _, ns = ...
 
 local Panel = {
   frame = nil,
-  activeTab = "inbox", -- "inbox" | "send" | "search" | "settings"
+  activeTab = "inbox", -- "inbox" | "send" | "contacts" | "search" | "settings"
   inboxPageNum = 1,
+  contactsQuery = "",
+  contactsFilter = "all", -- "all" | "fav" | "alts" | "saved" | "met"
+  contactsPageNum = 1,
+  contactsSelected = nil,
+  contactsDeleteArmedUntil = 0,
+  contactsFeedback = nil,
+  contactsFeedbackWarn = false,
   searchQuery = "",
   searchGridPage = 1,
   searchListPage = 1,
@@ -32,7 +39,9 @@ local WIN_HEIGHT = 512
 local RIGHT_PANE_W = 282
 local SETTINGS_RIGHT_W = 336
 local SEARCH_RIGHT_W = 258
+local CONTACTS_RIGHT_W = 248
 local MAILS_PER_PAGE = 6
+local CONTACTS_PER_PAGE = 8
 local SEARCH_RESULTS_PER_PAGE = 5
 
 local COLOR = {
@@ -1079,7 +1088,7 @@ function Panel:HandleCleanClick()
   end)
 end
 
-local TAB_ORDER = { "inbox", "send", "search", "settings" }
+local TAB_ORDER = { "inbox", "send", "contacts", "search", "settings" }
 
 function Panel:CloseActivePopup()
   if self.sendUI and self.sendUI.toMenu and self.sendUI.toMenu:IsShown() then
@@ -1173,12 +1182,13 @@ function Panel:SetActionCursor(iconPath, ownerSlot)
 end
 
 function Panel:SelectTab(tab)
-  if tab ~= "inbox" and tab ~= "send" and tab ~= "search" and tab ~= "settings" then tab = "inbox" end
+  if tab ~= "inbox" and tab ~= "send" and tab ~= "contacts" and tab ~= "search" and tab ~= "settings" then tab = "inbox" end
   self._hoveredSlot = nil
   self:SetActionCursor(nil)
   self:CloseActivePopup()
   self.activeTab = tab
   self.cleanArmedUntil = 0
+  self.contactsDeleteArmedUntil = 0
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
   if tab ~= "inbox" and ns.Reader and ns.Reader:IsOpen() then
     ns.Reader:Close()
@@ -1189,7 +1199,9 @@ function Panel:SelectTab(tab)
   if self.heroOuter then self.heroOuter:SetShown(isInbox) end
   if self.inboxHero then self.inboxHero:SetShown(isInbox) end
   if self.leftOuter then
-    local rw = (tab == "settings") and SETTINGS_RIGHT_W or (tab == "search" and SEARCH_RIGHT_W or RIGHT_PANE_W)
+    local rw = (tab == "settings") and SETTINGS_RIGHT_W
+      or (tab == "search" and SEARCH_RIGHT_W
+      or (tab == "contacts" and CONTACTS_RIGHT_W or RIGHT_PANE_W))
     self.leftOuter:ClearAllPoints()
     self.leftOuter:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 10, -64)
     self.leftOuter:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -(10 + rw + 10), 44)
@@ -1198,6 +1210,8 @@ function Panel:SelectTab(tab)
   if self.rightOuter then self.rightOuter:SetShown(not isInbox) end
   if self.sendLeft then self.sendLeft:SetShown(tab == "send") end
   if self.sendRight then self.sendRight:SetShown(tab == "send") end
+  if self.contactsLeft then self.contactsLeft:SetShown(tab == "contacts") end
+  if self.contactsRight then self.contactsRight:SetShown(tab == "contacts") end
   if self.searchLeft then self.searchLeft:SetShown(tab == "search") end
   if self.searchRight then self.searchRight:SetShown(tab == "search") end
   if self.settingsLeft then self.settingsLeft:SetShown(tab == "settings") end
@@ -1389,6 +1403,8 @@ function Panel:OnPadButton(key)
   elseif key == "PADRSTICKLEFT" then
     if self.activeTab == "inbox" and not (ns.Reader and ns.Reader:IsOpen()) then
       self:PageStep(-1)
+    elseif self.activeTab == "contacts" then
+      self:ContactsPageStep(-1)
     elseif self.activeTab == "search" then
       self.searchGridPage = math.max(1, (self.searchGridPage or 1) - 1)
       ns.Compat.PlaySound("click")
@@ -1398,6 +1414,8 @@ function Panel:OnPadButton(key)
   elseif key == "PADRSTICKRIGHT" then
     if self.activeTab == "inbox" and not (ns.Reader and ns.Reader:IsOpen()) then
       self:PageStep(1)
+    elseif self.activeTab == "contacts" then
+      self:ContactsPageStep(1)
     elseif self.activeTab == "search" then
       self.searchGridPage = (self.searchGridPage or 1) + 1
       ns.Compat.PlaySound("click")
@@ -1418,6 +1436,12 @@ function Panel:OnPadButton(key)
       self:CloseActivePopup()
       self:SubmitSendMail()
       return true
+    elseif self.activeTab == "contacts" then
+      if self.contactsSelected then
+        self:OpenComposeWith(self.contactsSelected, "")
+        ns.Compat.PlaySound("click")
+      end
+      return true
     end
   elseif key == "PAD4" then
     if self.activeTab == "inbox" then
@@ -1437,6 +1461,14 @@ function Panel:OnPadButton(key)
       end
       self:ToggleToDropdown()
       ns.Compat.PlaySound("click")
+      return true
+    elseif self.activeTab == "contacts" then
+      local sel = ns.Gamepad.selectedNode
+      local target = (sel and sel.pmContactName) or self.contactsSelected
+      if target then
+        ns.ToggleFavoriteRecipient(target)
+        ns.Compat.PlaySound("click")
+      end
       return true
     end
   end
@@ -1907,10 +1939,12 @@ function Panel:ConfigureQuickAttachButtons(sr)
     if d then
       b.pmRule = d
       b.pmRuleId = d.id
-      b:SetText(ns.Compat.IconMarkup(d.icon, 19))
+      b.ico:SetTexture(d.icon)
       if d.kind == "clear" then
+        b.ico:SetTexCoord(0, 1, 0, 1)
         b.dot:Hide()
       else
+        b.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         local res = ns.ResolveSendRuleRecipient(d.route)
         if d.route and d.route.mode ~= "none" and res.ok then
           local r, g, bl = ns.Compat.ClassColorRGB(res.class)
@@ -1933,6 +1967,38 @@ end
 
 local TO_PAGE_SIZE = 6
 
+local function formatMetLine(c)
+  if type(c) ~= "table" or not c.metWhere then return "" end
+  local whereLbl = ns.L(c.metWhere == "raid" and "contactsWhereRaid" or "contactsWhereParty")
+  local rel = ns.FormatRelativeTime(c.lastSeen)
+  return rel ~= "" and (whereLbl .. " · " .. rel) or whereLbl
+end
+
+local function formatContactNameLine(c, prefix)
+  local hex = c.class and ns.Compat.ClassColorHex(c.class) or "f4ead5"
+  local lvl = tonumber(c.level)
+  local lvlTag = (lvl and lvl > 0) and (" |cffcfc0a3" .. ns.L("contactsLvlShort", math.floor(lvl)) .. "|r") or ""
+  return (prefix or "") .. "|cff" .. hex .. (c.name or "") .. "|r" .. lvlTag
+end
+
+local function showContactTooltip(selfBtn)
+  if not (GameTooltip and not ns.Compat.IsGamepadMode() and selfBtn and selfBtn.pmContactName) then return end
+  if not (selfBtn.pmContactNote or selfBtn.pmContactProf or selfBtn.pmContactClassLvl or selfBtn.pmContactMet) then return end
+  GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+  if selfBtn.pmContactClass then
+    local r, g, b = ns.Compat.ClassColorRGB(selfBtn.pmContactClass)
+    GameTooltip:SetText(selfBtn.pmContactName, r, g, b)
+    if selfBtn.pmContactClassLvl then GameTooltip:AddLine(selfBtn.pmContactClassLvl, r, g, b, true) end
+  else
+    GameTooltip:SetText(selfBtn.pmContactName, 1, 0.85, 0.30)
+    if selfBtn.pmContactClassLvl then GameTooltip:AddLine(selfBtn.pmContactClassLvl, 0.85, 0.80, 0.70, true) end
+  end
+  if selfBtn.pmContactProf then GameTooltip:AddLine(selfBtn.pmContactProf, 0.45, 0.94, 0.50, true) end
+  if selfBtn.pmContactMet then GameTooltip:AddLine(selfBtn.pmContactMet, 0.78, 0.72, 0.60, true) end
+  if selfBtn.pmContactNote then GameTooltip:AddLine(selfBtn.pmContactNote, 0.96, 0.92, 0.84, true) end
+  GameTooltip:Show()
+end
+
 function Panel:PopulateToDropdown()
   local ui = self.sendUI
   if not ui or not ui.toMenu then return end
@@ -1949,16 +2015,31 @@ function Panel:PopulateToDropdown()
     local c = contacts[startIdx + i]
     if c then
       shown = shown + 1
-      local hex = c.class and ns.Compat.ClassColorHex(c.class) or "f4ead5"
       local star = c.isFavorite and "|cffffd200* |r" or ""
-      row.nameText:SetText(star .. "|cff" .. hex .. c.name .. "|r")
+      row.nameText:SetText(formatContactNameLine(c, star))
       local profStr = ns.FormatAltProfSummary(c.profs)
+      local className = ns.Compat.LocalizedClassName(c.class)
+      local clsLvl = ns.FormatContactClassLevel(c)
+      local metLine = (not c.isAlt) and formatMetLine(c) or ""
       if profStr ~= "" then
         row.tag:SetText(profStr)
+      elseif c.note then
+        row.tag:SetText(c.note)
+      elseif className ~= "" then
+        row.tag:SetText("|cff" .. ns.Compat.ClassColorHex(c.class) .. className .. "|r")
+      elseif c.isAlt then
+        row.tag:SetText(ns.L("contactsAltTag"))
+      elseif c.isManual then
+        row.tag:SetText(ns.L("contactsSavedTag"))
       else
-        row.tag:SetText(c.isAlt and "Alt" or "")
+        row.tag:SetText("")
       end
       row.pmContactName = c.name
+      row.pmContactClass = c.class
+      row.pmContactClassLvl = clsLvl ~= "" and clsLvl or nil
+      row.pmContactMet = metLine ~= "" and metLine or nil
+      row.pmContactNote = c.note
+      row.pmContactProf = profStr ~= "" and profStr or nil
       if row.delBtn then
         local showDel = not c.isAlt
         row.delBtn.pmDelName = showDel and c.name or nil
@@ -1969,6 +2050,11 @@ function Panel:PopulateToDropdown()
       row:Show()
     else
       row.pmContactName = nil
+      row.pmContactClass = nil
+      row.pmContactClassLvl = nil
+      row.pmContactMet = nil
+      row.pmContactNote = nil
+      row.pmContactProf = nil
       if row.delBtn then row.delBtn:Hide() end
       row:Hide()
     end
@@ -2172,6 +2258,10 @@ local function buildSendPanes(leftPane, rightPane)
     r:SetHeight(23)
     r:SetPoint("TOPLEFT", 5, -(5 + (i - 1) * 25))
     r:SetPoint("TOPRIGHT", -5, -(5 + (i - 1) * 25))
+    r:HookScript("OnEnter", showContactTooltip)
+    r:HookScript("OnLeave", function()
+      if GameTooltip then GameTooltip:Hide() end
+    end)
     local del = ns.Compat.CreateClearButton(r, 16, function(selfDel)
       if selfDel.pmDelName and ns.RemoveRecentRecipient(selfDel.pmDelName) then
         ns.Compat.PlaySound("click")
@@ -2429,16 +2519,47 @@ local function buildSendPanes(leftPane, rightPane)
 
   rightPane.attachBtns = {}
   for i = 1, 10 do
-    local b = makeWoWButton(rightPane, 50, 26, "", function(selfBtn)
+    local okA, b = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
+    if not okA or type(b) ~= "table" then b = CreateFrame("Button", nil, rightPane) end
+    b:SetSize(25, 26)
+    b.pmBaseBg = COLOR.rowBg
+    b.pmBaseBd = COLOR.rowBd
+    if type(b.SetBackdrop) == "function" then
+      b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+      b:SetBackdropColor(unpack(COLOR.rowBg))
+      b:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(b, "rowBg", "rowBd", { bgField = "pmBaseBg", bdField = "pmBaseBd" })
+      end
+    end
+    b.ico = b:CreateTexture(nil, "ARTWORK")
+    b.ico:SetSize(18, 18)
+    b.ico:SetPoint("CENTER", 0, 0)
+    b.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    b.dot = b:CreateTexture(nil, "OVERLAY")
+    b.dot:SetSize(6, 6)
+    b.dot:SetPoint("TOPRIGHT", -2, -2)
+    b.dot:Hide()
+    b.pmHideFocusGlyph = true
+    b:SetScript("OnClick", function(selfBtn)
+      if selfBtn.pmDisabled then return end
       Panel:RunQuickAttachButton(selfBtn)
     end)
-    b.pmHideFocusGlyph = true
-    b.dot = b:CreateTexture(nil, "OVERLAY")
-    b.dot:SetSize(7, 7)
-    b.dot:SetPoint("TOPRIGHT", 1, 3)
-    b.dot:Hide()
-    b:HookScript("OnEnter", function(selfBtn) Panel:OnQuickAttachEnter(selfBtn) end)
-    b:HookScript("OnLeave", function(selfBtn) Panel:OnQuickAttachLeave(selfBtn) end)
+    b:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
+    b:HookScript("OnEnter", function(selfBtn)
+      if not selfBtn.pmDisabled and type(selfBtn.SetBackdropBorderColor) == "function" then
+        selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+      end
+      Panel:OnQuickAttachEnter(selfBtn)
+    end)
+    b:HookScript("OnLeave", function(selfBtn)
+      if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pmBaseBd then
+        selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd))
+      end
+      Panel:OnQuickAttachLeave(selfBtn)
+    end)
     b:Hide()
     rightPane.attachBtns[i] = b
   end
@@ -2698,6 +2819,521 @@ function Panel:UpdateSendButtonStates()
   end
 end
 
+function Panel:ContactsPageStep(delta)
+  local list = self:GetFilteredContacts()
+  local maxPage = math.max(1, math.ceil(#list / CONTACTS_PER_PAGE))
+  local nextPage = math.max(1, math.min(maxPage, (self.contactsPageNum or 1) + delta))
+  if nextPage ~= self.contactsPageNum then
+    self.contactsPageNum = nextPage
+    ns.Compat.PlaySound("click")
+    self:Refresh()
+  end
+end
+
+function Panel:SetContactsFeedback(msg, warn)
+  self.contactsFeedback = msg
+  self.contactsFeedbackWarn = warn == true
+end
+
+function Panel:GetFilteredContacts()
+  local filter = self.contactsFilter or "all"
+  local all = (filter == "met" and ns.GetMetContacts) and ns.GetMetContacts() or ns.GetContacts()
+  local q = ns.Compat.LowerUTF8((tostring(self.contactsQuery or ""):match("^%s*(.-)%s*$") or ""))
+  local out = {}
+  for _, c in ipairs(all) do
+    local ok = true
+    if filter == "fav" and not c.isFavorite then ok = false
+    elseif filter == "alts" and not c.isAlt then ok = false
+    elseif filter == "saved" and not c.isManual then ok = false end
+    if ok and q ~= "" then
+      local nameLow = ns.Compat.LowerUTF8(c.name or "")
+      local noteLow = ns.Compat.LowerUTF8(c.note or "")
+      local profLow = ns.Compat.LowerUTF8(ns.FormatAltProfSummary(c.profs) or "")
+      local clsLocLow = ns.Compat.LowerUTF8(ns.Compat.LocalizedClassName(c.class) or "")
+      local clsRawLow = ns.Compat.LowerUTF8(c.class or "")
+      local lvlStr = (tonumber(c.level) and tonumber(c.level) > 0) and tostring(math.floor(tonumber(c.level))) or ""
+      local lvlLocLow = lvlStr ~= "" and ns.Compat.LowerUTF8(ns.L("contactsLvlShort", math.floor(tonumber(c.level)))) or ""
+      local whereRaw = (filter == "met" and c.metWhere) or ""
+      local whereLocLow = whereRaw ~= "" and ns.Compat.LowerUTF8(ns.L(whereRaw == "raid" and "contactsWhereRaid" or "contactsWhereParty")) or ""
+      if not (nameLow:find(q, 1, true)
+          or noteLow:find(q, 1, true)
+          or profLow:find(q, 1, true)
+          or (clsLocLow ~= "" and clsLocLow:find(q, 1, true))
+          or (clsRawLow ~= "" and clsRawLow:find(q, 1, true))
+          or (lvlStr ~= "" and (lvlStr:find(q, 1, true) or lvlLocLow:find(q, 1, true)))
+          or (whereRaw ~= "" and (whereRaw:find(q, 1, true) or whereLocLow:find(q, 1, true)))) then
+        ok = false
+      end
+    end
+    if ok then out[#out + 1] = c end
+  end
+  return out
+end
+
+function Panel:FindContactByName(name)
+  if type(name) ~= "string" or name == "" then return nil end
+  local targetLow = ns.Compat.LowerUTF8(name)
+  local first = (self.contactsFilter == "met" and ns.GetMetContacts) and ns.GetMetContacts() or ns.GetContacts()
+  local second = (self.contactsFilter == "met") and ns.GetContacts() or (ns.GetMetContacts and ns.GetMetContacts() or {})
+  for _, list in ipairs({ first, second }) do
+    for _, c in ipairs(list) do
+      if ns.Compat.LowerUTF8(c.name or "") == targetLow then
+        return c
+      end
+    end
+  end
+  return nil
+end
+
+function Panel:SelectContact(name)
+  self.contactsSelected = name
+  self.contactsDeleteArmedUntil = 0
+  local ui = self.contactsUI
+  if ui and ui.selNoteEdit then
+    local c = self:FindContactByName(name)
+    self._syncingContactNote = true
+    ui.selNoteEdit:SetText((c and c.note) or "")
+    self._syncingContactNote = false
+  end
+  self:Refresh()
+end
+
+function Panel:HandleAddContact()
+  local ui = self.contactsUI
+  if not ui then return end
+  local rawName = ui.addNameEdit and ui.addNameEdit:GetText() or ""
+  local rawNote = ui.addNoteEdit and ui.addNoteEdit:GetText() or ""
+  local ok, canonical, status = ns.AddContact(rawName, rawNote)
+  if not ok then
+    ns.Compat.PlaySound("warn")
+    self:SetContactsFeedback(ns.L(status or "contactsErrEmpty"), true)
+    self:Refresh()
+    return
+  end
+  ui.addNameEdit:SetText("")
+  ui.addNoteEdit:SetText("")
+  ui.addNameEdit:ClearFocus()
+  ui.addNoteEdit:ClearFocus()
+  self.contactsQuery = ""
+  if ui.searchEdit then ui.searchEdit:SetText("") end
+  self.contactsFilter = "all"
+  self.contactsSelected = canonical
+  self.contactsDeleteArmedUntil = 0
+  local list = self:GetFilteredContacts()
+  local targetLow = ns.Compat.LowerUTF8(canonical or "")
+  for idx, c in ipairs(list) do
+    if ns.Compat.LowerUTF8(c.name or "") == targetLow then
+      self.contactsPageNum = math.floor((idx - 1) / CONTACTS_PER_PAGE) + 1
+      break
+    end
+  end
+  if ui.selNoteEdit then
+    local c = self:FindContactByName(canonical)
+    self._syncingContactNote = true
+    ui.selNoteEdit:SetText((c and c.note) or "")
+    self._syncingContactNote = false
+  end
+  if status == "updated" then
+    self:SetContactsFeedback(ns.L("contactsUpdatedMsg", canonical), false)
+  elseif status == "exists" then
+    self:SetContactsFeedback(ns.L("contactsExistsMsg", canonical), false)
+  else
+    self:SetContactsFeedback(ns.L("contactsAddedMsg", canonical), false)
+  end
+  ns.Compat.PlaySound("click")
+  self:Refresh()
+end
+
+function Panel:HandleSaveContactNote()
+  local ui = self.contactsUI
+  if not (ui and self.contactsSelected) then return end
+  local note = ui.selNoteEdit and ui.selNoteEdit:GetText() or ""
+  local c = self:FindContactByName(self.contactsSelected)
+  if c and c.isMet and not c.isAlt and not c.isManual then
+    local ok, canonical, status = ns.AddContact(self.contactsSelected, note)
+    if ok then
+      if ui.selNoteEdit then ui.selNoteEdit:ClearFocus() end
+      self.contactsSelected = canonical or self.contactsSelected
+      local msgKey = status == "updated" and "contactsUpdatedMsg" or (status == "exists" and "contactsExistsMsg" or "contactsAddedMsg")
+      self:SetContactsFeedback(ns.L(msgKey, self.contactsSelected), false)
+      ns.Compat.PlaySound("click")
+      self:Refresh()
+    end
+    return
+  end
+  ns.SetContactNote(self.contactsSelected, note)
+  if ui.selNoteEdit then ui.selNoteEdit:ClearFocus() end
+  self:SetContactsFeedback(ns.L("contactsNoteSavedMsg", self.contactsSelected), false)
+  ns.Compat.PlaySound("click")
+  self:Refresh()
+end
+
+function Panel:HandleDeleteContact()
+  local name = self.contactsSelected
+  if not name then return end
+  local c = self:FindContactByName(name)
+  if not c or c.isAlt then return end
+  local now = GetTime()
+  if self.contactsDeleteArmedUntil and now < self.contactsDeleteArmedUntil then
+    self.contactsDeleteArmedUntil = 0
+    local removed = (self.contactsFilter == "met" and c.isMet and ns.RemoveMetContact)
+      and ns.RemoveMetContact(name)
+      or ns.RemoveContact(name)
+    if removed then
+      self.contactsSelected = nil
+      self:SetContactsFeedback(ns.L("contactsDeletedMsg", name), false)
+      if self.contactsUI and self.contactsUI.selNoteEdit then
+        self._syncingContactNote = true
+        self.contactsUI.selNoteEdit:SetText("")
+        self._syncingContactNote = false
+      end
+      ns.Compat.PlaySound("click")
+      self:Refresh()
+    end
+    return
+  end
+  self.contactsDeleteArmedUntil = now + 4.0
+  self:SetContactsFeedback(ns.L("contactsDeleteArmed", name), true)
+  ns.Compat.PlaySound("click")
+  self:Refresh()
+  ns.ScheduleOnce("contacts_del_confirm", 4.1, function()
+    if Panel.contactsDeleteArmedUntil > 0 and GetTime() >= Panel.contactsDeleteArmedUntil then
+      Panel.contactsDeleteArmedUntil = 0
+      Panel:Refresh()
+    end
+  end)
+end
+
+local function makeFilterPill(parent, height, text, onClick)
+  local okP, btn = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
+  if not okP or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
+  btn:SetHeight(height)
+  btn.pmBaseBg = COLOR.rowBg
+  btn.pmBaseBd = COLOR.rowBd
+  if type(btn.SetBackdrop) == "function" then
+    btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    btn:SetBackdropColor(unpack(COLOR.rowBg))
+    btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(btn, "rowBg", "rowBd", { bgField = "pmBaseBg", bdField = "pmBaseBd" })
+    end
+  end
+  btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
+  btn.label:SetPoint("LEFT", 4, 0)
+  btn.label:SetPoint("RIGHT", -4, 0)
+  btn.label:SetJustifyH("CENTER")
+  btn.label:SetWordWrap(false)
+  if type(btn.label.SetMaxLines) == "function" then btn.label:SetMaxLines(1) end
+  btn.label:SetText(text or "")
+  btn.pmHideFocusGlyph = true
+  btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  btn:SetScript("OnEnter", function(selfBtn)
+    if type(selfBtn.SetBackdropBorderColor) == "function" then
+      selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+    end
+  end)
+  btn:SetScript("OnLeave", function(selfBtn)
+    if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pmBaseBd then
+      selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd))
+    end
+  end)
+  return btn
+end
+
+local function paintFilterPill(btn, active)
+  if not btn then return end
+  btn.pmBaseBg = active and COLOR.hotBg or COLOR.rowBg
+  btn.pmBaseBd = active and COLOR.hotBd or COLOR.rowBd
+  if type(btn.SetBackdropColor) == "function" then
+    btn:SetBackdropColor(unpack(btn.pmBaseBg))
+    btn:SetBackdropBorderColor(unpack(btn.pmBaseBd))
+  end
+  if btn.label then
+    btn.label:SetTextColor(unpack(active and COLOR.gold or COLOR.cream))
+  end
+end
+
+local function buildContactsPanes(leftPane, rightPane)
+  local ui = {}
+  Panel.contactsUI = ui
+
+  -- LEFT: Searchable, filterable, paginated Contacts list
+  leftPane:EnableMouseWheel(true)
+  leftPane:SetScript("OnMouseWheel", function(_, delta)
+    Panel:ContactsPageStep((delta or 0) > 0 and -1 or 1)
+  end)
+
+  ui.head = makeSection(leftPane, ns.L("secContacts", 0))
+  ui.head:SetPoint("TOPLEFT", 0, 0)
+  ui.head:SetPoint("TOPRIGHT", 0, 0)
+
+  local sBox, sEdit = makeSearchBox(leftPane, ns.L("contactsSearchPh"), function(txt)
+    Panel.contactsQuery = txt
+    Panel.contactsPageNum = 1
+    Panel:Refresh()
+  end)
+  sBox:SetHeight(22)
+  sBox:SetPoint("TOPLEFT", ui.head, "BOTTOMLEFT", 0, -4)
+  sBox:SetPoint("TOPRIGHT", ui.head, "BOTTOMRIGHT", 0, -4)
+  ui.searchBox = sBox
+  ui.searchEdit = sEdit
+
+  local fBar = CreateFrame("Frame", nil, leftPane)
+  fBar:SetHeight(20)
+  fBar:SetPoint("TOPLEFT", sBox, "BOTTOMLEFT", 0, -4)
+  fBar:SetPoint("TOPRIGHT", sBox, "BOTTOMRIGHT", 0, -4)
+  ui.filterBar = fBar
+
+  ui.filterBtns = {}
+  local fDefs = {
+    { key = "all",   lbl = "contactsFilterAll" },
+    { key = "fav",   lbl = "contactsFilterFav" },
+    { key = "alts",  lbl = "contactsFilterAlts" },
+    { key = "saved", lbl = "contactsFilterSaved" },
+    { key = "met",   lbl = "contactsFilterMet" },
+  }
+  for i, fd in ipairs(fDefs) do
+    local b = makeFilterPill(fBar, 20, ns.L(fd.lbl), function()
+      Panel.contactsFilter = fd.key
+      Panel.contactsPageNum = 1
+      Panel.contactsDeleteArmedUntil = 0
+      ns.Compat.PlaySound("click")
+      Panel:Refresh()
+    end)
+    b.pmFilterKey = fd.key
+    b.pmLabelKey = fd.lbl
+    ui.filterBtns[i] = b
+  end
+
+  ui.rows = {}
+  for i = 1, CONTACTS_PER_PAGE do
+    local okR, row = pcall(CreateFrame, "Button", nil, leftPane, "BackdropTemplate")
+    if not okR or type(row) ~= "table" then row = CreateFrame("Button", nil, leftPane) end
+    row:SetHeight(32)
+    row.pmBaseBg = COLOR.rowBg
+    row.pmBaseBd = COLOR.rowBd
+    if type(row.SetBackdrop) == "function" then
+      row:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+      row:SetBackdropColor(unpack(COLOR.rowBg))
+      row:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(row, "rowBg", "rowBd", { bgField = "pmBaseBg", bdField = "pmBaseBd" })
+      end
+    end
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+    local favBtn = CreateFrame("Button", nil, row)
+    favBtn:SetSize(20, 20)
+    favBtn:SetPoint("LEFT", 5, 0)
+    favBtn.ico = favBtn:CreateTexture(nil, "ARTWORK")
+    favBtn.ico:SetSize(14, 14)
+    favBtn.ico:SetPoint("CENTER", 0, 0)
+    favBtn.ico:SetTexture("Interface\\TARGETINGFRAME\\UI-RaidTargetingIcon_1")
+    favBtn.pmSkipPad = true
+    favBtn.pmPadFocus = false
+    favBtn:SetScript("OnClick", function()
+      if row.pmContactName then
+        ns.ToggleFavoriteRecipient(row.pmContactName)
+        ns.Compat.PlaySound("click")
+      end
+    end)
+    favBtn:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
+    row.favBtn = favBtn
+
+    row.tag = setShadow(ns.Fonts:String(row, "OVERLAY", "DisableSmall"))
+    row.tag:SetPoint("TOPRIGHT", -8, -4)
+    row.tag:SetJustifyH("RIGHT")
+    row.tag:SetWordWrap(false)
+    if type(row.tag.SetMaxLines) == "function" then row.tag:SetMaxLines(1) end
+
+    row.nameText = setShadow(ns.Fonts:String(row, "OVERLAY", "HighlightSmall"))
+    row.nameText:SetPoint("TOPLEFT", favBtn, "TOPRIGHT", 4, 2)
+    row.nameText:SetPoint("RIGHT", row.tag, "LEFT", -6, 0)
+    row.nameText:SetJustifyH("LEFT")
+    row.nameText:SetWordWrap(false)
+    if type(row.nameText.SetMaxLines) == "function" then row.nameText:SetMaxLines(1) end
+
+    row.noteText = setShadow(ns.Fonts:String(row, "OVERLAY", "DisableSmall"))
+    row.noteText:SetPoint("BOTTOMLEFT", favBtn, "BOTTOMRIGHT", 4, -2)
+    row.noteText:SetPoint("BOTTOMRIGHT", -8, 3)
+    row.noteText:SetJustifyH("LEFT")
+    row.noteText:SetWordWrap(false)
+    if type(row.noteText.SetMaxLines) == "function" then row.noteText:SetMaxLines(1) end
+    row.noteText:SetTextColor(unpack(COLOR.muted))
+
+    row.pmHideFocusGlyph = true
+    row.pmShowArrow = true
+    row:SetScript("OnEnter", function(selfBtn)
+      if not selfBtn.pmContactName then return end
+      if type(selfBtn.SetBackdropColor) == "function" then
+        selfBtn:SetBackdropColor(unpack(COLOR.rowHov))
+        selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+      end
+      showContactTooltip(selfBtn)
+    end)
+    row:SetScript("OnLeave", function(selfBtn)
+      if type(selfBtn.SetBackdropColor) == "function" then
+        selfBtn:SetBackdropColor(unpack(selfBtn.pmBaseBg or COLOR.rowBg))
+        selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd or COLOR.rowBd))
+      end
+      if GameTooltip then GameTooltip:Hide() end
+    end)
+    row:SetScript("OnClick", function(selfBtn, mouseBtn)
+      if not selfBtn.pmContactName then return end
+      if mouseBtn == "RightButton" then
+        ns.ToggleFavoriteRecipient(selfBtn.pmContactName)
+        ns.Compat.PlaySound("click")
+      else
+        Panel:SelectContact(selfBtn.pmContactName)
+        ns.Compat.PlaySound("click")
+      end
+    end)
+    row:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
+    ui.rows[i] = row
+  end
+
+  ui.emptyText = ns.Fonts:Ink(leftPane, "OVERLAY", "HighlightSmall")
+  ui.emptyText:SetPoint("TOPLEFT", fBar, "BOTTOMLEFT", 6, -18)
+  ui.emptyText:SetPoint("TOPRIGHT", fBar, "BOTTOMRIGHT", -6, -18)
+  ui.emptyText:SetWordWrap(true)
+  ui.emptyText:Hide()
+
+  local pager = CreateFrame("Frame", nil, leftPane)
+  pager:SetHeight(24)
+  pager:SetPoint("BOTTOMLEFT", 0, 0)
+  pager:SetPoint("BOTTOMRIGHT", 0, 0)
+  pager.prevBtn = ns.Compat.CreateArrowButton(pager, "left", 24, function() Panel:ContactsPageStep(-1) end)
+  pager.prevBtn:SetPoint("LEFT", 2, 0)
+  pager.prevBtn.pmHideFocusGlyph = true
+  pager.nextBtn = ns.Compat.CreateArrowButton(pager, "right", 24, function() Panel:ContactsPageStep(1) end)
+  pager.nextBtn:SetPoint("RIGHT", -2, 0)
+  pager.nextBtn.pmHideFocusGlyph = true
+  pager.label = ns.Fonts:Ink(pager, "OVERLAY", "NormalSmall")
+  pager.label:SetPoint("CENTER", 0, 0)
+  ui.pager = pager
+
+  -- RIGHT: Add Contact + Selected Contact editor
+  ui.addHead = makeSection(rightPane, ns.L("secContactsAdd"))
+  ui.addHead:SetPoint("TOPLEFT", 0, 0)
+  ui.addHead:SetPoint("TOPRIGHT", 0, 0)
+
+  ui.addNameLbl = ns.Fonts:Ink(rightPane, "OVERLAY", "NormalSmall")
+  ui.addNameLbl:SetPoint("TOPLEFT", ui.addHead, "BOTTOMLEFT", 0, -6)
+  ui.addNameLbl:SetPoint("TOPRIGHT", ui.addHead, "BOTTOMRIGHT", 0, -6)
+  ui.addNameLbl:SetJustifyH("LEFT")
+
+  local addNameBox, addNameEdit = makeEditBox(rightPane, 24, false)
+  addNameBox:SetPoint("TOPLEFT", ui.addNameLbl, "BOTTOMLEFT", 0, -3)
+  addNameBox:SetPoint("TOPRIGHT", ui.addNameLbl, "BOTTOMRIGHT", 0, -3)
+  addNameEdit:SetMaxLetters(48)
+  ui.addNameBox = addNameBox
+  ui.addNameEdit = addNameEdit
+
+  ui.addNoteLbl = ns.Fonts:Ink(rightPane, "OVERLAY", "NormalSmall")
+  ui.addNoteLbl:SetPoint("TOPLEFT", addNameBox, "BOTTOMLEFT", 0, -6)
+  ui.addNoteLbl:SetPoint("TOPRIGHT", addNameBox, "BOTTOMRIGHT", 0, -6)
+  ui.addNoteLbl:SetJustifyH("LEFT")
+
+  local addNoteBox, addNoteEdit = makeEditBox(rightPane, 24, false)
+  addNoteBox:SetPoint("TOPLEFT", ui.addNoteLbl, "BOTTOMLEFT", 0, -3)
+  addNoteBox:SetPoint("TOPRIGHT", ui.addNoteLbl, "BOTTOMRIGHT", 0, -3)
+  addNoteEdit:SetMaxLetters(ns.MAX_CONTACT_NOTE_LEN or 60)
+  ui.addNoteBox = addNoteBox
+  ui.addNoteEdit = addNoteEdit
+
+  ui.addBtn = makeWoWButton(rightPane, 120, 24, ns.L("contactsAddBtn"), function() Panel:HandleAddContact() end)
+  ui.addBtn:SetPoint("TOPLEFT", addNoteBox, "BOTTOMLEFT", 0, -7)
+  ui.addBtn:SetPoint("TOPRIGHT", addNoteBox, "BOTTOMRIGHT", 0, -7)
+
+  ui.addStatus = ns.Fonts:Ink(rightPane, "OVERLAY", "DisableSmall")
+  ui.addStatus:SetPoint("TOPLEFT", ui.addBtn, "BOTTOMLEFT", 0, -5)
+  ui.addStatus:SetPoint("TOPRIGHT", ui.addBtn, "BOTTOMRIGHT", 0, -5)
+  ui.addStatus:SetJustifyH("LEFT")
+  ui.addStatus:SetWordWrap(true)
+  if type(ui.addStatus.SetMaxLines) == "function" then ui.addStatus:SetMaxLines(2) end
+
+  addNameEdit:SetScript("OnTabPressed", function() addNoteEdit:SetFocus() end)
+  addNoteEdit:SetScript("OnTabPressed", function() addNameEdit:SetFocus() end)
+  addNameEdit:SetScript("OnEnterPressed", function() addNoteEdit:SetFocus() end)
+  addNoteEdit:SetScript("OnEnterPressed", function() Panel:HandleAddContact() end)
+
+  ui.selHead = makeSection(rightPane, ns.L("secContactsSelected"))
+  ui.selHead:SetPoint("TOPLEFT", rightPane, "TOPLEFT", 0, -172)
+  ui.selHead:SetPoint("TOPRIGHT", rightPane, "TOPRIGHT", 0, -172)
+
+  ui.selEmpty = ns.Fonts:Ink(rightPane, "OVERLAY", "HighlightSmall")
+  ui.selEmpty:SetPoint("TOPLEFT", ui.selHead, "BOTTOMLEFT", 0, -10)
+  ui.selEmpty:SetPoint("TOPRIGHT", ui.selHead, "BOTTOMRIGHT", 0, -10)
+  ui.selEmpty:SetWordWrap(true)
+
+  local selWrap = CreateFrame("Frame", nil, rightPane)
+  selWrap:SetPoint("TOPLEFT", ui.selHead, "BOTTOMLEFT", 0, -6)
+  selWrap:SetPoint("BOTTOMRIGHT", rightPane, "BOTTOMRIGHT", 0, 0)
+  ui.selWrap = selWrap
+
+  ui.selName = setShadow(ns.Fonts:String(selWrap, "OVERLAY", "Normal"))
+  ui.selName:SetPoint("TOPLEFT", 0, 0)
+  ui.selName:SetPoint("TOPRIGHT", 0, 0)
+  ui.selName:SetJustifyH("LEFT")
+  ui.selName:SetWordWrap(false)
+  if type(ui.selName.SetMaxLines) == "function" then ui.selName:SetMaxLines(1) end
+
+  ui.selMeta = ns.Fonts:Ink(selWrap, "OVERLAY", "DisableSmall")
+  ui.selMeta:SetPoint("TOPLEFT", ui.selName, "BOTTOMLEFT", 0, -2)
+  ui.selMeta:SetPoint("TOPRIGHT", ui.selName, "BOTTOMRIGHT", 0, -2)
+  ui.selMeta:SetJustifyH("LEFT")
+  ui.selMeta:SetWordWrap(true)
+  if type(ui.selMeta.SetMaxLines) == "function" then ui.selMeta:SetMaxLines(2) end
+
+  ui.selNoteLbl = ns.Fonts:Ink(selWrap, "OVERLAY", "NormalSmall")
+  ui.selNoteLbl:SetPoint("TOPLEFT", ui.selMeta, "BOTTOMLEFT", 0, -8)
+  ui.selNoteLbl:SetPoint("TOPRIGHT", ui.selMeta, "BOTTOMRIGHT", 0, -8)
+  ui.selNoteLbl:SetJustifyH("LEFT")
+
+  local selNoteBox, selNoteEdit = makeEditBox(selWrap, 24, false)
+  selNoteBox:SetPoint("TOPLEFT", ui.selNoteLbl, "BOTTOMLEFT", 0, -3)
+  selNoteBox:SetPoint("TOPRIGHT", ui.selNoteLbl, "BOTTOMRIGHT", 0, -3)
+  selNoteEdit:SetMaxLetters(ns.MAX_CONTACT_NOTE_LEN or 60)
+  selNoteEdit:SetScript("OnEnterPressed", function() Panel:HandleSaveContactNote() end)
+  ui.selNoteBox = selNoteBox
+  ui.selNoteEdit = selNoteEdit
+
+  ui.saveNoteBtn = makeWoWButton(selWrap, 108, 24, ns.L("contactsSaveNoteBtn"), function() Panel:HandleSaveContactNote() end)
+  ui.saveNoteBtn:SetPoint("TOPLEFT", selNoteBox, "BOTTOMLEFT", 0, -8)
+
+  ui.favToggleBtn = makeWoWButton(selWrap, 108, 24, ns.L("contactsFavBtn"), function()
+    if Panel.contactsSelected then
+      ns.ToggleFavoriteRecipient(Panel.contactsSelected)
+      ns.Compat.PlaySound("click")
+    end
+  end)
+  ui.favToggleBtn:SetPoint("TOPLEFT", ui.saveNoteBtn, "TOPRIGHT", 6, 0)
+
+  ui.sendToBtn = makeWoWButton(selWrap, 108, 24, ns.L("contactsSendBtn"), function()
+    if Panel.contactsSelected then
+      Panel:OpenComposeWith(Panel.contactsSelected, "")
+      ns.Compat.PlaySound("click")
+    end
+  end)
+  ui.sendToBtn:SetPoint("TOPLEFT", ui.saveNoteBtn, "BOTTOMLEFT", 0, -6)
+
+  ui.deleteBtn = makeWoWButton(selWrap, 108, 24, ns.L("contactsDeleteBtn"), function() Panel:HandleDeleteContact() end)
+  ui.deleteBtn:SetPoint("TOPLEFT", ui.sendToBtn, "TOPRIGHT", 6, 0)
+
+  ui.selHint = ns.Fonts:Ink(selWrap, "OVERLAY", "DisableSmall")
+  ui.selHint:SetPoint("TOPLEFT", ui.sendToBtn, "BOTTOMLEFT", 0, -6)
+  ui.selHint:SetPoint("TOPRIGHT", ui.deleteBtn, "BOTTOMRIGHT", 0, -6)
+  ui.selHint:SetJustifyH("LEFT")
+  ui.selHint:SetWordWrap(true)
+end
+
 local function buildSearchPanes(leftPane, rightPane)
   local ui = {}
   Panel.searchUI = ui
@@ -2951,24 +3587,25 @@ function Panel:LayoutPanes()
     sr.attachHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, 0)
     sr.attachHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, 0)
 
-    local aGapX = 4
+    local aGapX = 2
+    local maxCols = 10
     local aCount = math.max(1, tonumber(sr.attachCount) or 4)
-    local aRows = (aCount <= 5) and 1 or 2
-    local perRow = (aRows == 1) and aCount or math.ceil(aCount / 2)
+    local aW = math.max(22, math.min(26, math.floor((rw - aGapX * (maxCols - 1)) / maxCols)))
+    local ruleIdx = 0
     for i, b in ipairs(sr.attachBtns) do
       if i <= aCount then
-        local rowIdx = (i <= perRow) and 0 or 1
-        local posInRow = (rowIdx == 0) and i or (i - perRow)
-        local rowCount = (rowIdx == 0) and perRow or (aCount - perRow)
-        local aW = math.floor((rw - aGapX * (rowCount - 1)) / rowCount)
-        local aRem = rw - (aW * rowCount + aGapX * (rowCount - 1))
         b:ClearAllPoints()
-        b:SetSize(aW + (posInRow == rowCount and aRem or 0), 26)
-        b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", (posInRow - 1) * (aW + aGapX), -(4 + rowIdx * 30))
+        b:SetSize(aW, 26)
+        if b.pmRule and b.pmRule.kind == "clear" then
+          b:SetPoint("TOPRIGHT", sr.attachHead, "BOTTOMRIGHT", 0, -4)
+        else
+          ruleIdx = ruleIdx + 1
+          b:SetPoint("TOPLEFT", sr.attachHead, "BOTTOMLEFT", (ruleIdx - 1) * (aW + aGapX), -4)
+        end
       end
     end
 
-    local profTopY = -(16 + 4 + aRows * 26 + (aRows - 1) * 4 + 8)
+    local profTopY = -(16 + 4 + 26 + 8)
     sr.profHead:ClearAllPoints()
     sr.profHead:SetPoint("TOPLEFT", sr, "TOPLEFT", 0, profTopY)
     sr.profHead:SetPoint("TOPRIGHT", sr, "TOPRIGHT", 0, profTopY)
@@ -3020,7 +3657,42 @@ function Panel:LayoutPanes()
     return
   end
 
-  -- 5. Global Search Left: responsive item grid below filter checkboxes (cached layout signature!)
+  -- 5. Contacts Left: filter pills + 8 contact rows above the 24px pager; Right: paired buttons
+  if tab == "contacts" and self.contactsUI and self.contactsLeft and self.contactsRight then
+    local ui = self.contactsUI
+    local clw = tonumber(self.contactsLeft:GetWidth()) or 0
+    if clw < 100 then clw = WIN_WIDTH - 20 - CONTACTS_RIGHT_W - 10 - 14 end
+    local fGap = 4
+    local fCount = #ui.filterBtns
+    local fW = math.floor((clw - fGap * (fCount - 1)) / fCount)
+    local fRem = clw - (fW * fCount + fGap * (fCount - 1))
+    for i, b in ipairs(ui.filterBtns) do
+      b:ClearAllPoints()
+      b:SetSize(fW + (i == fCount and fRem or 0), 20)
+      b:SetPoint("TOPLEFT", ui.filterBar, "TOPLEFT", (i - 1) * (fW + fGap), 0)
+    end
+    local clh = tonumber(self.contactsLeft:GetHeight()) or 0
+    if clh < 100 then clh = 390 end
+    local listAvail = math.max(220, clh - 71 - 28)
+    local cGap = 4
+    local cRowH = math.max(28, math.min(34, math.floor((listAvail - cGap * (CONTACTS_PER_PAGE - 1)) / CONTACTS_PER_PAGE)))
+    for i, r in ipairs(ui.rows) do
+      r:ClearAllPoints()
+      r:SetHeight(cRowH)
+      r:SetPoint("TOPLEFT", ui.filterBar, "BOTTOMLEFT", 0, -(5 + (i - 1) * (cRowH + cGap)))
+      r:SetPoint("TOPRIGHT", ui.filterBar, "BOTTOMRIGHT", 0, -(5 + (i - 1) * (cRowH + cGap)))
+    end
+    local crw = tonumber(self.contactsRight:GetWidth()) or 0
+    if crw < 100 then crw = CONTACTS_RIGHT_W - 14 end
+    local btnW = math.max(80, math.floor((crw - 6) / 2))
+    ui.saveNoteBtn:SetWidth(btnW)
+    ui.favToggleBtn:SetWidth(crw - 6 - btnW)
+    ui.sendToBtn:SetWidth(btnW)
+    ui.deleteBtn:SetWidth(crw - 6 - btnW)
+    return
+  end
+
+  -- 6. Global Search Left: responsive item grid below filter checkboxes (cached layout signature!)
   if self.activeTab == "search" and self.searchUI and self.searchLeft then
     local slw = WIN_WIDTH - 20 - SEARCH_RIGHT_W - 10 - 14
     local fbH = layoutFilterChecks(self.searchUI.filterBar, self.searchUI.filterChecks, slw)
@@ -3191,6 +3863,12 @@ function Panel:Create()
   local sendRight = makeInner(rightOuter, true)
   self.sendRight = sendRight
 
+  local contactsLeft = makeInner(leftOuter, true)
+  self.contactsLeft = contactsLeft
+
+  local contactsRight = makeInner(rightOuter, true)
+  self.contactsRight = contactsRight
+
   local searchLeft = makeInner(leftOuter, true)
   self.searchLeft = searchLeft
 
@@ -3205,6 +3883,7 @@ function Panel:Create()
 
   buildInboxPanes(inboxHero, topBar)
   buildSendPanes(sendLeft, sendRight)
+  buildContactsPanes(contactsLeft, contactsRight)
   buildSearchPanes(searchLeft, searchRight)
   if ns.Settings and ns.Settings.BuildView then
     self.settingsView = ns.Settings:BuildView(settingsLeft, settingsRight, f)
@@ -3289,9 +3968,10 @@ function Panel:Create()
   tray.stopBtn:SetPoint("RIGHT", -5, 0)
   tray.stopBtn:Hide()
 
-  -- Baganator-style Left Side Icon Tabs (Inbox | Send Mail | Global Search | Settings)
+  -- Baganator-style Left Side Icon Tabs (Inbox | Send Mail | Contacts | Global Search | Settings)
   self.tabInbox = makeSideTab(f, "Interface\\Icons\\INV_Letter_15", "tabInbox", function() Panel:SelectTab("inbox") end)
   self.tabSend = makeSideTab(f, "Interface\\Icons\\INV_Letter_17", "tabSend", function() Panel:SelectTab("send") end)
+  self.tabContacts = makeSideTab(f, "Interface\\Icons\\INV_Misc_GroupLooking", "tabContacts", function() Panel:SelectTab("contacts") end)
   self.tabSearch = makeSideTab(f, "Interface\\Icons\\INV_Misc_Spyglass_03", "tabSearch", function() Panel:SelectTab("search") end)
   self.tabSettings = makeSideTab(f, "Interface\\Icons\\Trade_Engineering", "tabSettings", function() Panel:SelectTab("settings") end)
 
@@ -3488,8 +4168,9 @@ function Panel:UpdateChrome()
   if not self.frame then return end
   local showPad = ns.Compat.ShouldShowGamepadHints()
   local titleStr = self.activeTab == "send" and ns.L("titleSend")
+    or (self.activeTab == "contacts" and ns.L("titleContacts")
     or (self.activeTab == "search" and ns.L("titleSearch")
-    or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleInbox")))
+    or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleInbox"))))
   if type(self.frame.SetTitle) == "function" then self.frame:SetTitle(titleStr)
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
   if ns.Fonts and ns.Fonts.ApplyTitle then ns.Fonts:ApplyTitle(self.frame) end
@@ -3502,8 +4183,9 @@ function Panel:UpdateChrome()
 
   paintSideTab(self.tabInbox, self.activeTab == "inbox", -84)
   paintSideTab(self.tabSend, self.activeTab == "send", -128)
-  paintSideTab(self.tabSearch, self.activeTab == "search", -172)
-  paintSideTab(self.tabSettings, self.activeTab == "settings", -216)
+  paintSideTab(self.tabContacts, self.activeTab == "contacts", -172)
+  paintSideTab(self.tabSearch, self.activeTab == "search", -216)
+  paintSideTab(self.tabSettings, self.activeTab == "settings", -260)
 
   if self.lbGlyph and self.rbGlyph then
     if showPad then
@@ -3580,6 +4262,14 @@ function Panel:UpdateTrayText()
     else
       self.tray.status:SetTextColor(0.75, 0.92, 0.78)
     end
+  elseif self.activeTab == "contacts" then
+    if self.contactsFeedback then
+      self.tray.status:SetText(self.contactsFeedback)
+      self.tray.status:SetTextColor(unpack(self.contactsFeedbackWarn and COLOR.amber or COLOR.green))
+    else
+      self.tray.status:SetText(ns.Compat.ShouldShowMouseHints() and ns.L("contactsTipMouse") or "")
+      self.tray.status:SetTextColor(unpack(COLOR.muted))
+    end
   elseif self.activeTab == "search" then
     self.tray.status:SetText(ns.Compat.ShouldShowMouseHints() and ns.L("hintMouseSearch") or "")
     self.tray.status:SetTextColor(unpack(COLOR.muted))
@@ -3625,6 +4315,8 @@ function Panel:UpdatePromptBar()
       G("PADRTRIGGER", 22), ns.L("btnBags"),
       G("PADLSHOULDER", 24), G("PADRSHOULDER", 24),
       G("PAD2", 24), ns.L("hintBack")))
+  elseif self.activeTab == "contacts" then
+    self.promptBar.text:SetText(ns.L("contactsTipPad", G("PAD1", 24), G("PAD3", 24), G("PAD4", 24), G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), G("PAD2", 24)))
   elseif self.activeTab == "search" then
     self.promptBar.text:SetText(ns.L("hintUnifiedSearch", G("PAD1", 24), G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), G("PAD2", 24)))
   elseif self.activeTab == "settings" then
@@ -3736,6 +4428,21 @@ function Panel:Refresh()
     self:UpdateTrayText()
     self:UpdatePromptBar()
     return
+  elseif tab == "contacts" then
+    local contacts = ns.GetContacts()
+    local metN = ns.GetMetContacts and #ns.GetMetContacts() or 0
+    local favN, savedN = 0, 0
+    for _, c in ipairs(contacts) do
+      if c.isFavorite then favN = favN + 1 end
+      if c.isManual then savedN = savedN + 1 end
+    end
+    if self.tray and self.tray.statsLeft then
+      self.tray.statsLeft:SetText(string.format("%s |cffe2be68%d|r   %s |cffffd200%d|r   |cffc8bca6%s:|r %d   |cffc8bca6%s:|r %d",
+        ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 13), #contacts,
+        ns.Compat.IconMarkup("Interface\\TARGETINGFRAME\\UI-RaidTargetingIcon_1", 12), favN,
+        ns.L("contactsSavedTag"), savedN,
+        ns.L("contactsFilterMet"), metN))
+    end
   elseif tab == "search" then
     local contacts = ns.GetContacts()
     local altN = 0
@@ -3971,8 +4678,13 @@ function Panel:Refresh()
       else
         enabled = (ns.mailOpen == true) and (attCount < 12) and ns.Send:HasRuleMatch(d)
       end
+      b.pmDisabled = not enabled
       b:SetEnabled(enabled)
-      b:SetAlpha(enabled and 1.0 or 0.42)
+      if b.ico then
+        if type(b.ico.SetDesaturated) == "function" then b.ico:SetDesaturated(not enabled) end
+        b.ico:SetVertexColor(enabled and 1 or 0.55, enabled and 1 or 0.55, enabled and 1 or 0.55, enabled and 1 or 0.65)
+      end
+      b:SetAlpha(enabled and 1.0 or 0.45)
     end
   end
   self:LayoutPanes()
@@ -4018,6 +4730,189 @@ function Panel:Refresh()
   if ui.toMenu and ui.toMenu:IsShown() then
     self:PopulateToDropdown()
   end
+  elseif tab == "contacts" then
+    local ui = self.contactsUI
+    if ui then
+      local isMetView = (self.contactsFilter == "met")
+      local allContacts = isMetView and (ns.GetMetContacts and ns.GetMetContacts() or {}) or ns.GetContacts()
+      local filtered = self:GetFilteredContacts()
+      ui.head.label:SetText(ns.L("secContacts", #filtered))
+      ui.searchBox.placeholder:SetText(ns.L(isMetView and "contactsMetSearchPh" or "contactsSearchPh"))
+      for _, fb in ipairs(ui.filterBtns or {}) do
+        fb.label:SetText(ns.L(fb.pmLabelKey))
+        paintFilterPill(fb, self.contactsFilter == fb.pmFilterKey)
+      end
+
+      local maxPage = math.max(1, math.ceil(#filtered / CONTACTS_PER_PAGE))
+      if self.contactsPageNum > maxPage then self.contactsPageNum = maxPage end
+      if self.contactsPageNum < 1 then self.contactsPageNum = 1 end
+      local startIdx = (self.contactsPageNum - 1) * CONTACTS_PER_PAGE
+      local selLow = self.contactsSelected and ns.Compat.LowerUTF8(self.contactsSelected) or nil
+
+      for i = 1, CONTACTS_PER_PAGE do
+        local row = ui.rows[i]
+        local c = filtered[startIdx + i]
+        if c then
+          local hex = c.class and ns.Compat.ClassColorHex(c.class) or "f4ead5"
+          local isSel = selLow ~= nil and ns.Compat.LowerUTF8(c.name or "") == selLow
+          local profStr = ns.FormatAltProfSummary(c.profs)
+          local className = ns.Compat.LocalizedClassName(c.class)
+          local clsLvl = ns.FormatContactClassLevel(c)
+          local metLine = (not c.isAlt) and formatMetLine(c) or ""
+          row.pmContactName = c.name
+          row.pmContactClass = c.class
+          row.pmContactClassLvl = clsLvl ~= "" and clsLvl or nil
+          row.pmContactMet = metLine ~= "" and metLine or nil
+          row.pmContactNote = c.note
+          row.pmContactProf = profStr ~= "" and profStr or nil
+          row.pmPadFocus = true
+          row:EnableMouse(true)
+          row.nameText:SetText(formatContactNameLine(c))
+          if isMetView then
+            if className ~= "" then
+              row.tag:SetText("|cff" .. hex .. className .. "|r")
+            else
+              row.tag:SetText(ns.L(c.metWhere == "raid" and "contactsWhereRaid" or "contactsWhereParty"))
+            end
+          elseif profStr ~= "" then
+            row.tag:SetText(profStr)
+          elseif className ~= "" then
+            if c.isAlt then
+              row.tag:SetText("|cff" .. hex .. className .. "|r · " .. ns.L("contactsAltTag"))
+            elseif c.isManual then
+              row.tag:SetText("|cff" .. hex .. className .. "|r · " .. ns.L("contactsSavedTag"))
+            else
+              row.tag:SetText("|cff" .. hex .. className .. "|r")
+            end
+          elseif c.isAlt then
+            row.tag:SetText(ns.L("contactsAltTag"))
+          elseif c.isManual then
+            row.tag:SetText(ns.L("contactsSavedTag"))
+          else
+            row.tag:SetText(ns.L("contactsRecentTag"))
+          end
+          local subLine = c.note or ""
+          if isMetView then
+            local parts = {}
+            if metLine ~= "" then parts[#parts + 1] = metLine end
+            if c.isManual then parts[#parts + 1] = ns.L("contactsSavedTag") end
+            if c.note and c.note ~= "" then parts[#parts + 1] = c.note end
+            subLine = table.concat(parts, " · ")
+          end
+          if subLine ~= "" then
+            row.noteText:SetText(subLine)
+            row.noteText:Show()
+            row.nameText:ClearAllPoints()
+            row.nameText:SetPoint("TOPLEFT", row.favBtn, "TOPRIGHT", 4, 2)
+            row.nameText:SetPoint("RIGHT", row.tag, "LEFT", -6, 0)
+            row.tag:ClearAllPoints()
+            row.tag:SetPoint("TOPRIGHT", -8, -4)
+          else
+            row.noteText:SetText("")
+            row.noteText:Hide()
+            row.nameText:ClearAllPoints()
+            row.nameText:SetPoint("LEFT", row.favBtn, "RIGHT", 4, 0)
+            row.nameText:SetPoint("RIGHT", row.tag, "LEFT", -6, 0)
+            row.tag:ClearAllPoints()
+            row.tag:SetPoint("RIGHT", -8, 0)
+          end
+          if row.favBtn and row.favBtn.ico then
+            if type(row.favBtn.ico.SetDesaturated) == "function" then
+              row.favBtn.ico:SetDesaturated(not c.isFavorite)
+            end
+            row.favBtn.ico:SetAlpha(c.isFavorite and 1.0 or 0.25)
+          end
+          row.pmBaseBg = isSel and COLOR.hotBg or COLOR.rowBg
+          row.pmBaseBd = isSel and COLOR.hotBd or COLOR.rowBd
+          if type(row.SetBackdropColor) == "function" then
+            row:SetBackdropColor(unpack(row.pmBaseBg))
+            row:SetBackdropBorderColor(unpack(row.pmBaseBd))
+          end
+          row:Show()
+        else
+          row.pmContactName = nil
+          row.pmContactClass = nil
+          row.pmContactClassLvl = nil
+          row.pmContactMet = nil
+          row.pmContactNote = nil
+          row.pmContactProf = nil
+          row.pmPadFocus = false
+          row:EnableMouse(false)
+          row:Hide()
+        end
+      end
+
+      if #filtered == 0 then
+        local emptyKey = isMetView and (#allContacts == 0 and "contactsMetEmpty" or "contactsNoMatch")
+          or (#allContacts == 0 and "contactsEmpty" or "contactsNoMatch")
+        ui.emptyText:SetText(ns.L(emptyKey))
+        ui.emptyText:Show()
+      else
+        ui.emptyText:Hide()
+      end
+
+      local rsHint = (showPad and maxPage > 1) and (ns.Compat.KeyGlyph("PADRSTICK", 15) .. " ") or ""
+      ui.pager.prevBtn:SetEnabled(self.contactsPageNum > 1)
+      ui.pager.nextBtn:SetEnabled(self.contactsPageNum < maxPage)
+      ui.pager.label:SetText(rsHint .. ns.L("pageLabel", self.contactsPageNum, maxPage, #filtered))
+
+      ui.addHead.label:SetText(ns.L("secContactsAdd"))
+      ui.addNameLbl:SetText(ns.L("contactsNameLabel"))
+      ui.addNoteLbl:SetText(ns.L("contactsNoteLabel"))
+      ui.addBtn:SetText(ns.L("contactsAddBtn"))
+      ui.addStatus:SetText(self.contactsFeedback or "")
+      ui.selHead.label:SetText(ns.L("secContactsSelected"))
+      ui.selNoteLbl:SetText(ns.L("contactsSelNoteLabel"))
+      ui.sendToBtn:SetText(ns.L("contactsSendBtn"))
+      ui.selEmpty:SetText(ns.L("contactsSelectHint"))
+
+      local sel = self:FindContactByName(self.contactsSelected)
+      if not sel then
+        self.contactsSelected = nil
+        ui.saveNoteBtn:SetText(ns.L("contactsSaveNoteBtn"))
+        ui.selWrap:Hide()
+        ui.selEmpty:Show()
+      else
+        self.contactsSelected = sel.name
+        local hex = sel.class and ns.Compat.ClassColorHex(sel.class) or "f4ead5"
+        local profStr = ns.FormatAltProfSummary(sel.profs)
+        local className = ns.Compat.LocalizedClassName(sel.class)
+        local lvl = tonumber(sel.level)
+        local kindStr = sel.isAlt and ns.L("contactsAltTag")
+          or (sel.isManual and ns.L("contactsSavedTag")
+            or (sel.isMet and formatMetLine(sel) or ns.L("contactsRecentTag")))
+        local metaParts = {}
+        if lvl and lvl > 0 then metaParts[#metaParts + 1] = ns.L("contactsLvlShort", math.floor(lvl)) end
+        if className ~= "" then metaParts[#metaParts + 1] = "|cff" .. hex .. className .. "|r" end
+        if kindStr ~= "" then metaParts[#metaParts + 1] = kindStr end
+        if not sel.isAlt and not sel.isMet and sel.metWhere then
+          local metStr = formatMetLine(sel)
+          if metStr ~= "" then metaParts[#metaParts + 1] = metStr end
+        end
+        local metaText = table.concat(metaParts, " · ")
+        if profStr ~= "" then
+          metaText = metaText ~= "" and (metaText .. "\n" .. profStr) or profStr
+        end
+        ui.selName:SetText("|cff" .. hex .. sel.name .. "|r")
+        ui.selMeta:SetText(metaText)
+        if not self._syncingContactNote and not ui.selNoteEdit:HasFocus() then
+          self._syncingContactNote = true
+          ui.selNoteEdit:SetText(sel.note or "")
+          self._syncingContactNote = false
+        end
+        local isMetUnsaved = sel.isMet and not sel.isAlt and not sel.isManual
+        ui.saveNoteBtn:SetText(isMetUnsaved and ns.L("contactsAddShort") or ns.L("contactsSaveNoteBtn"))
+        ui.favToggleBtn:SetText(sel.isFavorite and ns.L("contactsUnfavBtn") or ns.L("contactsFavBtn"))
+        local armed = self.contactsDeleteArmedUntil and GetTime() < self.contactsDeleteArmedUntil
+        ui.deleteBtn:SetText(armed and ns.L("contactsConfirmDeleteBtn") or ns.L("contactsDeleteBtn"))
+        local canDel = not sel.isAlt
+        ui.deleteBtn:SetEnabled(canDel)
+        ui.deleteBtn:SetAlpha(canDel and 1.0 or 0.45)
+        ui.selHint:SetText(sel.isAlt and ns.L("contactsAltProtected") or "")
+        ui.selEmpty:Hide()
+        ui.selWrap:Show()
+      end
+    end
   elseif tab == "search" then
     local ui = self.searchUI
     local rp = self.searchRight
@@ -4127,7 +5022,7 @@ function Panel:Refresh()
     rp.pager.prevBtn:SetEnabled(self.searchListPage > 1)
     rp.pager.nextBtn:SetEnabled(self.searchListPage < maxLP)
     rp.pager.label:SetText(string.format("%d / %d", self.searchListPage, maxLP))
-  end -- if tab == "inbox" / "send" / "search"
+  end -- if tab == "inbox" / "send" / "contacts" / "search"
 
   self:UpdateChrome()
   self:UpdateTrayText()
@@ -4190,6 +5085,8 @@ function Panel:ShowForMailbox()
   self.showingBlizzard = false
   showReturnButton(false)
   self:SetSendFeedback(nil, false)
+  self:SetContactsFeedback(nil, false)
+  self.contactsDeleteArmedUntil = 0
   self.toAuto = false
   self.subjAuto = false
   self.cleanArmedUntil = 0
@@ -4250,6 +5147,7 @@ function Panel:OnCombatChanged(inCombat)
       local focus = GetCurrentKeyBoardFocus()
       if focus and ((self.sendUI and (focus == self.sendUI.toEdit or focus == self.sendUI.subjEdit or focus == self.sendUI.bodyEdit))
           or (self.sendRight and (focus == self.sendRight.goldEdit or focus == self.sendRight.silverEdit or focus == self.sendRight.copperEdit))
+          or (self.contactsUI and (focus == self.contactsUI.searchEdit or focus == self.contactsUI.addNameEdit or focus == self.contactsUI.addNoteEdit or focus == self.contactsUI.selNoteEdit))
           or (self.searchUI and focus == self.searchUI.searchEdit)) then
         if type(focus.ClearFocus) == "function" then pcall(focus.ClearFocus, focus) end
       end
@@ -4268,6 +5166,7 @@ end
 
 function Panel:Hide()
   self.cleanArmedUntil = 0
+  self.contactsDeleteArmedUntil = 0
   self._hoveredSlot = nil
   if self.SetActionCursor then self:SetActionCursor(nil) end
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end

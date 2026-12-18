@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.6.15"
+  or "0.6.16"
 
 local DEFAULTS = {
   enabled = true,
@@ -38,9 +38,11 @@ local DEFAULTS = {
   -- Persistent state (preserved on ResetDefaults)
   window = nil,             -- standalone settings window saved position
   panelPos = nil,           -- free dock saved position
-  alts = {},                -- [realmKey][charName] = { class, lastSeen, profs = { [profKey] = rank } }
+  alts = {},                -- [realmKey][charName] = { class, level, lastSeen, profs = { [profKey] = rank } }
   recent = {},              -- [realmKey] = { name1, name2, ... }
   favorites = {},           -- [realmKey] = { [name] = true }
+  contacts = {},            -- [realmKey] = { [name] = { manual = true/nil, note = "...", class, level } }
+  met = {},                 -- [realmKey][charName] = { class, level, lastSeen, where = "party"|"raid" }
   profOverrides = {},       -- [realmKey] = { [profKey] = "Recipient Name" }
   inboxCache = {},          -- [realmKey][charName] = { class, lastSeen, items = { ... } }
   sendRules = {},           -- [realmKey] = { lockboxes = { route, subject }, custom = { ... }, nextId }
@@ -66,6 +68,8 @@ local function ensureDB()
   if type(PadMailDB.alts) ~= "table" then PadMailDB.alts = {} end
   if type(PadMailDB.recent) ~= "table" then PadMailDB.recent = {} end
   if type(PadMailDB.favorites) ~= "table" then PadMailDB.favorites = {} end
+  if type(PadMailDB.contacts) ~= "table" then PadMailDB.contacts = {} end
+  if type(PadMailDB.met) ~= "table" then PadMailDB.met = {} end
   if type(PadMailDB.profOverrides) ~= "table" then PadMailDB.profOverrides = {} end
   if type(PadMailDB.inboxCache) ~= "table" then PadMailDB.inboxCache = {} end
   if type(PadMailDB.sendRules) ~= "table" then PadMailDB.sendRules = {} end
@@ -207,17 +211,13 @@ local function migrateLegacyContacts(key, fullName, firstName)
   end
 end
 
-function ns.RecordCurrentCharacter()
+function ns.RecordCurrentCharacter(overrideLevel)
   if not ns.db then return end
   local name, firstName = ns.Compat.GetPlayerName()
   if type(name) ~= "string" or name == "" then return end
-  local classToken
-  if type(UnitClass) == "function" then
-    local _, token = UnitClass("player")
-    if ns.Compat.IsReadable(token) and type(token) == "string" and token ~= "" then
-      classToken = token
-    end
-  end
+  local classToken, level = ns.Compat.GetUnitClassAndLevel("player")
+  local ovrLvl = tonumber(overrideLevel)
+  if ovrLvl and ovrLvl > 0 then level = math.floor(ovrLvl) end
   local key = ns.RealmKey()
   if not ns._legacyMigrated then
     ns._legacyMigrated = true
@@ -232,6 +232,7 @@ function ns.RecordCurrentCharacter()
   end
   ns.db.alts[key][name] = {
     class = classToken or (type(existing) == "table" and existing.class) or "PRIEST",
+    level = level or (type(existing) == "table" and tonumber(existing.level)) or nil,
     lastSeen = type(time) == "function" and time() or 0,
     profs = profs,
   }
@@ -681,10 +682,336 @@ function ns.RecordRecentRecipient(name)
   while #list > 15 do table.remove(list) end
 end
 
-function ns.RemoveRecentRecipient(name)
+ns.MAX_CONTACT_NOTE_LEN = 60
+ns.MAX_MET_CONTACTS = 100
+
+local function trimContactName(name)
+  if type(name) ~= "string" then return "" end
+  return (name:match("^%s*(.-)%s*$") or ""):gsub("%s+", " ")
+end
+
+local function trimContactNote(note)
+  if type(note) ~= "string" then return "" end
+  local clean = note:gsub("[\r\n\t]", " ")
+  return (clean:match("^%s*(.-)%s*$") or ""):gsub("%s+", " ")
+end
+
+local function findKeyInsensitive(tbl, low)
+  if type(tbl) ~= "table" or low == "" then return nil end
+  for k in pairs(tbl) do
+    if type(k) == "string" and ns.Compat.LowerUTF8(k) == low then
+      return k
+    end
+  end
+  return nil
+end
+
+local function findArrayValueInsensitive(arr, low)
+  if type(arr) ~= "table" or low == "" then return nil end
+  for _, v in ipairs(arr) do
+    if type(v) == "string" and ns.Compat.LowerUTF8(v) == low then
+      return v
+    end
+  end
+  return nil
+end
+
+function ns.NotifyContactsChanged()
+  if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.Refresh then
+    ns.Panel:Refresh()
+  end
+end
+
+local function notifyMetChanged()
+  local p = ns.Panel
+  if not (p and p.frame and p.frame:IsShown()) then return end
+  local toShown = p.sendUI and p.sendUI.toMenu and p.sendUI.toMenu:IsShown()
+  if p.activeTab == "contacts" or toShown then
+    if p.Refresh then p:Refresh() end
+  end
+end
+
+function ns.FormatContactClassLevel(c)
+  if type(c) ~= "table" then return "" end
+  local parts = {}
+  local lvl = tonumber(c.level)
+  if lvl and lvl > 0 then
+    parts[#parts + 1] = ns.L("contactsLvlShort", math.floor(lvl))
+  end
+  local cls = ns.Compat.LocalizedClassName(c.class)
+  if cls ~= "" then
+    parts[#parts + 1] = cls
+  end
+  return table.concat(parts, " ")
+end
+
+function ns.FormatRelativeTime(ts)
+  local t = tonumber(ts)
+  if not t or t <= 0 or type(time) ~= "function" then return "" end
+  local diff = math.max(0, time() - t)
+  if diff < 60 then return ns.L("contactsTimeNow") end
+  if diff < 3600 then return ns.L("contactsTimeMin", math.floor(diff / 60)) end
+  if diff < 86400 then return ns.L("contactsTimeHour", math.floor(diff / 3600)) end
+  return ns.L("contactsTimeDay", math.floor(diff / 86400))
+end
+
+local function pruneMetBucket(bucket)
+  local keys = {}
+  for k, info in pairs(bucket) do
+    keys[#keys + 1] = { k = k, t = (type(info) == "table" and tonumber(info.lastSeen)) or 0 }
+  end
+  if #keys <= ns.MAX_MET_CONTACTS then return end
+  table.sort(keys, function(a, b)
+    if a.t ~= b.t then return a.t > b.t end
+    return ns.Compat.LowerUTF8(a.k) < ns.Compat.LowerUTF8(b.k)
+  end)
+  for i = ns.MAX_MET_CONTACTS + 1, #keys do
+    bucket[keys[i].k] = nil
+  end
+end
+
+local function recordMetMember(name, classToken, level, where, suppressNotify)
+  if not ns.db then return false end
+  local clean = trimContactName(name)
+  if clean == "" or ns.IsSelfName(clean) then return false end
+  local key = ns.RealmKey()
+  local low = ns.Compat.LowerUTF8(clean)
+  if findKeyInsensitive(ns.db.alts[key], low) then return false end
+
+  ns.db.met = type(ns.db.met) == "table" and ns.db.met or {}
+  ns.db.met[key] = type(ns.db.met[key]) == "table" and ns.db.met[key] or {}
+  local bucket = ns.db.met[key]
+  local existingKey = findKeyInsensitive(bucket, low)
+  local existing = existingKey and type(bucket[existingKey]) == "table" and bucket[existingKey] or nil
+  local canonical = existingKey or clean
+  local lvl = tonumber(level)
+  lvl = (lvl and lvl > 0) and math.floor(lvl) or nil
+  local cls = (type(classToken) == "string" and classToken ~= "") and classToken or nil
+  local src = (where == "raid" or where == "party") and where or (existing and existing.where) or "party"
+  local now = type(time) == "function" and time() or 0
+
+  local newCls = cls or (existing and existing.class) or nil
+  local newLvl = lvl or (existing and tonumber(existing.level)) or nil
+  local changed = (not existing)
+    or existing.class ~= newCls
+    or tonumber(existing.level) ~= newLvl
+    or existing.where ~= src
+
+  bucket[canonical] = {
+    class = newCls,
+    level = newLvl,
+    lastSeen = now,
+    where = src,
+  }
+
+  -- Also keep saved contacts enriched permanently even if they later age out of the met cap.
+  local savedBucket = ns.db.contacts and ns.db.contacts[key]
+  local savedKey = findKeyInsensitive(savedBucket, low)
+  if savedKey and type(savedBucket[savedKey]) == "table" then
+    local sc = savedBucket[savedKey]
+    if newCls and sc.class ~= newCls then sc.class = newCls; changed = true end
+    if newLvl and tonumber(sc.level) ~= newLvl then sc.level = newLvl; changed = true end
+  end
+
+  pruneMetBucket(bucket)
+  if changed and not suppressNotify then notifyMetChanged() end
+  return changed
+end
+
+function ns.RecordMetMember(name, classToken, level, where)
+  return recordMetMember(name, classToken, level, where, false)
+end
+
+-- Event-driven party/raid scan only (never scans mouseover/target/nameplates for zero idle overhead).
+function ns.ScanGroupMembers()
+  if not ns.db then return 0 end
+  local inRaid = type(IsInRaid) == "function" and IsInRaid() == true
+  local inGroup = type(IsInGroup) == "function" and IsInGroup() == true
+  if not inRaid and not inGroup then return 0 end
+  if ns.Compat.InCombat() then
+    ns._groupScanPending = true
+    return 0
+  end
+  ns._groupScanPending = false
+  local count = type(GetNumGroupMembers) == "function" and (tonumber(GetNumGroupMembers()) or 0) or 0
+  local limit = inRaid and count or math.min(4, count)
+  local prefix = inRaid and "raid" or "party"
+  local where = inRaid and "raid" or "party"
+  local scanned, changedAny = 0, false
+  for i = 1, limit do
+    local unit = prefix .. i
+    if (type(UnitExists) ~= "function" or UnitExists(unit))
+        and (type(UnitIsPlayer) ~= "function" or UnitIsPlayer(unit))
+        and not (type(UnitIsUnit) == "function" and UnitIsUnit(unit, "player")) then
+      local fullName = ns.Compat.GetUnitFullName(unit)
+      if fullName and not ns.IsSelfName(fullName) then
+        local cls, lvl = ns.Compat.GetUnitClassAndLevel(unit)
+        scanned = scanned + 1
+        if recordMetMember(fullName, cls, lvl, where, true) then
+          changedAny = true
+        end
+      end
+    end
+  end
+  if changedAny then notifyMetChanged() end
+  return scanned
+end
+
+local function scheduleGroupScan()
+  local inRaid = type(IsInRaid) == "function" and IsInRaid() == true
+  local inGroup = type(IsInGroup) == "function" and IsInGroup() == true
+  if not inRaid and not inGroup then return end
+  if ns.Compat.InCombat() then
+    ns._groupScanPending = true
+    return
+  end
+  ns.ScheduleOnce("pm_group_scan", 1.0, function()
+    ns.ScanGroupMembers()
+  end)
+end
+
+function ns.RemoveMetContact(name)
   if not ns.db or type(name) ~= "string" or name == "" then return false end
   local key = ns.RealmKey()
-  local low = ns.Compat.LowerUTF8(name)
+  local bucket = ns.db.met and ns.db.met[key]
+  if type(bucket) ~= "table" then return false end
+  local low = ns.Compat.LowerUTF8(trimContactName(name))
+  if low == "" then return false end
+  local removed = false
+  for mName in pairs(bucket) do
+    if type(mName) == "string" and ns.Compat.LowerUTF8(mName) == low then
+      bucket[mName] = nil
+      removed = true
+    end
+  end
+  if removed then ns.NotifyContactsChanged() end
+  return removed
+end
+
+local function applyMetInfo(entry, metInfo)
+  if type(entry) ~= "table" or type(metInfo) ~= "table" then return end
+  if type(metInfo.class) == "string" and metInfo.class ~= "" then
+    entry.class = metInfo.class
+  end
+  local lvl = tonumber(metInfo.level)
+  if lvl and lvl > 0 then
+    entry.level = math.floor(lvl)
+  end
+end
+
+function ns.AddContact(name, note)
+  if not ns.db then return false, nil, "contactsErrEmpty" end
+  local clean = trimContactName(name)
+  if clean == "" then return false, nil, "contactsErrEmpty" end
+  if ns.IsSelfName(clean) then return false, nil, "sendSelfError" end
+  local cleanNote = trimContactNote(note)
+  local key = ns.RealmKey()
+  local low = ns.Compat.LowerUTF8(clean)
+
+  ns.db.contacts = type(ns.db.contacts) == "table" and ns.db.contacts or {}
+  ns.db.contacts[key] = type(ns.db.contacts[key]) == "table" and ns.db.contacts[key] or {}
+  local bucket = ns.db.contacts[key]
+
+  local altKey = findKeyInsensitive(ns.db.alts[key], low)
+  if altKey then
+    if cleanNote ~= "" then
+      local entry = type(bucket[altKey]) == "table" and bucket[altKey] or {}
+      entry.note = cleanNote
+      bucket[altKey] = entry
+    end
+    ns.NotifyContactsChanged()
+    return true, altKey, "updated"
+  end
+
+  local metBucket = ns.db.met and ns.db.met[key]
+  local metKey = findKeyInsensitive(metBucket, low)
+  local metInfo = metKey and type(metBucket[metKey]) == "table" and metBucket[metKey] or nil
+
+  local existingKey = findKeyInsensitive(bucket, low)
+  if existingKey and type(bucket[existingKey]) == "table" and bucket[existingKey].manual == true then
+    local entry = bucket[existingKey]
+    if cleanNote ~= "" then
+      entry.note = cleanNote
+    end
+    applyMetInfo(entry, metInfo)
+    ns.NotifyContactsChanged()
+    return true, existingKey, "exists"
+  end
+
+  local canonical = existingKey
+    or findArrayValueInsensitive(ns.db.recent[key], low)
+    or findKeyInsensitive(ns.db.favorites[key], low)
+    or metKey
+    or clean
+  local entry = (existingKey and type(bucket[existingKey]) == "table") and bucket[existingKey] or {}
+  if existingKey and existingKey ~= canonical then
+    bucket[existingKey] = nil
+  end
+  entry.manual = true
+  if cleanNote ~= "" then
+    entry.note = cleanNote
+  elseif entry.note == "" then
+    entry.note = nil
+  end
+  applyMetInfo(entry, metInfo)
+  bucket[canonical] = entry
+  ns.NotifyContactsChanged()
+  return true, canonical, "added"
+end
+
+function ns.SetContactNote(name, note)
+  if not ns.db then return false end
+  local clean = trimContactName(name)
+  if clean == "" then return false end
+  local cleanNote = trimContactNote(note)
+  local key = ns.RealmKey()
+  local low = ns.Compat.LowerUTF8(clean)
+
+  ns.db.contacts = type(ns.db.contacts) == "table" and ns.db.contacts or {}
+  ns.db.contacts[key] = type(ns.db.contacts[key]) == "table" and ns.db.contacts[key] or {}
+  local bucket = ns.db.contacts[key]
+
+  local metBucket = ns.db.met and ns.db.met[key]
+  local metKey = findKeyInsensitive(metBucket, low)
+  local metInfo = metKey and type(metBucket[metKey]) == "table" and metBucket[metKey] or nil
+
+  local existingKey = findKeyInsensitive(bucket, low)
+  local canonical = existingKey
+    or findKeyInsensitive(ns.db.alts[key], low)
+    or findArrayValueInsensitive(ns.db.recent[key], low)
+    or findKeyInsensitive(ns.db.favorites[key], low)
+    or metKey
+    or clean
+  local entry = (existingKey and type(bucket[existingKey]) == "table") and bucket[existingKey] or {}
+  if existingKey and existingKey ~= canonical then
+    bucket[existingKey] = nil
+  end
+  if not findKeyInsensitive(ns.db.alts[key], low) then
+    applyMetInfo(entry, metInfo)
+  end
+
+  if cleanNote == "" then
+    entry.note = nil
+    if entry.manual or entry.class or entry.level then
+      bucket[canonical] = entry
+    else
+      bucket[canonical] = nil
+    end
+  else
+    entry.note = cleanNote
+    bucket[canonical] = entry
+  end
+  ns.NotifyContactsChanged()
+  return true
+end
+
+function ns.RemoveContact(name)
+  if not ns.db or type(name) ~= "string" or name == "" then return false end
+  local key = ns.RealmKey()
+  local low = ns.Compat.LowerUTF8(trimContactName(name))
+  if low == "" then return false end
+  if findKeyInsensitive(ns.db.alts[key], low) then return false end
+
   local removed = false
   local list = ns.db.recent[key]
   if type(list) == "table" then
@@ -704,28 +1031,51 @@ function ns.RemoveRecentRecipient(name)
       end
     end
   end
+  local bucket = ns.db.contacts and ns.db.contacts[key]
+  if type(bucket) == "table" then
+    for cName in pairs(bucket) do
+      if type(cName) == "string" and ns.Compat.LowerUTF8(cName) == low then
+        bucket[cName] = nil
+        removed = true
+      end
+    end
+  end
+  if removed then ns.NotifyContactsChanged() end
   return removed
+end
+
+function ns.RemoveRecentRecipient(name)
+  return ns.RemoveContact(name)
 end
 
 function ns.IsFavoriteRecipient(name)
   if not ns.db or type(name) ~= "string" then return false end
   local favs = ns.db.favorites[ns.RealmKey()]
-  return type(favs) == "table" and favs[name] == true
+  if type(favs) ~= "table" then return false end
+  if favs[name] == true then return true end
+  local k = findKeyInsensitive(favs, ns.Compat.LowerUTF8(trimContactName(name)))
+  return k ~= nil and favs[k] == true
 end
 
 function ns.ToggleFavoriteRecipient(name)
   if not ns.db or type(name) ~= "string" or name == "" then return end
+  local clean = trimContactName(name)
+  if clean == "" then return end
   local key = ns.RealmKey()
   ns.db.favorites[key] = ns.db.favorites[key] or {}
-  if ns.db.favorites[key][name] then
-    ns.db.favorites[key][name] = nil
+  local favs = ns.db.favorites[key]
+  local low = ns.Compat.LowerUTF8(clean)
+  local existingKey = findKeyInsensitive(favs, low)
+  if existingKey and favs[existingKey] then
+    favs[existingKey] = nil
   else
-    ns.db.favorites[key][name] = true
+    if existingKey then favs[existingKey] = nil end
+    favs[clean] = true
   end
-  if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+  ns.NotifyContactsChanged()
 end
 
--- Returns sorted list of { name, class, isAlt, isFavorite } excluding the currently logged-in character.
+-- Returns sorted list of { name, class, level, profs, isAlt, isManual, isFavorite, note, lastSeen, metWhere } excluding current character.
 function ns.GetContacts()
   if not ns.db then return {} end
   local key = ns.RealmKey()
@@ -735,18 +1085,79 @@ function ns.GetContacts()
   local favs = ns.db.favorites[key] or {}
   local alts = ns.db.alts[key] or {}
   local recent = ns.db.recent[key] or {}
+  local saved = (ns.db.contacts and ns.db.contacts[key]) or {}
+  local met = (ns.db.met and ns.db.met[key]) or {}
+
+  local favLow = {}
+  for favName, val in pairs(favs) do
+    if val and type(favName) == "string" then
+      favLow[ns.Compat.LowerUTF8(favName)] = favName
+    end
+  end
+  local noteLow, savedLow = {}, {}
+  for cName, info in pairs(saved) do
+    if type(cName) == "string" and type(info) == "table" then
+      local low = ns.Compat.LowerUTF8(cName)
+      savedLow[low] = info
+      if type(info.note) == "string" and info.note ~= "" then
+        noteLow[low] = info.note
+      end
+    end
+  end
+  local metLow = {}
+  for mName, info in pairs(met) do
+    if type(mName) == "string" and type(info) == "table" then
+      metLow[ns.Compat.LowerUTF8(mName)] = info
+    end
+  end
+
+  local function enrichFromMet(low)
+    local m = metLow[low]
+    local s = savedLow[low]
+    local cls = (m and m.class) or (s and s.class) or nil
+    local lvl = (m and tonumber(m.level)) or (s and tonumber(s.level)) or nil
+    if lvl and lvl <= 0 then lvl = nil end
+    return cls, lvl, m and m.lastSeen or nil, m and m.where or nil
+  end
 
   for altName, info in pairs(alts) do
     local low = ns.Compat.LowerUTF8(altName)
     if not ns.IsSelfName(altName) then
       seen[low] = true
+      local lvl = type(info) == "table" and tonumber(info.level) or nil
+      if lvl and lvl <= 0 then lvl = nil end
       out[#out + 1] = {
         name = altName,
         class = type(info) == "table" and info.class or nil,
+        level = lvl,
         profs = type(info) == "table" and info.profs or nil,
         isAlt = true,
-        isFavorite = favs[altName] == true,
+        isManual = false,
+        isFavorite = favLow[low] ~= nil,
+        note = noteLow[low],
+        lastSeen = type(info) == "table" and info.lastSeen or nil,
       }
+    end
+  end
+
+  for cName, info in pairs(saved) do
+    if type(cName) == "string" and type(info) == "table" and info.manual == true then
+      local low = ns.Compat.LowerUTF8(cName)
+      if not ns.IsSelfName(cName) and not seen[low] then
+        seen[low] = true
+        local cls, lvl, lastSeen, metWhere = enrichFromMet(low)
+        out[#out + 1] = {
+          name = cName,
+          class = cls,
+          level = lvl,
+          isAlt = false,
+          isManual = true,
+          isFavorite = favLow[low] ~= nil,
+          note = noteLow[low],
+          lastSeen = lastSeen,
+          metWhere = metWhere,
+        }
+      end
     end
   end
 
@@ -754,31 +1165,97 @@ function ns.GetContacts()
     local low = ns.Compat.LowerUTF8(recName)
     if not ns.IsSelfName(recName) and not seen[low] then
       seen[low] = true
+      local cls, lvl, lastSeen, metWhere = enrichFromMet(low)
       out[#out + 1] = {
         name = recName,
-        class = nil,
+        class = cls,
+        level = lvl,
         isAlt = false,
-        isFavorite = favs[recName] == true,
+        isManual = false,
+        isFavorite = favLow[low] ~= nil,
+        note = noteLow[low],
+        lastSeen = lastSeen,
+        metWhere = metWhere,
       }
     end
   end
 
-  for favName in pairs(favs) do
-    local low = ns.Compat.LowerUTF8(favName)
-    if not ns.IsSelfName(favName) and not seen[low] then
-      seen[low] = true
-      out[#out + 1] = {
-        name = favName,
-        class = nil,
-        isAlt = false,
-        isFavorite = true,
-      }
+  for favName, val in pairs(favs) do
+    if val and type(favName) == "string" then
+      local low = ns.Compat.LowerUTF8(favName)
+      if not ns.IsSelfName(favName) and not seen[low] then
+        seen[low] = true
+        local cls, lvl, lastSeen, metWhere = enrichFromMet(low)
+        out[#out + 1] = {
+          name = favName,
+          class = cls,
+          level = lvl,
+          isAlt = false,
+          isManual = false,
+          isFavorite = true,
+          note = noteLow[low],
+          lastSeen = lastSeen,
+          metWhere = metWhere,
+        }
+      end
     end
   end
 
   table.sort(out, function(a, b)
     if a.isFavorite ~= b.isFavorite then return a.isFavorite end
     if a.isAlt ~= b.isAlt then return a.isAlt end
+    if a.isManual ~= b.isManual then return a.isManual end
+    return ns.Compat.LowerUTF8(a.name) < ns.Compat.LowerUTF8(b.name)
+  end)
+  return out
+end
+
+-- Returns recently met party/raid players sorted newest-first, enriched with saved/favorite/note state.
+function ns.GetMetContacts()
+  if not ns.db then return {} end
+  local key = ns.RealmKey()
+  local met = (ns.db.met and ns.db.met[key]) or {}
+  local alts = ns.db.alts[key] or {}
+  local favs = ns.db.favorites[key] or {}
+  local saved = (ns.db.contacts and ns.db.contacts[key]) or {}
+
+  local altLow, favLow, savedLow = {}, {}, {}
+  for aName in pairs(alts) do
+    if type(aName) == "string" then altLow[ns.Compat.LowerUTF8(aName)] = true end
+  end
+  for fName, val in pairs(favs) do
+    if val and type(fName) == "string" then favLow[ns.Compat.LowerUTF8(fName)] = true end
+  end
+  for sName, info in pairs(saved) do
+    if type(sName) == "string" and type(info) == "table" then savedLow[ns.Compat.LowerUTF8(sName)] = info end
+  end
+
+  local out = {}
+  for mName, info in pairs(met) do
+    if type(mName) == "string" and type(info) == "table" then
+      local low = ns.Compat.LowerUTF8(mName)
+      if not ns.IsSelfName(mName) and not altLow[low] then
+        local s = savedLow[low]
+        local lvl = tonumber(info.level) or (s and tonumber(s.level)) or nil
+        if lvl and lvl <= 0 then lvl = nil end
+        out[#out + 1] = {
+          name = mName,
+          class = info.class or (s and s.class) or nil,
+          level = lvl,
+          lastSeen = tonumber(info.lastSeen) or 0,
+          metWhere = (info.where == "raid" or info.where == "party") and info.where or "party",
+          isAlt = false,
+          isManual = (s and s.manual == true) or false,
+          isFavorite = favLow[low] == true,
+          isMet = true,
+          note = (s and type(s.note) == "string" and s.note ~= "") and s.note or nil,
+        }
+      end
+    end
+  end
+
+  table.sort(out, function(a, b)
+    if a.lastSeen ~= b.lastSeen then return a.lastSeen > b.lastSeen end
     return ns.Compat.LowerUTF8(a.name) < ns.Compat.LowerUTF8(b.name)
   end)
   return out
@@ -836,18 +1313,22 @@ function ns.ResetDefaults()
   local keepAlts = ns.db.alts
   local keepRecent = ns.db.recent
   local keepFavs = ns.db.favorites
+  local keepContacts = ns.db.contacts
+  local keepMet = ns.db.met
   local keepOvr = ns.db.profOverrides
   local keepInbox = ns.db.inboxCache
   local keepRules = ns.db.sendRules
   for k, v in pairs(DEFAULTS) do
-    if k ~= "alts" and k ~= "recent" and k ~= "favorites" and k ~= "profOverrides"
-      and k ~= "inboxCache" and k ~= "sendRules" then
+    if k ~= "alts" and k ~= "recent" and k ~= "favorites" and k ~= "contacts" and k ~= "met"
+      and k ~= "profOverrides" and k ~= "inboxCache" and k ~= "sendRules" then
       ns.db[k] = type(v) == "table" and copyTable(v) or v
     end
   end
   ns.db.alts = keepAlts
   ns.db.recent = keepRecent
   ns.db.favorites = keepFavs
+  ns.db.contacts = type(keepContacts) == "table" and keepContacts or {}
+  ns.db.met = type(keepMet) == "table" and keepMet or {}
   ns.db.profOverrides = keepOvr
   ns.db.inboxCache = keepInbox
   ns.db.sendRules = type(keepRules) == "table" and keepRules or {}
@@ -1076,6 +1557,8 @@ local registeredEvents = {
   "PLAYER_LOGIN",
   "PLAYER_ENTERING_WORLD",
   "PLAYER_LOGOUT",
+  "PLAYER_LEVEL_UP",
+  "GROUP_ROSTER_UPDATE",
   "SKILL_LINES_CHANGED",
   "TRADE_SKILL_SHOW",
   "MAIL_SHOW",
@@ -1122,6 +1605,19 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
       ns.Compat.InitInputMode()
     end
     ns.RecordCurrentCharacter()
+    if event == "PLAYER_ENTERING_WORLD" then
+      scheduleGroupScan()
+    end
+    return
+  end
+
+  if event == "PLAYER_LEVEL_UP" then
+    ns.RecordCurrentCharacter(arg1)
+    return
+  end
+
+  if event == "GROUP_ROSTER_UPDATE" then
+    scheduleGroupScan()
     return
   end
 
@@ -1275,6 +1771,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     end
     if ns.Settings and ns.Settings.OnCombatChanged then
       ns.Settings:OnCombatChanged(inCombat)
+    end
+    if not inCombat and ns._groupScanPending then
+      scheduleGroupScan()
     end
     return
   end

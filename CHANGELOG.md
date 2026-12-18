@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.16
+
+- **Contacts Tab & Notes**:
+  - Added a dedicated **Contacts** side tab between *Send Mail* and *Global Search* for managing large per-realm contact lists with no 15-entry cap.
+  - Supports searching by name, note, or profession, filtering (*All*, *Favs*, *Alts*, *Saved*), pagination (mouse wheel, arrows, and gamepad Right Stick), favoriting (star icon, right-click, or `[Y]`), manually adding contacts, editing a 60-character note on any contact (alts, saved, or recent), jumping straight to *Send Mail* (`[X]` on gamepad), and double-confirm deleting non-alt contacts (auto-detected alts remain protected with editable notes).
+  - Saved contacts and notes persist per realm in `PadMailDB.contacts`, are preserved across *Reset defaults*, and display in the Send Mail `To:` dropdown and tooltips.
+  - Localized all Contacts UI strings across all 11 supported languages.
+- **Class, Level & Recently Met (Party/Raid) Finder**:
+  - Characters now record class and level for your own alts (`PLAYER_LEVEL_UP` + login) and for players you group with in a party or raid (strictly event-driven via debounced `GROUP_ROSTER_UPDATE` and `PLAYER_ENTERING_WORLD`, never scanning mouseover, targets, or nameplates; combat-deferred and guarded against secret values and unknown levels).
+  - Displays class color, localized class name, and level (`Lv. %d`) across the Contacts list, Selected Contact pane, hover tooltips, and Send Mail `To:` dropdown.
+  - Added a **Met** filter pill inside the Contacts tab (per-realm capped at 100 entries in `PadMailDB.met`, preserved across *Reset defaults*) to search recently met party/raid players by name, class, level, or source (`Party`/`Raid`), save them to Contacts with one click (retaining class and level permanently), favorite them, jump straight to *Send Mail*, or remove them.
+  - Supports WoW Forever two-word names and Retail/Classic cross-realm `Name-Realm` group members.
+- **Narrower Single-Row Quick Attach Buttons**:
+  - Converted Send Mail's Quick Attach buttons into compact themed icon tiles (`25×26`, `2px` gap, desaturated when disabled, gold hover border) with *Clear* pinned to the right edge so all 10 buttons (4 built-in + 5 custom + *Clear*) fit cleanly on a single row without widening or wrapping.
+
 ## 0.6.15
 
 - **Grey Out Unavailable Buttons Across Inbox & Send Mail**:
