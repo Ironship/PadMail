@@ -178,19 +178,18 @@ function Engine:Scan()
     numItems = tonumber(n) or 0
     totalItems = tonumber(t) or numItems
   end
-  local s = {
-    numItems = numItems,
-    totalItems = totalItems,
-    totalMoney = 0,
-    totalAttachments = 0,
-    allEligible = 0,
-    moneyEligible = 0,
-    expiring = 0,
-    ahEligible = 0,
-    cleanEligible = 0,
-    codCount = 0,
-    freeSlots = ns.Compat.CountFreeBagSlots(),
-  }
+  local s = self.stats
+  s.numItems = numItems
+  s.totalItems = totalItems
+  s.totalMoney = 0
+  s.totalAttachments = 0
+  s.allEligible = 0
+  s.moneyEligible = 0
+  s.expiring = 0
+  s.ahEligible = 0
+  s.cleanEligible = 0
+  s.codCount = 0
+  s.freeSlots = ns.Compat.CountFreeBagSlots()
 
   for i = 1, numItems do
     local m = readMail(i, scanScratch)
@@ -272,6 +271,8 @@ function Engine:Finish(reason)
   self.stepPending = false
   self.currentFP = nil
   self.currentAction = nil
+  self.currentMailIndex = nil
+  self.lastMoneyMailIndex = nil
   tickerFrame:Hide()
 
   self:Scan()
@@ -331,7 +332,7 @@ function Engine:FindNextAction()
   local canTakeItem = (not self.bagsHitLimit) and (freeSlots > keepFree)
 
   for i = numItems, 1, -1 do
-    local m = readMail(i)
+    local m = readMail(i, scanScratch)
     if m and matchesMode(m, self.mode) then
       if self.mode == "clean" then
         local fp = mailFingerprint(m, 0)
@@ -503,6 +504,7 @@ function Engine:Step()
   self.stepSentAt = now
   self.currentFP = action.fp
   self.currentAction = action.kind
+  self.currentMailIndex = action.index
   self.currentMailHadItems = action.mail.hasItem
 
   if action.kind == "delete" then
@@ -577,6 +579,8 @@ function Engine:Start(mode)
   self.doneCount = 0
   self.itemsTaken = 0
   self.mailsDeleted = 0
+  self.currentMailIndex = nil
+  self.lastMoneyMailIndex = nil
   self.startMoney = (type(GetMoney) == "function" and GetMoney()) or 0
   self.lastActionTime = 0
   self.statusText = mode == "clean"
@@ -617,14 +621,24 @@ function Engine:OnInboxUpdate()
         self.doneCount = self.doneCount + 1
       elseif self.currentAction == "item" then
         self.itemsTaken = self.itemsTaken + 1
+        if (self.currentMailHadItems or 0) <= 1 then
+          if self.lastMoneyMailIndex ~= self.currentMailIndex then
+            self.doneCount = self.doneCount + 1
+          end
+          self.lastMoneyMailIndex = nil
+        end
       elseif self.currentAction == "autoloot" then
         self.itemsTaken = self.itemsTaken + (self.currentMailHadItems or 0)
         self.doneCount = self.doneCount + 1
       elseif self.currentAction == "money" then
         self.doneCount = self.doneCount + 1
+        if (self.currentMailHadItems or 0) > 0 then
+          self.lastMoneyMailIndex = self.currentMailIndex
+        end
       end
       self.currentFP = nil
       self.currentAction = nil
+      self.currentMailIndex = nil
     end
   end
 end

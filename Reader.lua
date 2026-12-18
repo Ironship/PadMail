@@ -17,6 +17,11 @@ ns.Reader = Reader
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local ATTACH_MAX = ATTACHMENTS_MAX_RECEIVE or 12
 
+local function posDim(v, fallback)
+  v = tonumber(v)
+  return (v and v > 1) and v or fallback
+end
+
 local function setShadow(fs)
   if type(fs) == "table" and type(fs.SetShadowOffset) == "function" then
     fs:SetShadowOffset(1, -1)
@@ -149,26 +154,22 @@ function Reader:Create(parent)
     end)
   end
 
-  -- Top bar: Back button + From / Subject
-  local backBtn = makeBtn(f, 92, 22, ns.L("btnBackToList"), function() Reader:Close() end)
-  backBtn:SetPoint("TOPLEFT", 0, 0)
-  self.backBtn = backBtn
-
+  -- Header: From + DaysLeft + Subject (compact for split-pane Reader)
   local daysText = setShadow(ns.Fonts:String(f, "OVERLAY", "HighlightSmall"))
-  daysText:SetPoint("TOPRIGHT", -2, -4)
+  daysText:SetPoint("TOPRIGHT", -2, -2)
   self.daysText = daysText
 
   local fromText = setShadow(ns.Fonts:String(f, "OVERLAY", "Normal"))
-  fromText:SetPoint("TOPLEFT", 2, -28)
-  fromText:SetPoint("TOPRIGHT", -2, -28)
+  fromText:SetPoint("TOPLEFT", 2, -2)
+  fromText:SetPoint("RIGHT", daysText, "LEFT", -6, 0)
   fromText:SetJustifyH("LEFT")
   fromText:SetWordWrap(false)
   if type(fromText.SetMaxLines) == "function" then fromText:SetMaxLines(1) end
   self.fromText = fromText
 
   local subjText = setShadow(ns.Fonts:String(f, "OVERLAY", "HighlightSmall"))
-  subjText:SetPoint("TOPLEFT", 2, -46)
-  subjText:SetPoint("TOPRIGHT", -2, -46)
+  subjText:SetPoint("TOPLEFT", 2, -20)
+  subjText:SetPoint("TOPRIGHT", -2, -20)
   subjText:SetJustifyH("LEFT")
   subjText:SetWordWrap(false)
   if type(subjText.SetMaxLines) == "function" then subjText:SetMaxLines(1) end
@@ -177,9 +178,9 @@ function Reader:Create(parent)
   -- Scrollable letter body box
   local okBody, bodyBox = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
   if not okBody or type(bodyBox) ~= "table" then bodyBox = CreateFrame("Frame", nil, f) end
-  bodyBox:SetPoint("TOPLEFT", 0, -66)
-  bodyBox:SetPoint("TOPRIGHT", 0, -66)
-  bodyBox:SetHeight(112)
+  bodyBox:SetPoint("TOPLEFT", 0, -38)
+  bodyBox:SetPoint("TOPRIGHT", 0, -38)
+  bodyBox:SetHeight(110)
   if type(bodyBox.SetBackdrop) == "function" then
     bodyBox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     local c = ns.Panel and ns.Panel.COLOR
@@ -229,13 +230,14 @@ function Reader:Create(parent)
   end)
   self.bodyBox = bodyBox
   self.scroll = scroll
+  self.bodyScroll = scroll
   self.scrollContent = content
   self.bodyText = bodyText
   self.scrollUpBtn = scrollUpBtn
   self.scrollDownBtn = scrollDownBtn
 
   -- COD warning / Money button row
-  local moneyBtn = makeBtn(f, 180, 24, "", function()
+  local moneyBtn = makeBtn(f, 180, 22, "", function()
     if Reader.mailIndex and type(TakeInboxMoney) == "function" then
       pcall(TakeInboxMoney, Reader.mailIndex)
       ns.Compat.PlaySound("click")
@@ -257,9 +259,11 @@ function Reader:Create(parent)
   self.moneyBtn = moneyBtn
 
   local codBanner = setShadow(ns.Fonts:String(f, "OVERLAY", "HighlightSmall"))
-  codBanner:SetPoint("TOPLEFT", bodyBox, "BOTTOMLEFT", 2, -10)
-  codBanner:SetPoint("TOPRIGHT", bodyBox, "BOTTOMRIGHT", -2, -10)
+  codBanner:SetPoint("TOPLEFT", bodyBox, "BOTTOMLEFT", 2, -6)
+  codBanner:SetPoint("TOPRIGHT", bodyBox, "BOTTOMRIGHT", -2, -6)
   codBanner:SetJustifyH("LEFT")
+  codBanner:SetWordWrap(true)
+  if type(codBanner.SetMaxLines) == "function" then codBanner:SetMaxLines(2) end
   codBanner:SetTextColor(1, 0.35, 0.32)
   codBanner:Hide()
   self.codBanner = codBanner
@@ -336,20 +340,51 @@ function Reader:Create(parent)
     self.slots[i] = s
   end
 
-  -- Bottom Reader Action Bar: Take Mail [X] | Reply [Y] | Delete / Return
-  local takeBtn = makeBtn(f, 120, 24, ns.L("readerTakeMail"), function() Reader:TakeCurrentMail() end)
-  takeBtn:SetPoint("BOTTOMLEFT", 0, 0)
+  -- Bottom Reader 2-Row Action Bar:
+  -- Row 1: Take Mail [X] | Reply [Y]
+  -- Row 2: Delete/Return | Close [B]
+  local takeBtn = makeBtn(f, 180, 24, ns.L("readerTakeMail"), function() Reader:TakeCurrentMail() end)
   self.takeBtn = takeBtn
 
-  local replyBtn = makeBtn(f, 100, 24, ns.L("readerReply"), function() Reader:ReplyCurrentMail() end)
-  replyBtn:SetPoint("LEFT", takeBtn, "RIGHT", 6, 0)
+  local replyBtn = makeBtn(f, 180, 24, ns.L("readerReply"), function() Reader:ReplyCurrentMail() end)
   self.replyBtn = replyBtn
 
-  local delBtn = makeBtn(f, 100, 24, ns.L("readerDelete"), function() Reader:DeleteOrReturnCurrent() end)
-  delBtn:SetPoint("BOTTOMRIGHT", 0, 0)
+  local delBtn = makeBtn(f, 180, 24, ns.L("readerDelete"), function() Reader:DeleteOrReturnCurrent() end)
   self.delBtn = delBtn
 
+  local backBtn = makeBtn(f, 180, 24, ns.L("btnBackToList"), function() Reader:Close() end)
+  self.backBtn = backBtn
+
+  f:SetScript("OnSizeChanged", function()
+    Reader:LayoutFooter()
+  end)
+  self:LayoutFooter()
+
   return f
+end
+
+function Reader:LayoutFooter()
+  if not (self.frame and self.takeBtn and self.replyBtn and self.delBtn and self.backBtn) then return end
+  local fw = math.max(220, posDim(self.frame.GetWidth and self.frame:GetWidth(), 376))
+  local gapX = 6
+  local btnW = math.floor((fw - gapX) / 2)
+  local remW = fw - gapX - btnW
+
+  self.takeBtn:ClearAllPoints()
+  self.takeBtn:SetSize(btnW, 24)
+  self.takeBtn:SetPoint("BOTTOMLEFT", self.frame, "BOTTOMLEFT", 0, 28)
+
+  self.replyBtn:ClearAllPoints()
+  self.replyBtn:SetSize(remW, 24)
+  self.replyBtn:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", 0, 28)
+
+  self.delBtn:ClearAllPoints()
+  self.delBtn:SetSize(btnW, 24)
+  self.delBtn:SetPoint("BOTTOMLEFT", self.frame, "BOTTOMLEFT", 0, 0)
+
+  self.backBtn:ClearAllPoints()
+  self.backBtn:SetSize(remW, 24)
+  self.backBtn:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", 0, 0)
 end
 
 function Reader:ScrollBody(delta)
@@ -358,6 +393,10 @@ function Reader:ScrollBody(delta)
   local mx = math.max(0, (self.scrollContent:GetHeight() or 0) - (self.scroll:GetHeight() or 0))
   self.scroll:SetVerticalScroll(math.max(0, math.min(mx, cur + (delta or 0))))
   self:UpdateScrollButtons()
+end
+
+function Reader:ScrollBodyBy(delta)
+  return self:ScrollBody(delta)
 end
 
 function Reader:UpdateScrollButtons()
@@ -384,6 +423,7 @@ function Reader:GetPreferredFocusNode()
   if self.moneyBtn and self.moneyBtn:IsShown() then return self.moneyBtn end
   if self.takeBtn and self.takeBtn:IsEnabled() then return self.takeBtn end
   if self.replyBtn and self.replyBtn:IsEnabled() then return self.replyBtn end
+  if self.delBtn and self.delBtn:IsEnabled() then return self.delBtn end
   return self.backBtn
 end
 
@@ -395,6 +435,7 @@ function Reader:Open(index)
   if not self.frame then return end
   local num = (type(GetInboxNumItems) == "function" and GetInboxNumItems()) or 0
   if not index or index < 1 or index > num then return end
+  local wasOpen = self:IsOpen()
   self.mailIndex = index
   self.currentCod = 0
   self.codArmedSlot = nil
@@ -403,13 +444,15 @@ function Reader:Open(index)
   self.confirmUntil = 0
   if self.scroll then self.scroll:SetVerticalScroll(0) end
   self.frame:Show()
-  self:Refresh()
   if ns.Panel then
-    ns.Panel:OnReaderToggled(true)
+    ns.Panel:OnReaderToggled(true, wasOpen)
+  else
+    self:Refresh()
   end
 end
 
 function Reader:Close()
+  local prevMailIndex = self.mailIndex
   self.mailIndex = nil
   self.currentCod = 0
   self.codArmedSlot = nil
@@ -422,7 +465,7 @@ function Reader:Close()
       ns.Panel._hoveredSlot = nil
       ns.Panel:SetActionCursor(nil)
     end
-    ns.Panel:OnReaderToggled(false)
+    ns.Panel:OnReaderToggled(false, prevMailIndex)
   end
 end
 
@@ -509,7 +552,6 @@ function Reader:Refresh()
     self.codArmedUntil = 0
   end
 
-  self.backBtn:SetText(ns.L("btnBackToList"))
   self.fromText:SetText("|cffffd200" .. ns.L("readerFrom") .. "|r " .. tostring(sender or ""))
   self.subjText:SetText("|cffffd200" .. ns.L("readerSubject") .. "|r " .. tostring(subject or ""))
 
@@ -544,7 +586,7 @@ function Reader:Refresh()
   end
 
   local compact = #present > 12
-  local boxH = compact and 98 or 112
+  local boxH = compact and 94 or 110
   if self.bodyBox then self.bodyBox:SetHeight(boxH) end
 
   -- Body text or formatted AH invoice
@@ -555,7 +597,7 @@ function Reader:Refresh()
     if ok and type(text) == "string" and text ~= "" then body = text end
   end
   local displayBody = invoice or body or ns.L("readerNoBody")
-  local baseW = math.max(240, ((self.bodyBox and self.bodyBox:GetWidth()) or 360) - 14)
+  local baseW = math.max(200, posDim(self.bodyBox and self.bodyBox:GetWidth(), 376) - 14)
   self.scrollContent:SetWidth(baseW)
   self.bodyText:SetWidth(baseW)
   self.bodyText:SetText(displayBody)
@@ -565,7 +607,7 @@ function Reader:Refresh()
   self.scroll:SetPoint("TOPLEFT", 7, -6)
   self.scroll:SetPoint("BOTTOMRIGHT", needsScroll and -26 or -7, 6)
   if needsScroll then
-    local narrowW = math.max(200, baseW - 19)
+    local narrowW = math.max(180, baseW - 19)
     self.scrollContent:SetWidth(narrowW)
     self.bodyText:SetWidth(narrowW)
     textH = (self.bodyText:GetStringHeight() or 80) + 12
@@ -594,13 +636,15 @@ function Reader:Refresh()
     self.moneyBtn:Hide()
   end
 
-  -- Populate attached item slots (12x1 single row on full-width Reader; 8x2 for 13..16 Retail items!)
-  local availW = (self.frame and self.frame:GetWidth()) or 640
+  -- Populate attached item slots (6x2 grid in split-pane Reader; 8x2 for 13..16 Retail items; 12x1 if full-width)
+  local availW = posDim(self.frame and self.frame:GetWidth(), 376)
   local singleRow = (availW >= 540 and #present <= 12)
   local cols = singleRow and 12 or (compact and 8 or 6)
-  local slotSize = singleRow and 44 or (compact and 36 or 40)
-  local step = singleRow and 49 or (compact and 42 or 46)
-  local topY = (money > 0 or cod > 0) and (compact and -198 or -212) or (compact and -170 or -184)
+  local slotGap = compact and 4 or 6
+  local maxSlot = singleRow and 44 or (compact and 36 or 40)
+  local slotSize = math.max(28, math.min(maxSlot, math.floor((availW - slotGap * (cols - 1)) / cols)))
+  local step = slotSize + slotGap
+  local topY = (money > 0 or cod > 0) and (-(38 + boxH + 34)) or (-(38 + boxH + 6))
   for idx, item in ipairs(present) do
     local btn = self.slots[idx]
     if btn then
@@ -629,12 +673,18 @@ function Reader:Refresh()
     end
   end
 
-  -- Action buttons
+  -- 2-Row Compact Action Buttons
+  local showPad = ns.Compat and ns.Compat.ShouldShowGamepadHints and ns.Compat.ShouldShowGamepadHints()
+  local G = ns.Compat and ns.Compat.KeyGlyph
   local canTake = (cod == 0) and (money > 0 or hasItem > 0)
-  self.takeBtn:SetText(ns.L("readerTakeMail"))
+  self.takeBtn:SetText((showPad and canTake and G) and (G("PAD3", 15) .. " " .. ns.L("readerTakeMail")) or ns.L("readerTakeMail"))
   self.takeBtn:SetEnabled(canTake)
-  self.replyBtn:SetText(ns.L("readerReply"))
-  self.replyBtn:SetEnabled(canReply and true or false)
+  self.takeBtn:SetAlpha(canTake and 1.0 or 0.45)
+
+  local canReplyBool = (canReply and true or false)
+  self.replyBtn:SetText((showPad and canReplyBool and G) and (G("PAD4", 15) .. " " .. ns.L("readerReply")) or ns.L("readerReply"))
+  self.replyBtn:SetEnabled(canReplyBool)
+  self.replyBtn:SetAlpha(canReplyBool and 1.0 or 0.45)
 
   local canDel = (type(InboxItemCanDelete) == "function" and InboxItemCanDelete(self.mailIndex)) and true or false
   local canAct = (not canDel) or (money == 0 and hasItem == 0 and cod == 0)
@@ -645,4 +695,8 @@ function Reader:Refresh()
     self.delBtn:SetText(canDel and ns.L("readerDelete") or ns.L("readerReturn"))
   end
   self.delBtn:SetEnabled(canAct)
+  self.delBtn:SetAlpha(canAct and 1.0 or 0.45)
+
+  self.backBtn:SetText((showPad and G) and (G("PAD2", 15) .. " " .. ns.L("btnBackToList")) or ns.L("btnBackToList"))
+  self:LayoutFooter()
 end

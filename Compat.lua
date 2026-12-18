@@ -1,6 +1,6 @@
 -- PadMail: cross-client compatibility helpers (WoW Forever 16001, Classic Era, TBC, Retail),
 -- safe container APIs, gold formatting, gamepad mode detection, and native controller glyphs.
-local _, ns = ...
+local ADDON, ns = ...
 
 local Compat = {}
 ns.Compat = Compat
@@ -1708,10 +1708,17 @@ function Compat.ApplyWindowTheme(frame, theme)
   end
 end
 
-function Compat.ApplyTheme()
+function Compat.ApplyTheme(force)
   local theme = Compat.GetTheme()
   local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
   local ua = Compat.GetPanelAlpha()
+  local themeKey = string.format("%s:%.3f:%s:%s", theme, ua,
+    tostring(ns.Panel and ns.Panel.COLOR), tostring(ns.Settings and ns.Settings.COLOR))
+  if not force and not Compat._themeDirty and Compat._lastThemeKey == themeKey then
+    return
+  end
+  Compat._themeDirty = false
+  Compat._lastThemeKey = themeKey
 
   local targets = {}
   if ns.Panel and type(ns.Panel.COLOR) == "table" then targets[#targets + 1] = ns.Panel.COLOR end
@@ -1919,15 +1926,15 @@ Compat.SOURCE_ICONS = {
 }
 
 Compat.SOURCE_COLORS = {
-  bag  = { 1.00, 0.86, 0.16, 1.00 }, -- yellow (top-left corner)
+  bag  = { 0.29, 0.87, 0.50, 1.00 }, -- green (top-left corner)
   bank = { 0.24, 0.72, 1.00, 1.00 }, -- blue (top-right corner)
-  mail = { 0.98, 0.98, 1.00, 1.00 }, -- white (bottom-left corner)
+  mail = { 0.98, 0.75, 0.14, 1.00 }, -- gold (bottom-left corner)
 }
 
 Compat.SOURCE_HEX = {
-  bag  = "ffdc28",
+  bag  = "4ade80",
   bank = "3db8ff",
-  mail = "ffffff",
+  mail = "fbbf24",
 }
 
 function Compat.CreateMiniCheck(parent, labelText, onToggle, swatchSrc)
@@ -1995,6 +2002,50 @@ function Compat.CreateMiniCheck(parent, labelText, onToggle, swatchSrc)
   return btn
 end
 
+-- Shared on-demand GLOBAL_MOUSE_DOWN click-outside watcher for popups/dropdowns
+-- (registers GLOBAL_MOUSE_DOWN only while the popup is visible, never permanently).
+function Compat.AttachClickOutsideWatcher(popup, isInsideFn, onOutsideFn)
+  if type(popup) ~= "table" or type(onOutsideFn) ~= "function" then return nil end
+  local watcher = CreateFrame("Frame", nil, UIParent)
+  watcher:SetScript("OnEvent", function()
+    if not (type(popup.IsShown) == "function" and popup:IsShown()) then
+      pcall(watcher.UnregisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
+      return
+    end
+    if type(popup.IsMouseOver) == "function" and popup:IsMouseOver() then return end
+    if type(isInsideFn) == "function" and isInsideFn() then return end
+    onOutsideFn()
+  end)
+  local function syncWatcher()
+    if type(popup.IsShown) == "function" and popup:IsShown() then
+      pcall(watcher.RegisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
+    else
+      pcall(watcher.UnregisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
+    end
+  end
+  if type(popup.HookScript) == "function" then
+    popup:HookScript("OnShow", syncWatcher)
+    popup:HookScript("OnHide", function()
+      pcall(watcher.UnregisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
+    end)
+  end
+  syncWatcher()
+  return watcher
+end
+
+local CORNER_TRI_TEX = "Interface\\AddOns\\" .. ADDON .. "\\Media\\CornerTri.tga"
+
+local function cornerTexCoords(corner)
+  if corner == "TOPRIGHT" then
+    return 1, 0, 0, 1
+  elseif corner == "BOTTOMLEFT" then
+    return 0, 1, 1, 0
+  elseif corner == "BOTTOMRIGHT" then
+    return 1, 0, 1, 0
+  end
+  return 0, 1, 0, 1
+end
+
 local function makeCornerTriangle(slot, corner, color)
   local slotW = (type(slot.GetWidth) == "function" and tonumber(slot:GetWidth())) or 36
   local sz = (slotW > 0 and slotW <= 28) and 8 or 10
@@ -2004,36 +2055,38 @@ local function makeCornerTriangle(slot, corner, color)
     f:SetPoint("TOPLEFT", slot, "TOPLEFT", 2, -2)
   elseif corner == "TOPRIGHT" then
     f:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -2, -2)
+  elseif corner == "BOTTOMRIGHT" then
+    f:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -2, 2)
   else
+    corner = "BOTTOMLEFT"
     f:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 2, 2)
   end
   f:SetFrameLevel((slot:GetFrameLevel() or 2) + 3)
   f:EnableMouse(false)
 
-  local function addStrip(layer, subLvl, w, row, r, g, b, a)
-    local t = f:CreateTexture(nil, layer, nil, subLvl)
-    t:SetSize(w, 1)
-    if corner == "TOPLEFT" then
-      t:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -row)
-    elseif corner == "TOPRIGHT" then
-      t:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -row)
-    else
-      t:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, row)
-    end
-    t:SetColorTexture(r, g, b, a)
-    if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
-    if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
-    return t
-  end
+  local u0, u1, v0, v1 = cornerTexCoords(corner)
 
-  -- Dark diagonal backing + crisp colored corner triangle (zero external assets, 45-deg smooth edge)
-  for row = 0, sz - 1 do
-    addStrip("OVERLAY", 2, sz - row, row, 0.04, 0.03, 0.02, 0.92)
-  end
+  local bg = f:CreateTexture(nil, "OVERLAY", nil, 2)
+  bg:SetSize(sz, sz)
+  bg:SetPoint("CENTER", f, "CENTER", 0, 0)
+  bg:SetTexture(CORNER_TRI_TEX)
+  bg:SetTexCoord(u0, u1, v0, v1)
+  bg:SetVertexColor(0.04, 0.03, 0.02, 0.92)
+  disablePixelSnap(bg)
+
   local fillSz = math.max(3, sz - 2)
-  for row = 0, fillSz - 1 do
-    addStrip("OVERLAY", 3, fillSz - row, row, color[1], color[2], color[3], color[4] or 1)
-  end
+  local dx = (corner == "TOPRIGHT" or corner == "BOTTOMRIGHT") and 1 or -1
+  local dy = (corner == "BOTTOMLEFT" or corner == "BOTTOMRIGHT") and -1 or 1
+  local fill = f:CreateTexture(nil, "OVERLAY", nil, 3)
+  fill:SetSize(fillSz, fillSz)
+  fill:SetPoint("CENTER", f, "CENTER", dx, dy)
+  fill:SetTexture(CORNER_TRI_TEX)
+  fill:SetTexCoord(u0, u1, v0, v1)
+  fill:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
+  disablePixelSnap(fill)
+
+  f.bg = bg
+  f.fill = fill
   f.corner = corner
   f.color = color
   f:Hide()
@@ -2072,8 +2125,86 @@ function Compat.ApplySourceBadges(slot, entry, showBagBadge)
   if slot.srcBadgeMail then slot.srcBadgeMail:SetShown(hasMail) end
 end
 
-local realmIndexCacheKey = nil
-local realmIndexCacheList = nil
+-- Compact Corner-Triangle Source Legend (Green TL = Bags, Blue TR = Bank, Gold BL = Mail).
+function Compat.CreateSourceLegend(parent)
+  local legend = CreateFrame("Frame", nil, parent)
+  legend:SetHeight(18)
+  legend:EnableMouse(false)
+
+  local specs = {
+    { key = "bag",  corner = "TOPLEFT",    labelKey = "srcBag" },
+    { key = "bank", corner = "TOPRIGHT",   labelKey = "srcBank" },
+    { key = "mail", corner = "BOTTOMLEFT", labelKey = "srcMail" },
+  }
+  local entries = {}
+  for _, sp in ipairs(specs) do
+    local okB, box = pcall(CreateFrame, "Frame", nil, legend, "BackdropTemplate")
+    if not okB or type(box) ~= "table" then box = CreateFrame("Frame", nil, legend) end
+    box:SetSize(12, 12)
+    box:EnableMouse(false)
+    if type(box.SetBackdrop) == "function" then
+      box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+      local sBg = Compat.GetThemeColor("slotBg") or { 0.09, 0.07, 0.04, 0.96 }
+      local sBd = Compat.GetThemeColor("slotBd") or { 0.52, 0.41, 0.24, 1.00 }
+      box:SetBackdropColor(sBg[1], sBg[2], sBg[3], sBg[4] or 1)
+      box:SetBackdropBorderColor(sBd[1], sBd[2], sBd[3], sBd[4] or 1)
+      Compat.RegisterThemedBackdrop(box, "slotBg", "slotBd")
+    end
+    local tri = makeCornerTriangle(box, sp.corner, Compat.SOURCE_COLORS[sp.key])
+    tri:Show()
+    local lbl = ns.Fonts:Ink(legend, "OVERLAY", "NormalSmall")
+    lbl:SetWordWrap(false)
+    if type(lbl.SetMaxLines) == "function" then lbl:SetMaxLines(1) end
+    entries[#entries + 1] = { box = box, lbl = lbl, labelKey = sp.labelKey }
+  end
+
+  function legend:Refresh()
+    local x = 0
+    for i, e in ipairs(entries) do
+      e.lbl:SetText(ns.L(e.labelKey))
+      e.box:ClearAllPoints()
+      e.box:SetPoint("LEFT", legend, "LEFT", x, 0)
+      e.lbl:ClearAllPoints()
+      e.lbl:SetPoint("LEFT", e.box, "RIGHT", 3, 0)
+      local tw = (type(e.lbl.GetStringWidth) == "function" and e.lbl:GetStringWidth()) or (#tostring(e.lbl:GetText() or "") * 6)
+      x = x + 12 + 3 + math.ceil(tw) + (i < #entries and 8 or 0)
+    end
+    legend:SetWidth(math.max(90, x))
+  end
+
+  legend:Refresh()
+  return legend
+end
+
+local REALM_INDEX_CACHE_MAX = 4
+local realmIndexCache = {}
+local realmIndexCacheOrder = {}
+
+local function touchRealmCache(key)
+  for i = 1, #realmIndexCacheOrder do
+    if realmIndexCacheOrder[i] == key then
+      if i < #realmIndexCacheOrder then
+        table.remove(realmIndexCacheOrder, i)
+        realmIndexCacheOrder[#realmIndexCacheOrder + 1] = key
+      end
+      return
+    end
+  end
+end
+
+local function putRealmCache(key, list)
+  if realmIndexCache[key] then
+    realmIndexCache[key] = list
+    touchRealmCache(key)
+    return
+  end
+  if #realmIndexCacheOrder >= REALM_INDEX_CACHE_MAX then
+    local evict = table.remove(realmIndexCacheOrder, 1)
+    if evict then realmIndexCache[evict] = nil end
+  end
+  realmIndexCache[key] = list
+  realmIndexCacheOrder[#realmIndexCacheOrder + 1] = key
+end
 
 local function getSourceRev(src, opts)
   if opts.localSource == src then
@@ -2104,9 +2235,9 @@ function Compat.CollectRealmItems(opts)
     revBag, revBank, revMail, unify and "1" or "0", tostring(charFilter or ""),
     tostring(ns.RealmKey and ns.RealmKey() or ""))
 
-  local baseList
-  if realmIndexCacheKey == cacheKey and realmIndexCacheList then
-    baseList = realmIndexCacheList
+  local baseList = realmIndexCache[cacheKey]
+  if baseList then
+    touchRealmCache(cacheKey)
   else
     local out = {}
     local byItem = {}
@@ -2255,8 +2386,7 @@ function Compat.CollectRealmItems(opts)
       return a._low < b._low
     end)
 
-    realmIndexCacheKey = cacheKey
-    realmIndexCacheList = out
+    putRealmCache(cacheKey, out)
     baseList = out
   end
 

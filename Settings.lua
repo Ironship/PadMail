@@ -3,12 +3,12 @@
 -- and Blizzard Options > AddOns launcher.
 local _, ns = ...
 
-local Settings = {
+local SettingsUI = {
   views = {},
   window = nil,
   optionsRegistered = false,
 }
-ns.Settings = Settings
+ns.Settings = SettingsUI
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local WIN_W = 724
@@ -36,7 +36,7 @@ local COLOR = {
   ink     = { 0.14, 0.08, 0.02, 1.00 },
   inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
-Settings.COLOR = COLOR
+SettingsUI.COLOR = COLOR
 
 -- Language choices come directly from ns.LOCALE_LIST (single source of truth in Locale.lua).
 
@@ -487,14 +487,13 @@ local function buildOverridePicker(hostFrame, anchorParent, view)
   pop.altsList = {}
   pop.page = 1
 
-  local clickWatcher = CreateFrame("Frame", nil, UIParent)
-  pcall(clickWatcher.RegisterEvent, clickWatcher, "GLOBAL_MOUSE_DOWN")
-  clickWatcher:SetScript("OnEvent", function()
-    if not pop:IsShown() then return end
-    if pop:IsMouseOver() then return end
-    if view.pickerAnchorRow and type(view.pickerAnchorRow.IsMouseOver) == "function" and view.pickerAnchorRow:IsMouseOver() then return end
-    view:ClosePicker()
-  end)
+  if ns.Compat and ns.Compat.AttachClickOutsideWatcher then
+    ns.Compat.AttachClickOutsideWatcher(pop, function()
+      return view.pickerAnchorRow and type(view.pickerAnchorRow.IsMouseOver) == "function" and view.pickerAnchorRow:IsMouseOver()
+    end, function()
+      view:ClosePicker()
+    end)
+  end
 
   pop.title = setShadow(ns.Fonts:String(pop, "OVERLAY", "NormalSmall"))
   pop.title:SetPoint("TOPLEFT", 8, -7)
@@ -821,15 +820,6 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   local editBoxes = {}
   local function addEdit(edit) editBoxes[#editBoxes + 1] = edit; return edit end
 
-  -- Outside click cancels the editor (same GLOBAL_MOUSE_DOWN pattern as the override picker).
-  local clickWatcher = CreateFrame("Frame", nil, UIParent)
-  pcall(clickWatcher.RegisterEvent, clickWatcher, "GLOBAL_MOUSE_DOWN")
-  clickWatcher:SetScript("OnEvent", function()
-    if pop:IsShown() and not pop:IsMouseOver() then
-      view:CloseRuleEditor()
-    end
-  end)
-
   local function newCaption(text)
     local fs = setShadow(ns.Fonts:String(pop, "OVERLAY", "HighlightSmall"))
     fs:SetTextColor(0.80, 0.74, 0.64)
@@ -1014,6 +1004,8 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   qPrev:SetSize(22, 20)
   qPrev:SetPoint("TOPLEFT", 116, -209)
   qPrev.label:SetText("‹")
+  qPrev.pmSkipPad = true
+  qPrev.pmPadFocus = false
   local qVal = makePillButton(pop, 20)
   qVal:SetSize(94, 20)
   qVal:SetPoint("TOPLEFT", 140, -209)
@@ -1021,11 +1013,21 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
   qNext:SetSize(22, 20)
   qNext:SetPoint("TOPLEFT", 236, -209)
   qNext.label:SetText("›")
+  qNext.pmSkipPad = true
+  qNext.pmPadFocus = false
+  local function updateQualityArrows(q)
+    q = tonumber(q) or 0
+    qPrev:SetEnabled(q > 0)
+    qPrev:SetAlpha(q > 0 and 1.0 or 0.45)
+    qNext:SetEnabled(q < 4)
+    qNext:SetAlpha(q < 4 and 1.0 or 0.45)
+  end
   local function stepQuality(dir)
     local d = view.ruleDraft
     if not d or d.builtin then return end
     d.minQuality = math.max(0, math.min(4, (tonumber(d.minQuality) or 0) + dir))
     qVal.label:SetText(ruleQualityLabel(d.minQuality))
+    updateQualityArrows(d.minQuality)
     pop:ClearError()
     pop:SchedulePreview()
     ns.Compat.PlaySound("click")
@@ -1656,6 +1658,7 @@ local function buildRuleEditor(hostFrame, anchorParent, view)
       layoutChips()
       pop:RefreshChips()
       qVal.label:SetText(ruleQualityLabel(draft.minQuality))
+      updateQualityArrows(draft.minQuality)
     end
 
     -- Mode layout: move the shared block and resize the popup
@@ -1706,7 +1709,7 @@ end
 -- Shared Dual-Pane Settings Builder (100% DRY: Tab 3 & Standalone /pm)
 ------------------------------------------------------------------------
 
-function Settings:BuildView(leftPane, rightPane, hostFrame)
+function SettingsUI:BuildView(leftPane, rightPane, hostFrame)
   local view = {
     hostFrame = hostFrame,
     leftPane = leftPane,
@@ -2348,15 +2351,15 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   return view
 end
 
-function Settings:IsResetArmed()
+function SettingsUI:IsResetArmed()
   return self.resetArmedUntil ~= nil and GetTime() < self.resetArmedUntil
 end
 
-function Settings:DisarmReset()
+function SettingsUI:DisarmReset()
   self.resetArmedUntil = 0
 end
 
-function Settings:HandleResetClick()
+function SettingsUI:HandleResetClick()
   local now = GetTime()
   if self:IsResetArmed() then
     self:DisarmReset()
@@ -2370,14 +2373,14 @@ function Settings:HandleResetClick()
   if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
   if ns.ScheduleOnce then
     ns.ScheduleOnce("settings_reset_confirm", 5.05, function()
-      Settings:DisarmReset()
-      Settings:RefreshStandaloneChrome()
+      SettingsUI:DisarmReset()
+      SettingsUI:RefreshStandaloneChrome()
       if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
     end)
   end
 end
 
-function Settings:ApplyStandaloneScale()
+function SettingsUI:ApplyStandaloneScale()
   local w = self.window
   if not w then return end
   local scale = math.max(0.75, math.min(1.35, (ns.db and ns.db.panelScale or 100) / 100))
@@ -2388,7 +2391,7 @@ function Settings:ApplyStandaloneScale()
   end
 end
 
-function Settings:UpdateInputHints()
+function SettingsUI:UpdateInputHints()
   for _, v in ipairs(self.views) do
     if v.UpdateInputHints then v:UpdateInputHints() end
   end
@@ -2397,7 +2400,7 @@ function Settings:UpdateInputHints()
   end
 end
 
-function Settings:Refresh()
+function SettingsUI:Refresh()
   for _, v in ipairs(self.views) do
     v:Refresh()
   end
@@ -2407,7 +2410,7 @@ function Settings:Refresh()
   end
 end
 
-function Settings:Relocalize()
+function SettingsUI:Relocalize()
   self:Refresh()
   if self.optionsDesc then self.optionsDesc:SetText(ns.L("addonSummary")) end
   if self.optionsOpenBtn then self.optionsOpenBtn:SetText(ns.L("btnOpenSettings")) end
@@ -2421,7 +2424,7 @@ local function makeParchment(parent)
   return ns.Compat.CreateParchmentPane(parent)
 end
 
-function Settings:RefreshStandaloneChrome()
+function SettingsUI:RefreshStandaloneChrome()
   local w = self.window
   if not w then return end
   if type(w.SetTitle) == "function" then w:SetTitle(ns.L("titleSettings"))
@@ -2438,7 +2441,7 @@ function Settings:RefreshStandaloneChrome()
   w.trayText:SetText(armed and ("|cffff6655" .. ns.L("resetArmedMsg") .. "|r") or trayHint)
 end
 
-function Settings:EnsureStandalone()
+function SettingsUI:EnsureStandalone()
   if self.window then return self.window end
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   local ok, w = pcall(CreateFrame, "Frame", "PadMailSettingsWindow", UIParent, "ButtonFrameTemplate")
@@ -2539,7 +2542,7 @@ function Settings:EnsureStandalone()
   end
 
   w.resetBtn = makeWoWButton(tray, 110, 22, ns.L("btnReset"), function()
-    Settings:HandleResetClick()
+    SettingsUI:HandleResetClick()
   end)
   w.resetBtn:SetPoint("RIGHT", -5, 0)
 
@@ -2556,8 +2559,8 @@ function Settings:EnsureStandalone()
 
   w:SetScript("OnShow", function()
     w.pmPadActive = true
-    Settings:ApplyStandaloneScale()
-    Settings:Refresh()
+    SettingsUI:ApplyStandaloneScale()
+    SettingsUI:Refresh()
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       ns.Gamepad:SyncBridge()
       local nodes = ns.Gamepad:CollectNodes(w)
@@ -2566,7 +2569,7 @@ function Settings:EnsureStandalone()
   end)
   w:SetScript("OnHide", function()
     w.pmPadActive = false
-    Settings:DisarmReset()
+    SettingsUI:DisarmReset()
     if w.view then w.view:ClosePopups() end
     ns.Gamepad:SyncBridge()
   end)
@@ -2585,7 +2588,7 @@ function Settings:EnsureStandalone()
   return w
 end
 
-function Settings:OpenQuickAttach(fromPanel)
+function SettingsUI:OpenQuickAttach(fromPanel)
   if ns.mailOpen and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
     if ns.Panel.settingsView then ns.Panel.settingsView:SetSubtab("quickattach") end
     ns.Panel:SelectTab("settings")
@@ -2596,7 +2599,7 @@ function Settings:OpenQuickAttach(fromPanel)
   w:Show()
 end
 
-function Settings:Open()
+function SettingsUI:Open()
   if ns.mailOpen and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
     ns.Panel:SelectTab("settings")
     return
@@ -2605,7 +2608,7 @@ function Settings:Open()
   w:Show()
 end
 
-function Settings:Toggle()
+function SettingsUI:Toggle()
   if ns.mailOpen and ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
     ns.Panel:SelectTab(ns.Panel.activeTab == "settings" and "inbox" or "settings")
     return
@@ -2614,7 +2617,7 @@ function Settings:Toggle()
   if w:IsShown() then w:Hide() else w:Show() end
 end
 
-function Settings:OnCombatChanged(inCombat)
+function SettingsUI:OnCombatChanged(inCombat)
   if not inCombat then return end
   local focus = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() or nil
   for _, v in ipairs(self.views or {}) do
@@ -2636,7 +2639,7 @@ end
 -- Blizzard Options > AddOns Launcher
 ------------------------------------------------------------------------
 
-function Settings:RegisterOptionsLauncher()
+function SettingsUI:RegisterOptionsLauncher()
   if self.optionsRegistered then return end
   self.optionsRegistered = true
 
@@ -2661,15 +2664,16 @@ function Settings:RegisterOptionsLauncher()
     elseif HideUIPanel and InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() then
       pcall(HideUIPanel, InterfaceOptionsFrame)
     end
-    Settings:Open()
+    SettingsUI:Open()
   end)
   openBtn:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -16)
   self.optionsOpenBtn = openBtn
 
-  if type(Settings) == "table" and _G.Settings and type(_G.Settings.RegisterCanvasLayoutCategory) == "function" then
-    local okCat, cat = pcall(_G.Settings.RegisterCanvasLayoutCategory, panel, panel.name)
-    if okCat and cat and type(_G.Settings.RegisterAddOnCategory) == "function" then
-      pcall(_G.Settings.RegisterAddOnCategory, cat)
+  local blizzSettings = _G.Settings
+  if type(blizzSettings) == "table" and type(blizzSettings.RegisterCanvasLayoutCategory) == "function" then
+    local okCat, cat = pcall(blizzSettings.RegisterCanvasLayoutCategory, panel, panel.name)
+    if okCat and cat and type(blizzSettings.RegisterAddOnCategory) == "function" then
+      pcall(blizzSettings.RegisterAddOnCategory, cat)
     end
   elseif type(InterfaceOptions_AddCategory) == "function" then
     pcall(InterfaceOptions_AddCategory, panel)

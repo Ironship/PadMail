@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.6.16"
+  or "0.6.17"
 
 local DEFAULTS = {
   enabled = true,
@@ -236,6 +236,7 @@ function ns.RecordCurrentCharacter(overrideLevel)
     lastSeen = type(time) == "function" and time() or 0,
     profs = profs,
   }
+  if ns.InvalidateContactsCache then ns.InvalidateContactsCache() end
 end
 
 function ns.GetProfessionOverride(profKey)
@@ -680,6 +681,7 @@ function ns.RecordRecentRecipient(name)
   end
   table.insert(list, 1, name)
   while #list > 15 do table.remove(list) end
+  if ns.InvalidateContactsCache then ns.InvalidateContactsCache() end
 end
 
 ns.MAX_CONTACT_NOTE_LEN = 60
@@ -716,13 +718,25 @@ local function findArrayValueInsensitive(arr, low)
   return nil
 end
 
+ns._contactsRev = 0
+local contactsCache = { rev = -1, realm = nil, list = nil }
+local metContactsCache = { rev = -1, realm = nil, list = nil }
+
+function ns.InvalidateContactsCache()
+  ns._contactsRev = (ns._contactsRev or 0) + 1
+  contactsCache.list = nil
+  metContactsCache.list = nil
+end
+
 function ns.NotifyContactsChanged()
+  ns.InvalidateContactsCache()
   if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.Refresh then
     ns.Panel:Refresh()
   end
 end
 
 local function notifyMetChanged()
+  ns.InvalidateContactsCache()
   local p = ns.Panel
   if not (p and p.frame and p.frame:IsShown()) then return end
   local toShown = p.sendUI and p.sendUI.toMenu and p.sendUI.toMenu:IsShown()
@@ -814,6 +828,7 @@ local function recordMetMember(name, classToken, level, where, suppressNotify)
   end
 
   pruneMetBucket(bucket)
+  ns.InvalidateContactsCache()
   if changed and not suppressNotify then notifyMetChanged() end
   return changed
 end
@@ -1079,6 +1094,10 @@ end
 function ns.GetContacts()
   if not ns.db then return {} end
   local key = ns.RealmKey()
+  local rev = ns._contactsRev or 0
+  if contactsCache.list and contactsCache.rev == rev and contactsCache.realm == key then
+    return contactsCache.list
+  end
   local seen = {}
   local out = {}
 
@@ -1207,6 +1226,9 @@ function ns.GetContacts()
     if a.isManual ~= b.isManual then return a.isManual end
     return ns.Compat.LowerUTF8(a.name) < ns.Compat.LowerUTF8(b.name)
   end)
+  contactsCache.rev = rev
+  contactsCache.realm = key
+  contactsCache.list = out
   return out
 end
 
@@ -1214,6 +1236,10 @@ end
 function ns.GetMetContacts()
   if not ns.db then return {} end
   local key = ns.RealmKey()
+  local rev = ns._contactsRev or 0
+  if metContactsCache.list and metContactsCache.rev == rev and metContactsCache.realm == key then
+    return metContactsCache.list
+  end
   local met = (ns.db.met and ns.db.met[key]) or {}
   local alts = ns.db.alts[key] or {}
   local favs = ns.db.favorites[key] or {}
@@ -1258,6 +1284,9 @@ function ns.GetMetContacts()
     if a.lastSeen ~= b.lastSeen then return a.lastSeen > b.lastSeen end
     return ns.Compat.LowerUTF8(a.name) < ns.Compat.LowerUTF8(b.name)
   end)
+  metContactsCache.rev = rev
+  metContactsCache.realm = key
+  metContactsCache.list = out
   return out
 end
 
@@ -1492,6 +1521,25 @@ function ns.RecordOptimisticAltMail(recipient, attachments)
       }
     end
   end
+  local MAX_OPTIMISTIC_ITEMS = 50
+  local optCount = 0
+  for i = 1, #entry.items do
+    if entry.items[i] and entry.items[i].optimistic then
+      optCount = optCount + 1
+    end
+  end
+  while optCount > MAX_OPTIMISTIC_ITEMS do
+    local removed = false
+    for i = 1, #entry.items do
+      if entry.items[i] and entry.items[i].optimistic then
+        table.remove(entry.items, i)
+        optCount = optCount - 1
+        removed = true
+        break
+      end
+    end
+    if not removed then break end
+  end
   ns._cacheRev = (ns._cacheRev or 0) + 1
 end
 
@@ -1660,6 +1708,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     ns.mailOpen = true
     ns.inboxLoaded = false
     ns._inboxDirty = false
+    if ns.Send and ns.Send.InvalidateBagSnapshot then ns.Send:InvalidateBagSnapshot() end
     local rawNum = type(GetInboxNumItems) == "function" and GetInboxNumItems() or 0
     if (tonumber(rawNum) or 0) > 0 then
       ns.inboxLoaded = true
@@ -1710,7 +1759,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "MAIL_INBOX_UPDATE" then
     if ns.mailOpen then
       ns.inboxLoaded = true
-      ns.SaveInboxItemSnapshot()
+      queueInboxSnapshot()
     end
     if ns.Engine and ns.Engine.OnInboxUpdate then ns.Engine:OnInboxUpdate() end
     if ns.mailOpen and ns.db and ns.db.enabled and ns.db.warnExpiring and not ns.warnedThisOpen then
@@ -1742,11 +1791,14 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "MAIL_SEND_INFO_UPDATE" then
+    if ns.Send and ns.Send.InvalidateBagSnapshot then ns.Send:InvalidateBagSnapshot() end
+    if ns.Send and ns.Send.ClampMoney then ns.Send:ClampMoney() end
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return
   end
 
   if event == "BAG_UPDATE_DELAYED" then
+    if ns.Send and ns.Send.InvalidateBagSnapshot then ns.Send:InvalidateBagSnapshot() end
     if ns.mailOpen then
       if ns.Engine and ns.Engine.RefreshBagSlots then ns.Engine:RefreshBagSlots() end
       if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end

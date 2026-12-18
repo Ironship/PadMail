@@ -57,7 +57,9 @@ local function initBoundStrings()
   end
 end
 
-local function isBagItemBound(bag, slot, isBoundFlag)
+local function isBagItemBound(bag, slot, isBoundFlag, bindType)
+  if isBoundFlag == false then return false end
+
   local loc = nil
   if type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
     local okLoc, l = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
@@ -67,6 +69,15 @@ local function isBagItemBound(bag, slot, isBoundFlag)
   if loc and type(C_Item) == "table" and type(C_Item.IsBoundToAccountUntilEquip) == "function" then
     local okW, isWuE = pcall(C_Item.IsBoundToAccountUntilEquip, loc)
     if okW and isWuE == true then return false end
+  end
+
+  if isBoundFlag == nil then
+    if loc and type(C_Item) == "table" and type(C_Item.IsBound) == "function" then
+      local okB, bound = pcall(C_Item.IsBound, loc)
+      if okB and bound == false then return false end
+    elseif bindType == 0 then
+      return false
+    end
   end
 
   initBoundStrings()
@@ -251,6 +262,17 @@ function Send:SetMoneyCopper(copper, silent)
   return self.moneyCopper
 end
 
+function Send:ClampMoney()
+  if self.codMode or (self.moneyCopper or 0) <= 0 then return false end
+  local playerMoney = (type(GetMoney) == "function" and GetMoney()) or 0
+  local maxSend = math.max(0, playerMoney - self:GetPostage())
+  if self.moneyCopper > maxSend then
+    self:SetMoneyCopper(maxSend, true)
+    return true
+  end
+  return false
+end
+
 function Send:AddGold(goldDelta)
   if goldDelta == 0 then
     self:SetMoneyCopper(0)
@@ -269,7 +291,13 @@ function Send:ClickSlot(slot)
   else
     pcall(ClickSendMailItemButton, slot)
   end
+  self:InvalidateBagSnapshot()
   ns.Compat.PlaySound("click")
+end
+
+function Send:InvalidateBagSnapshot()
+  self._bagSnapshot = nil
+  self._matchCache = nil
 end
 
 function Send:ResetSourceTracking()
@@ -292,6 +320,7 @@ function Send:ClearAttachments()
     end
   end
   if type(ClearCursor) == "function" then pcall(ClearCursor) end
+  self:InvalidateBagSnapshot()
   ns.Compat.PlaySound("click")
   return cleared
 end
@@ -427,8 +456,12 @@ local function rulePredicate(rule)
   end
 end
 
--- Scans sendable bag items. onMatch(bag, slot, ctx) returns true to stop early.
-local function scanBagItems(predicate, onMatch, skipBoundCheck)
+-- Builds or returns a cached snapshot of all sendable (non-locked, non-soulbound) bag items.
+-- Invalidated on BAG_UPDATE_DELAYED, MAIL_SEND_INFO_UPDATE, and attachment changes.
+function Send:GetBagSnapshot()
+  if self._bagSnapshot then return self._bagSnapshot end
+  local snap = {}
+  local incomplete = false
   local maxBag = ns.Compat.GetMaxSendBagIndex()
   for bag = 0, maxBag do
     local numSlots = ns.Compat.GetBagNumSlots(bag)
@@ -436,12 +469,37 @@ local function scanBagItems(predicate, onMatch, skipBoundCheck)
       local itemID, link, count, locked, isBound, bagQuality = ns.Compat.GetBagItemInfo(bag, slot)
       if itemID and not locked then
         local ctx = buildItemContext(itemID, link, count, bagQuality)
-        if ctx.classID ~= nil and predicate(ctx) then
-          if skipBoundCheck or not isBagItemBound(bag, slot, isBound) then
-            if onMatch(bag, slot, ctx) then return true end
-          end
+        if ctx.classID == nil then
+          incomplete = true
+        elseif not isBagItemBound(bag, slot, isBound, ctx.bindType) then
+          ctx.bag = bag
+          ctx.slot = slot
+          snap[#snap + 1] = ctx
         end
       end
+    end
+  end
+  self._bagSnapshot = snap
+  if incomplete and type(C_Timer) == "table" and type(C_Timer.After) == "function" and not self._incompleteRetryQueued then
+    self._incompleteRetryQueued = true
+    C_Timer.After(0.20, function()
+      Send._incompleteRetryQueued = false
+      Send:InvalidateBagSnapshot()
+      if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab == "send" then
+        ns.Panel:RequestRefresh()
+      end
+    end)
+  end
+  return snap
+end
+
+-- Scans cached sendable bag items. onMatch(bag, slot, ctx) returns true to stop early.
+local function scanBagItems(predicate, onMatch)
+  local snap = Send:GetBagSnapshot()
+  for i = 1, #snap do
+    local ctx = snap[i]
+    if predicate(ctx) then
+      if onMatch(ctx.bag, ctx.slot, ctx) then return true end
     end
   end
   return false
@@ -505,6 +563,51 @@ function Send:GetRuleMatchSummary(rule, limit)
   return matches, capped
 end
 
+-- Shared DRY helper to pick up (bag, slot) and click into freeSlot (or first empty send slot).
+local function tryAttachBagSlot(self, bag, slot, freeSlot)
+  if type(ClickSendMailItemButton) ~= "function" then return false end
+  ns.Compat.PickupBagItem(bag, slot)
+  local attached = false
+  if type(CursorHasItem) ~= "function" or CursorHasItem() then
+    if freeSlot then
+      pcall(ClickSendMailItemButton, freeSlot)
+      attached = (self:GetAttachment(freeSlot) ~= nil)
+    else
+      local before = self:CountAttachments()
+      pcall(ClickSendMailItemButton)
+      attached = (self:CountAttachments() > before)
+    end
+  end
+  if type(ClearCursor) == "function" and type(CursorHasItem) == "function" and CursorHasItem() then
+    pcall(ClearCursor)
+  end
+  return attached
+end
+
+local function clearIfSwitchingSource(self, source, nextRecipient, attachmentsBefore)
+  if not (self.lastSource and self.lastSource ~= source and attachmentsBefore > 0) then
+    return false
+  end
+  local prev = ns.Compat.LowerUTF8(self.lastSourceRecipient or "")
+  local nextR = ns.Compat.LowerUTF8(nextRecipient or "")
+  if prev ~= nextR then
+    self:ClearAttachments()
+    if ns.Panel and ns.Panel.subjAuto then ns.Panel:SetSendSubject("", false) end
+    return true
+  end
+  return false
+end
+
+local function applyAutoSubject(self, preferredText, attachmentsBefore)
+  if not (ns.Panel and ns.Panel.sendUI and ns.Panel.sendUI.subjEdit) then return end
+  local curSubj = ns.Panel.sendUI.subjEdit:GetText() or ""
+  if curSubj == "" or (ns.Panel.subjAuto and attachmentsBefore == 0) then
+    local s = ns.TrimSendRuleText and ns.TrimSendRuleText(preferredText or "") or ""
+    if s == "" then s = self:FirstAttachmentName() or "" end
+    if s ~= "" and ns.Panel.SetSendSubject then ns.Panel:SetSendSubject(s, true) end
+  end
+end
+
 -- Shared DRY bag scanner for Quick Attach rules and Profession Auto-Mail.
 local function attachMatching(self, predicate, emptyMsg)
   if not ns.mailOpen then return 0, ns.L("chatNeedMailbox") end
@@ -515,31 +618,36 @@ local function attachMatching(self, predicate, emptyMsg)
   end
   if type(ClearCursor) == "function" then pcall(ClearCursor) end
   local added = 0
-  scanBagItems(predicate, function(bag, slot, ctx)
-    if used >= ATTACH_MAX then return true end
-    ns.Compat.PickupBagItem(bag, slot)
-    if type(CursorHasItem) ~= "function" or CursorHasItem() then
-      if type(ClickSendMailItemButton) == "function" then
-        local before = self:CountAttachments()
-        local freeSlot = self:FindEmptySlot()
-        if freeSlot then
-          pcall(ClickSendMailItemButton, freeSlot)
-        else
-          pcall(ClickSendMailItemButton)
-        end
-        local after = self:CountAttachments()
-        if after > before then
-          added = added + (after - before)
-          used = after
-        end
-      end
+  local nextSlot = 1
+  local function findNextFreeSlot()
+    while nextSlot <= ATTACH_MAX do
+      local s = nextSlot
+      nextSlot = nextSlot + 1
+      if not self:GetAttachment(s) then return s end
     end
-    if type(ClearCursor) == "function" and type(CursorHasItem) == "function" and CursorHasItem() then
-      pcall(ClearCursor)
+    return nil
+  end
+
+  scanBagItems(predicate, function(bag, slot)
+    if used >= ATTACH_MAX then return true end
+    local itemID, _, _, locked = ns.Compat.GetBagItemInfo(bag, slot)
+    if not itemID or locked then return false end
+    local freeSlot = findNextFreeSlot()
+    if tryAttachBagSlot(self, bag, slot, freeSlot) then
+      added = added + 1
+      used = used + 1
+    elseif not freeSlot then
+      local after = self:CountAttachments()
+      if after > used then
+        added = added + (after - used)
+        used = after
+      end
     end
     return used >= ATTACH_MAX
   end)
   if added > 0 then
+    self:InvalidateBagSnapshot()
+    self:ClampMoney()
     ns.Compat.PlaySound("click")
     return added, ns.L("sendAttachedMsg", added)
   end
@@ -574,16 +682,7 @@ function Send:RunSendRule(ruleOrId)
   local setsRecipient = wantsRecipient and routeRes.ok
   local source = "rule:" .. tostring(rule.id or "")
   local attachmentsBefore = self:CountAttachments()
-  local cleared = false
-  if wantsRecipient and self.lastSource and self.lastSource ~= source and attachmentsBefore > 0 then
-    local prev = ns.Compat.LowerUTF8(self.lastSourceRecipient or "")
-    local nextR = ns.Compat.LowerUTF8((routeRes.ok and routeRes.recipient) or "")
-    if prev ~= nextR then
-      self:ClearAttachments()
-      cleared = true
-      if ns.Panel and ns.Panel.subjAuto then ns.Panel:SetSendSubject("", false) end
-    end
-  end
+  local cleared = wantsRecipient and clearIfSwitchingSource(self, source, routeRes.ok and routeRes.recipient or "", attachmentsBefore) or false
 
   local added, attachMsg = attachMatching(self, rulePredicate(rule), nil)
   if added <= 0 then
@@ -597,14 +696,7 @@ function Send:RunSendRule(ruleOrId)
     elseif wantsRecipient and not routeRes.ok and ns.Panel.toAuto and ns.Panel.SetSendTo then
       ns.Panel:SetSendTo("", false)
     end
-    if ns.Panel.sendUI.subjEdit then
-      local curSubj = ns.Panel.sendUI.subjEdit:GetText() or ""
-      if curSubj == "" or (ns.Panel.subjAuto and attachmentsBefore == 0) then
-        local s = ns.TrimSendRuleText(rule.subject or "")
-        if s == "" then s = self:FirstAttachmentName() or "" end
-        if s ~= "" and ns.Panel.SetSendSubject then ns.Panel:SetSendSubject(s, true) end
-      end
-    end
+    applyAutoSubject(self, rule.subject, attachmentsBefore)
   end
 
   self.lastSource = source
@@ -655,16 +747,7 @@ function Send:RunProfessionTile(profKey)
 
   local source = "prof:" .. profKey
   local attachmentsBefore = self:CountAttachments()
-  local cleared = false
-  if self.lastSource and self.lastSource ~= source and attachmentsBefore > 0 then
-    local prev = ns.Compat.LowerUTF8(self.lastSourceRecipient or "")
-    local nextR = ns.Compat.LowerUTF8(route.recipient or "")
-    if prev ~= nextR then
-      self:ClearAttachments()
-      cleared = true
-      if ns.Panel and ns.Panel.subjAuto then ns.Panel:SetSendSubject("", false) end
-    end
-  end
+  local cleared = clearIfSwitchingSource(self, source, route.recipient, attachmentsBefore)
 
   local added = attachMatching(self, pred, ns.L("profNoItemsMsg", pn))
   if added <= 0 then
@@ -674,13 +757,7 @@ function Send:RunProfessionTile(profKey)
 
   if ns.Panel and ns.Panel.sendUI then
     if ns.Panel.SetSendTo then ns.Panel:SetSendTo(route.recipient, true) end
-    if ns.Panel.sendUI.subjEdit then
-      local curSubj = ns.Panel.sendUI.subjEdit:GetText() or ""
-      if curSubj == "" or (ns.Panel.subjAuto and attachmentsBefore == 0) then
-        local s = self:FirstAttachmentName() or ""
-        if s ~= "" and ns.Panel.SetSendSubject then ns.Panel:SetSendSubject(s, true) end
-      end
-    end
+    applyAutoSubject(self, nil, attachmentsBefore)
   end
 
   self.lastSource = source
@@ -705,11 +782,15 @@ function Send:AttachBagSlot(bag, slot)
     ns.Compat.PlaySound("warn")
     return false
   end
-  local itemID, _, _, locked, isBound = ns.Compat.GetBagItemInfo(bag, slot)
+  local itemID, link, _, locked, isBound = ns.Compat.GetBagItemInfo(bag, slot)
   if not itemID or locked then
     return false
   end
-  if isBagItemBound(bag, slot, isBound) then
+  local bindType = nil
+  if isBound == nil and (link or itemID) and ns.Compat.GetItemInfo then
+    bindType = select(14, ns.Compat.GetItemInfo(link or itemID))
+  end
+  if isBagItemBound(bag, slot, isBound, bindType) then
     ns.Compat.PlaySound("warn")
     if _G.UIErrorsFrame and type(_G.UIErrorsFrame.AddMessage) == "function" and type(_G.ERR_MAIL_BOUND_ITEM) == "string" then
       pcall(_G.UIErrorsFrame.AddMessage, _G.UIErrorsFrame, _G.ERR_MAIL_BOUND_ITEM, 1.0, 0.1, 0.1)
@@ -722,24 +803,11 @@ function Send:AttachBagSlot(bag, slot)
     self:SyncHiddenSendFrame(true)
   end
   if type(ClearCursor) == "function" then pcall(ClearCursor) end
-  ns.Compat.PickupBagItem(bag, slot)
-  local attached = false
-  if (type(CursorHasItem) ~= "function" or CursorHasItem()) and type(ClickSendMailItemButton) == "function" then
-    local before = self:CountAttachments()
-    local freeSlot = self:FindEmptySlot()
-    if freeSlot then
-      pcall(ClickSendMailItemButton, freeSlot)
-    else
-      pcall(ClickSendMailItemButton)
-    end
-    local after = self:CountAttachments()
-    attached = (after > before)
-  end
-  if type(ClearCursor) == "function" and type(CursorHasItem) == "function" and CursorHasItem() then
-    pcall(ClearCursor)
-  end
+  local attached = tryAttachBagSlot(self, bag, slot, self:FindEmptySlot())
   if attached then
+    self:InvalidateBagSnapshot()
     self:ResetSourceTracking()
+    self:ClampMoney()
     if ns.Panel and ns.Panel.sendUI and ns.Panel.sendUI.subjEdit and ns.Panel.sendUI.subjEdit:GetText() == "" then
       local first = self:FirstAttachmentName()
       if first then
@@ -846,6 +914,7 @@ function Send:ResetState()
   self.pendingRecipient = nil
   self.pendingAttachments = nil
   self:ResetSourceTracking()
+  self:InvalidateBagSnapshot()
   self:DisarmConfirm()
 end
 

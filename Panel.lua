@@ -24,6 +24,7 @@ local Panel = {
   cleanArmedUntil = 0,
   sendFeedback = nil,
   sendFeedbackWarn = false,
+  toFilterMode = "all", -- "all" | "alts" | "fav" | "met"
   toAuto = false,
   subjAuto = false,
   hoverTip = nil,
@@ -82,6 +83,11 @@ local VALID_POINTS = {
   LEFT = true, CENTER = true, RIGHT = true,
   BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
 }
+
+local function posDim(v, fallback)
+  v = tonumber(v)
+  return (v and v > 1) and v or fallback
+end
 
 ------------------------------------------------------------------------
 -- Shared native WoW widget builders
@@ -382,7 +388,7 @@ local function formatRealmResultSub(it)
   return string.format("|cff%s%s|r · %s", ownerHex, tostring(it.owner or "?"), srcTag(src))
 end
 
-local function layoutFilterChecks(bar, checks, maxW)
+local function layoutFilterChecks(bar, checks, maxW, legend)
   if not bar or not checks then return 0 end
   local x, y, rows = 0, 0, 1
   local rowH = 19
@@ -391,7 +397,7 @@ local function layoutFilterChecks(bar, checks, maxW)
   for _, chk in ipairs(checks) do
     if chk and chk:IsShown() then
       shownAny = true
-      local w = chk:GetWidth() or 60
+      local w = posDim(chk:GetWidth(), 60)
       if x > 0 and (x + w) > maxW then
         x = 0
         y = y + rowH
@@ -400,6 +406,25 @@ local function layoutFilterChecks(bar, checks, maxW)
       chk:ClearAllPoints()
       chk:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -y)
       x = x + w + gapX
+    end
+  end
+  if legend and legend:IsShown() then
+    if type(legend.Refresh) == "function" then legend:Refresh() end
+    local lw = posDim(legend:GetWidth(), 140)
+    if not shownAny then
+      shownAny = true
+      legend:ClearAllPoints()
+      legend:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+    elseif x > 0 and (x + 4 + lw) <= maxW then
+      legend:ClearAllPoints()
+      legend:SetPoint("TOPRIGHT", bar, "TOPLEFT", maxW, -y)
+    else
+      if x > 0 then
+        y = y + rowH
+        rows = rows + 1
+      end
+      legend:ClearAllPoints()
+      legend:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -y)
     end
   end
   local h = shownAny and (rows * rowH) or 0
@@ -498,6 +523,13 @@ local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onC
   slot:SetPoint("LEFT", 7, 0)
   if iconPath then slot.icon:SetTexture(iconPath) end
   btn.slot = slot
+
+  btn.activeBar = btn:CreateTexture(nil, "OVERLAY")
+  btn.activeBar:SetWidth(3)
+  btn.activeBar:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -2)
+  btn.activeBar:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 1, 2)
+  btn.activeBar:SetColorTexture(unpack(COLOR.gold))
+  btn.activeBar:Hide()
 
   btn.topRight = setShadow(ns.Fonts:String(btn, "OVERLAY", "NormalSmall"))
   btn.topRight:SetPoint("TOPRIGHT", -8, -7)
@@ -982,11 +1014,11 @@ function Panel:ApplyPosition()
   -- Smart viewport-aware side-by-side centering (mirrors PadBank so PadMail + PadBag never overlap!)
   if ns.Compat.IsAnyBagOpen() then
     local screenW = (type(UIParent) == "table" and type(UIParent.GetWidth) == "function" and UIParent:GetWidth()) or 1366
-    local mailW = (f:GetWidth() or WIN_WIDTH) * scale
+    local mailW = posDim(f:GetWidth(), WIN_WIDTH) * scale
     local bagF = _G.PadBagPanel
     local bagScale = (bagF and type(bagF.GetScale) == "function" and bagF:GetScale()) or 1
     if bagScale <= 0 then bagScale = 1 end
-    local bagW = ((bagF and type(bagF.GetWidth) == "function" and bagF:GetWidth()) or 584) * bagScale
+    local bagW = posDim(bagF and type(bagF.GetWidth) == "function" and bagF:GetWidth(), 584) * bagScale
     local gap = math.floor(52 * bagScale)
     local leftPx = math.max(math.floor(48 * scale), math.floor((screenW - (mailW + gap + bagW)) / 2))
     f:SetPoint("LEFT", UIParent, "LEFT", math.floor(leftPx / scale), 20)
@@ -1011,17 +1043,70 @@ function Panel:PageStep(delta)
   end
 end
 
-function Panel:OnReaderToggled(open)
-  if self.inboxListBox then self.inboxListBox:SetShown(not open) end
-  if self.frame then
-    ns.Gamepad:ClearSelection()
-    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
-      local target = open and ns.Reader and ns.Reader.GetPreferredFocusNode and ns.Reader:GetPreferredFocusNode()
-      if not target then
-        local nodes = ns.Gamepad:CollectNodes(self.frame)
-        target = nodes[1]
+function Panel:OnReaderToggled(open, prevOrWasOpen)
+  if self.inboxListBox then self.inboxListBox:Show() end
+  if self.activeTab ~= "inbox" then
+    if not open then
+      if self.inboxListBox and self.inboxHero then
+        self.inboxListBox:ClearAllPoints()
+        self.inboxListBox:SetAllPoints(self.inboxHero)
       end
-      if target then ns.Gamepad:SelectNode(self.frame, target) end
+      if self.inboxDivider then self.inboxDivider:Hide() end
+    end
+    return
+  end
+  self:LayoutPanes()
+  self:Refresh()
+  if self.frame then
+    local sel = ns.Gamepad and ns.Gamepad.selectedNode or nil
+    local function inList(node)
+      local cur = node
+      while cur do
+        if cur == self.inboxListBox then return true end
+        cur = type(cur.GetParent) == "function" and cur:GetParent() or nil
+      end
+      return false
+    end
+    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
+      if open then
+        local wasOpen = (prevOrWasOpen == true)
+        if wasOpen and sel and inList(sel) and sel:IsShown() then
+          ns.Gamepad:SyncSelection()
+        else
+          ns.Gamepad:ClearSelection()
+          local target = ns.Reader and ns.Reader.GetPreferredFocusNode and ns.Reader:GetPreferredFocusNode()
+          if not target then
+            local nodes = ns.Gamepad:CollectNodes(self.frame)
+            target = nodes[1]
+          end
+          if target then ns.Gamepad:SelectNode(self.frame, target) end
+        end
+      else
+        ns.Gamepad:ClearSelection()
+        local prevIdx = tonumber(prevOrWasOpen)
+        local target = nil
+        if prevIdx and self.inboxListBox and self.inboxListBox.rows then
+          for _, row in ipairs(self.inboxListBox.rows) do
+            if row:IsShown() and row.pmPadFocus and row.pmMailIndex == prevIdx then
+              target = row
+              break
+            end
+          end
+        end
+        if not target and self.inboxListBox and self.inboxListBox.rows then
+          local firstRow = self.inboxListBox.rows[1]
+          if firstRow and firstRow.pmPadFocus and firstRow:IsShown() then
+            target = firstRow
+          end
+        end
+        if not target then
+          local nodes = ns.Gamepad:CollectNodes(self.frame)
+          target = nodes[1]
+        end
+        if target then ns.Gamepad:SelectNode(self.frame, target) end
+      end
+    else
+      ns.Gamepad:ClearSelection()
     end
   end
   self:UpdatePromptBar()
@@ -1216,6 +1301,7 @@ function Panel:SelectTab(tab)
   if self.searchRight then self.searchRight:SetShown(tab == "search") end
   if self.settingsLeft then self.settingsLeft:SetShown(tab == "settings") end
   if self.settingsRight then self.settingsRight:SetShown(tab == "settings") end
+  if self._deferLayoutRefresh then return end
   self:LayoutPanes()
   self:Refresh()
   if self.frame then
@@ -1401,7 +1487,11 @@ function Panel:OnPadButton(key)
     ns.Compat.PlaySound("click")
     return true
   elseif key == "PADRSTICKLEFT" then
-    if self.activeTab == "inbox" and not (ns.Reader and ns.Reader:IsOpen()) then
+    if self.activeTab == "send" and self.sendUI and self.sendUI.toMenu and self.sendUI.toMenu:IsShown() then
+      self.sendUI.toMenu.page = (self.sendUI.toMenu.page or 1) - 1
+      ns.Compat.PlaySound("click")
+      self:PopulateToDropdown()
+    elseif self.activeTab == "inbox" then
       self:PageStep(-1)
     elseif self.activeTab == "contacts" then
       self:ContactsPageStep(-1)
@@ -1412,7 +1502,11 @@ function Panel:OnPadButton(key)
     end
     return true
   elseif key == "PADRSTICKRIGHT" then
-    if self.activeTab == "inbox" and not (ns.Reader and ns.Reader:IsOpen()) then
+    if self.activeTab == "send" and self.sendUI and self.sendUI.toMenu and self.sendUI.toMenu:IsShown() then
+      self.sendUI.toMenu.page = (self.sendUI.toMenu.page or 1) + 1
+      ns.Compat.PlaySound("click")
+      self:PopulateToDropdown()
+    elseif self.activeTab == "inbox" then
       self:PageStep(1)
     elseif self.activeTab == "contacts" then
       self:ContactsPageStep(1)
@@ -1420,6 +1514,101 @@ function Panel:OnPadButton(key)
       self.searchGridPage = (self.searchGridPage or 1) + 1
       ns.Compat.PlaySound("click")
       self:Refresh()
+    end
+    return true
+  elseif key == "PADRSTICKUP" or key == "PADRSTICKDOWN" then
+    local delta = (key == "PADRSTICKUP") and -1 or 1
+    if self.activeTab == "send" and self.sendUI and self.sendUI.toMenu and self.sendUI.toMenu:IsShown() then
+      self.sendUI.toMenu.page = (self.sendUI.toMenu.page or 1) + delta
+      ns.Compat.PlaySound("click")
+      self:PopulateToDropdown()
+    elseif self.activeTab == "inbox" and ns.Reader and ns.Reader:IsOpen()
+        and type(ns.Reader.ScrollBodyBy) == "function" and ns.Reader.bodyScroll then
+      local bs = ns.Reader.bodyScroll
+      local sc = ns.Reader.scrollContent
+      local range = math.max(
+        (type(bs.GetVerticalScrollRange) == "function" and bs:GetVerticalScrollRange()) or 0,
+        ((sc and sc:GetHeight()) or 0) - (bs:GetHeight() or 0)
+      )
+      if range > 2 then
+        ns.Reader:ScrollBodyBy(delta * 48)
+        return true
+      end
+      self:PageStep(delta)
+    elseif self.activeTab == "inbox" then
+      self:PageStep(delta)
+    elseif self.activeTab == "contacts" then
+      self:ContactsPageStep(delta)
+    elseif self.activeTab == "search" then
+      self.searchGridPage = math.max(1, (self.searchGridPage or 1) + delta)
+      ns.Compat.PlaySound("click")
+      self:Refresh()
+    end
+    return true
+  elseif key == "PADLSTICK" then
+    if self.frame and type(self.frame.pmPopup) == "table" and self.frame.pmPopup:IsShown() then
+      return true
+    end
+    local sel = ns.Gamepad and ns.Gamepad.selectedNode or nil
+    local function inTree(node, root)
+      local cur = node
+      while cur do
+        if cur == root then return true end
+        cur = type(cur.GetParent) == "function" and cur:GetParent() or nil
+      end
+      return false
+    end
+    local function firstNodeIn(root)
+      if not root then return nil end
+      local nodes = ns.Gamepad:CollectNodes(self.frame)
+      for _, n in ipairs(nodes) do
+        if inTree(n, root) then return n end
+      end
+      return nil
+    end
+    if self.activeTab == "inbox" and ns.Reader and ns.Reader:IsOpen() then
+      if inTree(sel, ns.Reader.frame) then
+        local target = nil
+        if self.inboxListBox and self.inboxListBox.rows then
+          for _, row in ipairs(self.inboxListBox.rows) do
+            if row:IsShown() and row.pmPadFocus and row.pmMailIndex == ns.Reader.mailIndex then
+              target = row
+              break
+            end
+          end
+        end
+        target = target or firstNodeIn(self.inboxListBox)
+        if target then
+          ns.Gamepad:SelectNode(self.frame, target)
+          ns.Compat.PlaySound("click")
+        end
+      else
+        local target = (ns.Reader.GetPreferredFocusNode and ns.Reader:GetPreferredFocusNode())
+          or firstNodeIn(ns.Reader.frame)
+        if target then
+          ns.Gamepad:SelectNode(self.frame, target)
+          ns.Compat.PlaySound("click")
+        end
+      end
+      return true
+    end
+    local leftPane, rightPane
+    if self.activeTab == "send" then
+      leftPane, rightPane = self.sendLeft, self.sendRight
+    elseif self.activeTab == "contacts" then
+      leftPane, rightPane = self.contactsLeft, self.contactsRight
+    elseif self.activeTab == "search" then
+      leftPane, rightPane = self.searchLeft, self.searchRight
+    elseif self.activeTab == "settings" then
+      leftPane, rightPane = self.settingsLeft, self.settingsRight
+    end
+    if leftPane and rightPane then
+      local targetRoot = inTree(sel, leftPane) and rightPane or leftPane
+      local target = firstNodeIn(targetRoot)
+      if target then
+        ns.Gamepad:SelectNode(self.frame, target)
+        ns.Compat.PlaySound("click")
+      end
     end
     return true
   elseif key == "PAD3" then
@@ -1556,20 +1745,39 @@ local function makeQuickPill(parent, iconPath, shortcutKey, onClick)
 end
 
 local function buildInboxPanes(heroPane, topBar)
-  -- FULL-WIDTH Incoming Mail List + Pager (swaps cleanly with inline full-width Reader)
+  -- Incoming Mail List + Summary Pill + Pager (100% width when closed, 44% left split-pane when Reader is open)
   local listBox = CreateFrame("Frame", nil, heroPane)
   listBox:SetAllPoints(heroPane)
   listBox:EnableMouseWheel(true)
   listBox:SetScript("OnMouseWheel", function(_, delta)
-    if not (ns.Reader and ns.Reader:IsOpen()) then
-      Panel:PageStep((delta or 0) > 0 and -1 or 1)
-    end
+    Panel:PageStep((delta or 0) > 0 and -1 or 1)
   end)
   Panel.inboxListBox = listBox
 
   listBox.head = makeSection(listBox, ns.L("secIncoming"))
   listBox.head:SetPoint("TOPLEFT", 0, 0)
   listBox.head:SetPoint("TOPRIGHT", 0, 0)
+
+  local okSum, sumPill = pcall(CreateFrame, "Frame", nil, listBox, "BackdropTemplate")
+  if not okSum or type(sumPill) ~= "table" then sumPill = CreateFrame("Frame", nil, listBox) end
+  sumPill:SetHeight(20)
+  sumPill:SetPoint("TOPLEFT", listBox.head, "BOTTOMLEFT", 0, -3)
+  sumPill:SetPoint("TOPRIGHT", listBox.head, "BOTTOMRIGHT", 0, -3)
+  if type(sumPill.SetBackdrop) == "function" then
+    sumPill:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    sumPill:SetBackdropColor(unpack(COLOR.pillBg))
+    sumPill:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(sumPill, "pillBg", "pillBd")
+    end
+  end
+  sumPill.text = setShadow(ns.Fonts:String(sumPill, "OVERLAY", "HighlightSmall"))
+  sumPill.text:SetPoint("LEFT", 7, 0)
+  sumPill.text:SetPoint("RIGHT", -7, 0)
+  sumPill.text:SetJustifyH("CENTER")
+  sumPill.text:SetWordWrap(false)
+  if type(sumPill.text.SetMaxLines) == "function" then sumPill.text:SetMaxLines(1) end
+  listBox.summaryPill = sumPill
 
   listBox.rows = {}
   for i = 1, MAILS_PER_PAGE do
@@ -1677,7 +1885,14 @@ local function buildInboxPanes(heroPane, topBar)
   pager.label:SetPoint("CENTER", 0, 0)
   listBox.pager = pager
 
-  -- Inline Mail Reader inside the exact same Full-Width Pane
+  -- 1px themed vertical divider + Inline Split-Pane Mail Reader on the right
+  local divider = heroPane:CreateTexture(nil, "ARTWORK")
+  divider:SetWidth(1)
+  divider:SetColorTexture(unpack(COLOR.inkRule))
+  if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(divider) end
+  divider:Hide()
+  Panel.inboxDivider = divider
+
   ns.Reader:Create(heroPane)
 
   -- BOTTOM ACTION BAR: 5 labeled Quick Collect buttons (icon + label + count/gold) above the status tray!
@@ -1999,11 +2214,79 @@ local function showContactTooltip(selfBtn)
   GameTooltip:Show()
 end
 
+local function makeFilterPill(parent, height, text, onClick)
+  local okP, btn = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
+  if not okP or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
+  btn:SetHeight(height)
+  btn.pmBaseBg = COLOR.rowBg
+  btn.pmBaseBd = COLOR.rowBd
+  if type(btn.SetBackdrop) == "function" then
+    btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    btn:SetBackdropColor(unpack(COLOR.rowBg))
+    btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(btn, "rowBg", "rowBd", { bgField = "pmBaseBg", bdField = "pmBaseBd" })
+    end
+  end
+  btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
+  btn.label:SetPoint("LEFT", 4, 0)
+  btn.label:SetPoint("RIGHT", -4, 0)
+  btn.label:SetJustifyH("CENTER")
+  btn.label:SetWordWrap(false)
+  if type(btn.label.SetMaxLines) == "function" then btn.label:SetMaxLines(1) end
+  btn.label:SetText(text or "")
+  btn.pmHideFocusGlyph = true
+  btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  btn:SetScript("OnEnter", function(selfBtn)
+    if type(selfBtn.SetBackdropBorderColor) == "function" then
+      selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+    end
+  end)
+  btn:SetScript("OnLeave", function(selfBtn)
+    if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pmBaseBd then
+      selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd))
+    end
+  end)
+  return btn
+end
+
+local function paintFilterPill(btn, active)
+  if not btn then return end
+  btn.pmBaseBg = active and COLOR.hotBg or COLOR.rowBg
+  btn.pmBaseBd = active and COLOR.hotBd or COLOR.rowBd
+  if type(btn.SetBackdropColor) == "function" then
+    btn:SetBackdropColor(unpack(btn.pmBaseBg))
+    btn:SetBackdropBorderColor(unpack(btn.pmBaseBd))
+  end
+  if btn.label then
+    btn.label:SetTextColor(unpack(active and COLOR.gold or COLOR.cream))
+  end
+end
+
 function Panel:PopulateToDropdown()
   local ui = self.sendUI
   if not ui or not ui.toMenu then return end
   local menu = ui.toMenu
-  local contacts = ns.GetContacts()
+  local mode = self.toFilterMode or "all"
+  local contacts
+  if mode == "met" then
+    contacts = ns.GetMetContacts and ns.GetMetContacts() or {}
+  else
+    local all = ns.GetContacts()
+    if mode == "alts" or mode == "fav" then
+      contacts = {}
+      for _, c in ipairs(all) do
+        if (mode == "alts" and c.isAlt) or (mode == "fav" and c.isFavorite) then
+          contacts[#contacts + 1] = c
+        end
+      end
+    else
+      contacts = all
+    end
+  end
   local total = #contacts
   local maxPage = math.max(1, math.ceil(total / TO_PAGE_SIZE))
   menu.page = math.max(1, math.min(maxPage, menu.page or 1))
@@ -2059,7 +2342,10 @@ function Panel:PopulateToDropdown()
       row:Hide()
     end
   end
-  menu.emptyText:SetText(ns.L("toDropdownEmpty"))
+  local emptyKey = (mode == "met" and "contactsMetEmpty")
+    or ((mode == "alts" or mode == "fav") and "contactsNoMatch")
+    or "toDropdownEmpty"
+  menu.emptyText:SetText(ns.L(emptyKey))
   menu.emptyText:SetShown(total == 0)
   menu.manualBtn.label:SetText(ns.L("toDropdownManual"))
 
@@ -2191,6 +2477,40 @@ local function buildSendPanes(leftPane, rightPane)
     if not Panel._settingTo then Panel.toAuto = false end
   end)
 
+  -- Quick Contact Filter Chips (All / Alts / Fav / Met) directly under To:
+  local chipBar = CreateFrame("Frame", nil, leftPane)
+  chipBar:SetHeight(19)
+  chipBar:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 60, -28)
+  chipBar:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", 0, -28)
+  ui.toFilterBar = chipBar
+
+  ui.toFilterChips = {}
+  local chipDefs = {
+    { key = "all",  lbl = "contactsFilterAll" },
+    { key = "alts", lbl = "contactsFilterAlts" },
+    { key = "fav",  lbl = "contactsFilterFav" },
+    { key = "met",  lbl = "contactsFilterMet" },
+  }
+  for i, fd in ipairs(chipDefs) do
+    local chip = makeFilterPill(chipBar, 19, ns.L(fd.lbl), function()
+      Panel.toFilterMode = fd.key
+      ns.Compat.PlaySound("click")
+      if ui.toMenu then ui.toMenu.page = 1 end
+      if ui.toMenu and ui.toMenu:IsShown() then
+        Panel:PopulateToDropdown()
+      else
+        Panel:ToggleToDropdown(true)
+      end
+      for _, cBtn in ipairs(ui.toFilterChips) do
+        paintFilterPill(cBtn, Panel.toFilterMode == cBtn.pmFilterKey)
+      end
+    end)
+    chip.pmFilterKey = fd.key
+    chip.pmLabelKey = fd.lbl
+    paintFilterPill(chip, (Panel.toFilterMode or "all") == fd.key)
+    ui.toFilterChips[i] = chip
+  end
+
   -- Floating To: Alts & Contacts Dropdown (parented directly to UIParent on DIALOG strata so
   -- PadMailPanel's SetToplevel(true) or a full-screen catcher can NEVER intercept row clicks;
   -- click-outside closes cleanly via GLOBAL_MOUSE_DOWN).
@@ -2210,7 +2530,7 @@ local function buildSendPanes(leftPane, rightPane)
   menu:SetFrameLevel(100)
   menu:SetWidth(264)
   menu:SetHeight(160)
-  menu:SetPoint("TOPLEFT", toBox, "BOTTOMLEFT", 0, -2)
+  menu:SetPoint("TOPLEFT", chipBar, "BOTTOMLEFT", 0, -2)
   menu:EnableMouse(true)
   menu:EnableMouseWheel(true)
   menu:SetScript("OnMouseWheel", function(m, delta)
@@ -2227,17 +2547,20 @@ local function buildSendPanes(leftPane, rightPane)
   end
   menu:Hide()
 
-  local clickWatcher = CreateFrame("Frame", nil, UIParent)
-  pcall(clickWatcher.RegisterEvent, clickWatcher, "GLOBAL_MOUSE_DOWN")
-  clickWatcher:SetScript("OnEvent", function()
-    if not menu:IsShown() then return end
-    if menu:IsMouseOver() then return end
-    if toDropBtn and type(toDropBtn.IsMouseOver) == "function" and toDropBtn:IsMouseOver() then return end
-    for _, row in ipairs(menu.rows or {}) do
-      if row:IsShown() and row:IsMouseOver() then return end
-    end
-    Panel:ToggleToDropdown(false)
-  end)
+  if ns.Compat and ns.Compat.AttachClickOutsideWatcher then
+    ns.Compat.AttachClickOutsideWatcher(menu, function()
+      if toDropBtn and type(toDropBtn.IsMouseOver) == "function" and toDropBtn:IsMouseOver() then return true end
+      for _, chip in ipairs(ui.toFilterChips or {}) do
+        if chip:IsShown() and chip:IsMouseOver() then return true end
+      end
+      for _, row in ipairs(menu.rows or {}) do
+        if row:IsShown() and row:IsMouseOver() then return true end
+      end
+      return false
+    end, function()
+      Panel:ToggleToDropdown(false)
+    end)
+  end
   menu.rows = {}
   for i = 1, TO_PAGE_SIZE do
     local r = makeAltRow(menu, function(selfBtn, mouseBtn)
@@ -2338,23 +2661,23 @@ local function buildSendPanes(leftPane, rightPane)
   ui.toMenu = menu
 
   local subjLbl = ns.Fonts:Ink(leftPane, "OVERLAY", "NormalSmall")
-  subjLbl:SetPoint("TOPLEFT", 2, -35)
+  subjLbl:SetPoint("TOPLEFT", 2, -55)
   subjLbl:SetWidth(52)
   subjLbl:SetJustifyH("RIGHT")
   ui.subjLbl = subjLbl
 
   local subjBox, subjEdit = makeEditBox(leftPane, 24, false)
-  subjBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 60, -31)
-  subjBox:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", 0, -31)
+  subjBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 60, -51)
+  subjBox:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", 0, -51)
   ui.subjEdit = subjEdit
   subjEdit:HookScript("OnTextChanged", function()
     if not Panel._settingSubj then Panel.subjAuto = false end
     if Panel.UpdateSendButtonStates then Panel:UpdateSendButtonStates() end
   end)
 
-  local bodyBox, bodyEdit = makeEditBox(leftPane, 76, true)
-  bodyBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 0, -60)
-  bodyBox:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", 0, -60)
+  local bodyBox, bodyEdit = makeEditBox(leftPane, 70, true)
+  bodyBox:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 0, -79)
+  bodyBox:SetPoint("TOPRIGHT", leftPane, "TOPRIGHT", 0, -79)
   ui.bodyEdit = bodyEdit
   bodyEdit:HookScript("OnTextChanged", function()
     if Panel.UpdateSendButtonStates then Panel:UpdateSendButtonStates() end
@@ -2395,8 +2718,8 @@ local function buildSendPanes(leftPane, rightPane)
   end)
 
   ui.attHead = makeSection(leftPane, ns.L("secAttachments"))
-  ui.attHead:SetPoint("TOPLEFT", bodyBox, "BOTTOMLEFT", 0, -7)
-  ui.attHead:SetPoint("TOPRIGHT", bodyBox, "BOTTOMRIGHT", 0, -7)
+  ui.attHead:SetPoint("TOPLEFT", bodyBox, "BOTTOMLEFT", 0, -6)
+  ui.attHead:SetPoint("TOPRIGHT", bodyBox, "BOTTOMRIGHT", 0, -6)
 
   -- 12 Live Attachment Slots (6 x 2)
   ui.attSlots = {}
@@ -3004,58 +3327,6 @@ function Panel:HandleDeleteContact()
   end)
 end
 
-local function makeFilterPill(parent, height, text, onClick)
-  local okP, btn = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
-  if not okP or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
-  btn:SetHeight(height)
-  btn.pmBaseBg = COLOR.rowBg
-  btn.pmBaseBd = COLOR.rowBd
-  if type(btn.SetBackdrop) == "function" then
-    btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    btn:SetBackdropColor(unpack(COLOR.rowBg))
-    btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
-    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
-      ns.Compat.RegisterThemedBackdrop(btn, "rowBg", "rowBd", { bgField = "pmBaseBg", bdField = "pmBaseBd" })
-    end
-  end
-  btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
-  btn.label:SetPoint("LEFT", 4, 0)
-  btn.label:SetPoint("RIGHT", -4, 0)
-  btn.label:SetJustifyH("CENTER")
-  btn.label:SetWordWrap(false)
-  if type(btn.label.SetMaxLines) == "function" then btn.label:SetMaxLines(1) end
-  btn.label:SetText(text or "")
-  btn.pmHideFocusGlyph = true
-  btn:SetScript("OnClick", onClick)
-  btn:HookScript("OnMouseDown", function()
-    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
-  end)
-  btn:SetScript("OnEnter", function(selfBtn)
-    if type(selfBtn.SetBackdropBorderColor) == "function" then
-      selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
-    end
-  end)
-  btn:SetScript("OnLeave", function(selfBtn)
-    if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pmBaseBd then
-      selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd))
-    end
-  end)
-  return btn
-end
-
-local function paintFilterPill(btn, active)
-  if not btn then return end
-  btn.pmBaseBg = active and COLOR.hotBg or COLOR.rowBg
-  btn.pmBaseBd = active and COLOR.hotBd or COLOR.rowBd
-  if type(btn.SetBackdropColor) == "function" then
-    btn:SetBackdropColor(unpack(btn.pmBaseBg))
-    btn:SetBackdropBorderColor(unpack(btn.pmBaseBd))
-  end
-  if btn.label then
-    btn.label:SetTextColor(unpack(active and COLOR.gold or COLOR.cream))
-  end
-end
-
 local function buildContactsPanes(leftPane, rightPane)
   local ui = {}
   Panel.contactsUI = ui
@@ -3392,6 +3663,9 @@ local function buildSearchPanes(leftPane, rightPane)
     Panel:Refresh()
   end, "bag")
   ui.filterChecks = { ui.chkUnify, ui.chkMail, ui.chkBanks, ui.chkBags }
+  if ns.Compat and ns.Compat.CreateSourceLegend then
+    ui.sourceLegend = ns.Compat.CreateSourceLegend(fBar)
+  end
 
   ui.slots = {}
   for i = 1, 64 do
@@ -3522,11 +3796,12 @@ end
 function Panel:LayoutPanes()
   if not self.inboxHero then return end
   local tab = self.activeTab or "inbox"
+  self._lastLayoutTab = tab
 
   if tab == "inbox" then
     -- 1. Bottom Quick Collect strip: 5 equal labeled buttons above the status tray
     if self.topBar and self.topBar.tiles then
-      local tbW = tonumber(self.topBar:GetWidth()) or (WIN_WIDTH - 20)
+      local tbW = posDim(self.topBar:GetWidth(), WIN_WIDTH - 20)
       local padX = 4
       local gap = 4
       local n = #self.topBar.tiles
@@ -3540,28 +3815,69 @@ function Panel:LayoutPanes()
       end
     end
 
-    -- 2. Full-Width Inbox list: 6 evenly spaced mail rows above the 24px pager
-    local hh = tonumber(self.inboxHero:GetHeight()) or 350
-    local listAvail = math.max(220, hh - 18 - 30)
+    -- 2. Inbox list (100% width when Reader closed, 44% left split-pane + 1px divider + 55% Reader on right when open)
+    local readerOpen = (ns.Reader and ns.Reader:IsOpen()) == true
+    if self.inboxListBox then
+      self.inboxListBox:ClearAllPoints()
+      if readerOpen then
+        local hw = posDim(self.inboxHero:GetWidth(), WIN_WIDTH - 34)
+        local leftW = math.floor(hw * 0.44)
+        self.inboxListBox:SetPoint("TOPLEFT", self.inboxHero, "TOPLEFT", 0, 0)
+        self.inboxListBox:SetPoint("BOTTOMLEFT", self.inboxHero, "BOTTOMLEFT", 0, 0)
+        self.inboxListBox:SetWidth(leftW)
+        if self.inboxDivider then
+          self.inboxDivider:ClearAllPoints()
+          self.inboxDivider:SetPoint("TOP", self.inboxHero, "TOPLEFT", leftW + 5, -2)
+          self.inboxDivider:SetPoint("BOTTOM", self.inboxHero, "BOTTOMLEFT", leftW + 5, 2)
+          self.inboxDivider:Show()
+        end
+        if ns.Reader and ns.Reader.frame then
+          ns.Reader.frame:ClearAllPoints()
+          ns.Reader.frame:SetPoint("TOPLEFT", self.inboxHero, "TOPLEFT", leftW + 11, 0)
+          ns.Reader.frame:SetPoint("BOTTOMRIGHT", self.inboxHero, "BOTTOMRIGHT", 0, 0)
+        end
+      else
+        self.inboxListBox:SetAllPoints(self.inboxHero)
+        if self.inboxDivider then self.inboxDivider:Hide() end
+      end
+      self.inboxListBox:Show()
+    end
+
+    -- 3. Inbox rows: 6 evenly spaced mail rows below the summaryPill and above the 24px pager
+    local hh = posDim(self.inboxHero:GetHeight(), WIN_HEIGHT - 64 - 94 - 14)
+    local listAvail = math.max(200, hh - 16 - 3 - 20 - 4 - 28)
     local mGap = 4
-    local mRowH = math.max(38, math.floor((listAvail - mGap * (MAILS_PER_PAGE - 1)) / MAILS_PER_PAGE))
+    local mRowH = math.max(36, math.floor((listAvail - mGap * (MAILS_PER_PAGE - 1)) / MAILS_PER_PAGE))
+    local rowAnchor = self.inboxListBox.summaryPill or self.inboxListBox.head
     for i = 1, MAILS_PER_PAGE do
       local r = self.inboxListBox.rows[i]
       r:ClearAllPoints()
       r:SetHeight(mRowH)
-      r:SetPoint("TOPLEFT", self.inboxListBox.head, "BOTTOMLEFT", 0, -(4 + (i - 1) * (mRowH + mGap)))
-      r:SetPoint("TOPRIGHT", self.inboxListBox.head, "BOTTOMRIGHT", 0, -(4 + (i - 1) * (mRowH + mGap)))
+      r:SetPoint("TOPLEFT", rowAnchor, "BOTTOMLEFT", 0, -(4 + (i - 1) * (mRowH + mGap)))
+      r:SetPoint("TOPRIGHT", rowAnchor, "BOTTOMRIGHT", 0, -(4 + (i - 1) * (mRowH + mGap)))
     end
     return
   end
 
   if tab == "send" then
-    -- 3. Send Left: 6x2 PERFECTLY SQUARE (1:1) Attachment slots evenly centered across lw
-    local lw = tonumber(self.sendLeft and self.sendLeft:GetWidth()) or (WIN_WIDTH - RIGHT_PANE_W - 44)
-    local lh = tonumber(self.sendLeft and self.sendLeft:GetHeight()) or 350
+    -- 3. Send Left: Contact Filter Chips + 6x2 PERFECTLY SQUARE (1:1) Attachment slots evenly centered across lw
+    local lw = posDim(self.sendLeft and self.sendLeft:GetWidth(), WIN_WIDTH - 20 - RIGHT_PANE_W - 10 - 14)
+    local lh = posDim(self.sendLeft and self.sendLeft:GetHeight(), WIN_HEIGHT - 64 - 44 - 14)
     local ui = self.sendUI
+    if ui and ui.toFilterChips and #ui.toFilterChips > 0 and ui.toFilterBar then
+      local barW = math.max(120, lw - 60)
+      local cGap = 4
+      local cCount = #ui.toFilterChips
+      local cW = math.floor((barW - cGap * (cCount - 1)) / cCount)
+      local cRem = barW - (cW * cCount + cGap * (cCount - 1))
+      for i, chip in ipairs(ui.toFilterChips) do
+        chip:ClearAllPoints()
+        chip:SetSize(cW + (i == cCount and cRem or 0), 19)
+        chip:SetPoint("TOPLEFT", ui.toFilterBar, "TOPLEFT", (i - 1) * (cW + cGap), 0)
+      end
+    end
     if ui and ui.attSlots then
-      local availH = math.max(96, lh - 160 - 44)
+      local availH = math.max(96, lh - 172 - 44)
       local gapY = 8
       local maxByH = math.floor((availH - gapY) / 2)
       local maxByW = math.floor((lw - 5 * 8) / 6)
@@ -3580,7 +3896,7 @@ function Panel:LayoutPanes()
     end
 
     -- 4. Send Right: single-row 4-icon Quick Attach -> Profession 3x3 icon tiles + Banner -> Quick Gold
-    local rw = tonumber(self.sendRight:GetWidth()) or (RIGHT_PANE_W - 14)
+    local rw = posDim(self.sendRight and self.sendRight:GetWidth(), RIGHT_PANE_W - 14)
     local sr = self.sendRight
 
     sr.attachHead:ClearAllPoints()
@@ -3695,7 +4011,7 @@ function Panel:LayoutPanes()
   -- 6. Global Search Left: responsive item grid below filter checkboxes (cached layout signature!)
   if self.activeTab == "search" and self.searchUI and self.searchLeft then
     local slw = WIN_WIDTH - 20 - SEARCH_RIGHT_W - 10 - 14
-    local fbH = layoutFilterChecks(self.searchUI.filterBar, self.searchUI.filterChecks, slw)
+    local fbH = layoutFilterChecks(self.searchUI.filterBar, self.searchUI.filterChecks, slw, self.searchUI.sourceLegend)
     local searchSig = string.format("%d:%d:%d", WIN_WIDTH, WIN_HEIGHT, fbH)
     if self._lastSearchLayoutSig ~= searchSig then
       self._lastSearchLayoutSig = searchSig
@@ -4016,9 +4332,12 @@ function Panel:Create()
 
   -- Auto-hide watchdog + Secure Pad Bridge sync (reclaims after Blizzard InputBindingManager & yields to OSK)
   local watchAcc = 0
+  local syncAcc = 0
   local padCursorX, padCursorY = nil, nil
   f:SetScript("OnUpdate", function(_, elapsed)
-    watchAcc = watchAcc + (elapsed or 0)
+    local dt = elapsed or 0
+    watchAcc = watchAcc + dt
+    syncAcc = syncAcc + dt
     if watchAcc < 0.25 then return end
     watchAcc = 0
     local mail = _G.MailFrame
@@ -4055,8 +4374,13 @@ function Panel:Create()
     end
     if Panel.bagFocus and not ns.Compat.IsAnyBagOpen() then
       Panel:SetBagFocus(false)
-    elseif ns.Gamepad and ns.Gamepad.SyncBridge then
-      ns.Gamepad:SyncBridge()
+    elseif syncAcc >= 1.0 then
+      syncAcc = 0
+      if ns.Gamepad and ns.Gamepad.SyncBridge and (padNow
+          or (ns.Gamepad.bridge and ns.Gamepad.bridge:IsShown())
+          or (ns.Gamepad.catcher and ns.Gamepad.catcher:IsShown())) then
+        ns.Gamepad:SyncBridge()
+      end
     end
     if Panel.blizzardSuppressed then hideMailFrameTooltip() end
   end)
@@ -4066,7 +4390,6 @@ function Panel:Create()
     f.pmPadActive = true
     Panel:ApplySettings()
     Panel:ApplyPosition()
-    Panel:LayoutPanes()
     Panel:Refresh()
     if type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown() then
       if type(_G.PadBagAPI.SetPadActive) == "function" then pcall(_G.PadBagAPI.SetPadActive, false) end
@@ -4482,13 +4805,38 @@ function Panel:Refresh()
 
   -- Only refresh the visible tab's widgets (zero wasted work on hidden tabs!)
   if tab == "inbox" then
-    -- Inbox Left: Incoming Mail list + Pager
+    -- Inbox Left: Incoming Mail list + Summary Pill + Pager
   local num = s.numItems or 0
   local maxPage = math.max(1, math.ceil(num / MAILS_PER_PAGE))
   if self.inboxPageNum > maxPage then self.inboxPageNum = maxPage end
   if self.inboxPageNum < 1 then self.inboxPageNum = 1 end
 
+  local readerOpen = (ns.Reader and ns.Reader:IsOpen()) == true
   self.inboxListBox.head.label:SetText(ns.L("secIncoming"))
+  if self.inboxListBox.summaryPill and self.inboxListBox.summaryPill.text then
+    local total = s.totalItems or 0
+    local mailStr
+    if readerOpen then
+      mailStr = (total > num) and string.format("%d/%d", num, total) or tostring(num)
+    else
+      mailStr = (total > num)
+        and ns.L("statusMailsMore", num, total, total - num)
+        or ns.L("statusMails", num, total)
+    end
+    local sumParts = {
+      ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 12) .. " |cfff4ead5" .. mailStr .. "|r",
+      readerOpen and ns.Compat.FormatMoneyCompact(s.totalMoney or 0) or ns.Compat.FormatMoney(s.totalMoney or 0),
+      ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 12) .. " |cffe2be68"
+        .. (readerOpen and tostring(s.totalAttachments or 0) or ns.L("mailItemCount", s.totalAttachments or 0)) .. "|r",
+    }
+    if (s.codCount or 0) > 0 then
+      local codStr = readerOpen and (tostring(s.codCount) .. " C.O.D.") or ns.L("statusCodProtected", s.codCount)
+      sumParts[#sumParts + 1] = ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_17", 12) .. " |cffff5550" .. codStr .. "|r"
+    end
+    self.inboxListBox.summaryPill.text:SetText(table.concat(sumParts, "  |cff8c7a5c•|r  "))
+  end
+
+  local activeMailIdx = readerOpen and ns.Reader.mailIndex or nil
   local startIdx = (self.inboxPageNum - 1) * MAILS_PER_PAGE
   for i = 1, MAILS_PER_PAGE do
     local row = self.inboxListBox.rows[i]
@@ -4557,6 +4905,13 @@ function Panel:Refresh()
         row.pmBaseBg, row.pmBaseBd = COLOR.rowBg, COLOR.rowBd
       end
 
+      local isActiveMail = (activeMailIdx ~= nil and activeMailIdx == mailIdx)
+      if isActiveMail then
+        row.pmBaseBg = COLOR.hotBg
+        row.pmBaseBd = COLOR.gold
+      end
+      if row.activeBar then row.activeBar:SetShown(isActiveMail) end
+
       if type(row.SetBackdropColor) == "function" then
         row:SetBackdropColor(unpack(row.pmBaseBg))
         row:SetBackdropBorderColor(unpack(row.pmBaseBd))
@@ -4568,6 +4923,7 @@ function Panel:Refresh()
       row.pmPadFocus = false
       row:EnableMouse(false)
       row.slot:Hide()
+      if row.activeBar then row.activeBar:Hide() end
       row.title:SetText("")
       row.sub:SetText("")
       row.topRight:SetText("")
@@ -4621,11 +4977,16 @@ function Panel:Refresh()
   ui.subjLbl:SetText(ns.L("sendSubjectLabel"))
   ui.postageText:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 12) .. " " .. ns.Compat.FormatMoney(ns.Send:GetPostage()))
   ui.attHead.label:SetText(showPad and ns.L("secAttachmentsPad", ns.Compat.KeyGlyph("PAD1", 14)) or ns.L("secAttachmentsMKB"))
+  for _, chip in ipairs(ui.toFilterChips or {}) do
+    chip.label:SetText(ns.L(chip.pmLabelKey))
+    paintFilterPill(chip, (self.toFilterMode or "all") == chip.pmFilterKey)
+  end
 
   for i = 1, 12 do
     local slotBtn = ui.attSlots[i]
     local item = ns.Send:GetAttachment(i)
     if item then
+      slotBtn.pmEmpty = false
       slotBtn.icon:SetTexture(item.texture or "Interface\\Icons\\INV_Misc_QuestionMark")
       slotBtn.icon:Show()
       slotBtn.count:SetText(item.count > 1 and tostring(item.count) or "")
@@ -4639,6 +5000,7 @@ function Panel:Refresh()
         end
       end
     else
+      slotBtn.pmEmpty = true
       slotBtn.icon:SetTexture(nil)
       slotBtn.icon:Hide()
       slotBtn.count:SetText("")
@@ -4667,6 +5029,7 @@ function Panel:Refresh()
   -- Send Mail Right: Dynamic Quick Attach rules + Send by Profession tiles/banner + Quick Gold
   local sr = self.sendRight
   sr.attachHead.label:SetText(ns.L("sendAttachHeader"))
+  local prevAttachCount = sr.attachCount
   self:ConfigureQuickAttachButtons(sr)
   local attCount = ns.Send:CountAttachments()
   for _, b in ipairs(sr.attachBtns or {}) do
@@ -4687,7 +5050,9 @@ function Panel:Refresh()
       b:SetAlpha(enabled and 1.0 or 0.45)
     end
   end
-  self:LayoutPanes()
+  if sr.attachCount ~= prevAttachCount or self._lastLayoutTab ~= "send" then
+    self:LayoutPanes()
+  end
   sr.profHead.label:SetText(ns.L("secSendByProf"))
   sr.goldHead.label:SetText(ns.L("sendGoldHeader"))
 
@@ -4697,6 +5062,7 @@ function Panel:Refresh()
       local route = ns.ResolveProfessionRecipient(prof.key)
       local hasRoute = route.recipient ~= nil
       local hasItems = hasRoute and (ns.mailOpen == true) and (attCount < 12) and ns.Send:HasProfessionMatch(prof.key)
+      tile.pmDimmed = not hasItems
       if type(tile.ico.SetDesaturated) == "function" then
         tile.ico:SetDesaturated(not hasItems)
       end
@@ -4934,7 +5300,15 @@ function Panel:Refresh()
     ui.chkBags:SetLabel(ns.L("chkSearchBags"))
     ui.chkBags:SetChecked(self.searchIncBags == true)
     ui.chkBags:SetShown(hasPadBag)
-    self:LayoutPanes()
+    if ui.sourceLegend and type(ui.sourceLegend.Refresh) == "function" then
+      ui.sourceLegend:Refresh()
+    end
+    local legendW = (ui.sourceLegend and ui.sourceLegend:GetWidth()) or 0
+    local filterVisSig = (hasCompanions and "1" or "0") .. (hasPadBank and "1" or "0") .. (hasPadBag and "1" or "0") .. ":" .. tostring(legendW)
+    if self._lastSearchFilterVis ~= filterVisSig or self._lastLayoutTab ~= "search" then
+      self._lastSearchFilterVis = filterVisSig
+      self:LayoutPanes()
+    end
 
     local list = ns.Compat.CollectRealmItems({
       query = self.searchQuery,
@@ -5097,11 +5471,17 @@ function Panel:ShowForMailbox()
     self:SuppressBlizzardMail(true)
   end
 
+  local wasShown = self.frame:IsShown()
+  self._deferLayoutRefresh = true
   self:SelectTab("inbox")
-  self.frame:Show()
-  self:ApplyPosition()
-  self:LayoutPanes()
-  self:Refresh()
+  self._deferLayoutRefresh = false
+  if not wasShown then
+    self.frame:Show()
+  else
+    self:ApplySettings()
+    self:ApplyPosition()
+    self:Refresh()
+  end
 
   if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
     C_Timer.After(0.05, function()

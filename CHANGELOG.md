@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.17
+
+- **Split-Pane Inline Mail Reader**:
+  - Opening a mail now shows a side-by-side split-pane view inside the Inbox: the incoming mail list stays visible on the left (~44% width with a gold highlight bar on the active message) while the inline Mail Reader opens on the right (~55% width) with adaptive `6×2` (`8×2` for 13–16 items) attachment slots, scrollable body/invoice, and a 2-row `2×2` action footer (*Take Mail*, *Reply*, *Delete/Return*, *Close*).
+  - Clicking or pressing `[A]` on another mail row switches the reader in-place; closing the reader restores the full-width Inbox list.
+- **Inbox Summary Pill, Contact Filter Chips & Source Legend**:
+  - Added a live Inbox Summary Pill showing mail count, total collectable gold, total attachment count, and protected C.O.D. count above the mail list.
+  - Added 1-click contact filter chips (*All*, *Alts*, *Favs*, *Met*) on the *Send Mail* tab to filter the recipient dropdown immediately.
+  - Added a unified `CornerTri.tga` Source Legend (Bags / Bank / Mail) to the *Search* tab filter bar.
+- **Gamepad UX**:
+  - Added **`L3` (`PADLSTICK`)** quick zone jump between the Inbox list and Split-Pane Reader, and between Left/Right panes on *Send*, *Contacts*, *Search*, and *Settings*.
+  - Added **Right-Stick vertical (`PADRSTICKUP`/`PADRSTICKDOWN`)** body scrolling inside the Reader and page stepping across list/dropdown views.
+  - Added horizontal row wrapping (`findRowWrap`) on D-Pad edges and skipped empty attachment slots, dimmed profession tiles, and `qPrev`/`qNext` buttons in gamepad navigation.
+- **Performance, Memory/GC & Reliability Fixes**:
+  - Shared a cached `Send:GetBagSnapshot()` across *Quick Attach*, *Send by Profession*, and `attachMatching` (eliminating 18 redundant full bag scans per refresh), fast-pathed `isBagItemBound` via `isBoundFlag` before tooltip scanning, hoisted `CountAttachments()` out of attachment loops, and clamped send gold after attaching items.
+  - Debounced `MAIL_INBOX_UPDATE` snapshots via `queueInboxSnapshot()`, cached `GetContacts()`/`GetMetContacts()` with revision invalidation, capped optimistic alt mail entries at 50, reused scratch tables in `Engine:Scan()`/`FindNextAction()` and `Gamepad:CollectNodes()`, and fixed `doneCount` in slot-by-slot collection mode.
+  - Replaced 18-strip corner triangle badges with 2-texture `Media/CornerTri.tga` badges, upgraded `realmIndexCache` to a 4-entry LRU, switched popup outside-click watchers to on-demand registration (removing accidental outside-click dismissal from `RuleEditor`), throttled `SyncBridge` polling, renamed local `Settings` to `SettingsUI` to stop shadowing `_G.Settings`, and guarded `GetWidth()`/`GetHeight()` fallbacks with `posDim` to fix first-open layout squishing (also flushing `LayoutPanes()` on every tab switch).
+
 ## 0.6.16
 
 - **Contacts Tab & Notes**:
