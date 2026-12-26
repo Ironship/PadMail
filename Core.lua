@@ -1633,6 +1633,7 @@ end
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "ADDON_LOADED" then
     if arg1 ~= ADDON then return end
+    events:UnregisterEvent("ADDON_LOADED")
     ensureDB()
     ns.UpdateLanguage()
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
@@ -1647,12 +1648,15 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 
   if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
     ensureDB()
-    ns.UpdateLanguage()
-    if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
     if ns.Compat and ns.Compat.livePadActive == nil and ns.Compat.InitInputMode then
       ns.Compat.InitInputMode()
     end
-    ns.RecordCurrentCharacter()
+    if event == "PLAYER_LOGIN" or not ns._loginInitialized then
+      ns._loginInitialized = true
+      ns.UpdateLanguage()
+      if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+      ns.RecordCurrentCharacter()
+    end
     if event == "PLAYER_ENTERING_WORLD" then
       scheduleGroupScan()
     end
@@ -1709,6 +1713,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     ns.inboxLoaded = false
     ns._inboxDirty = false
     if ns.Send and ns.Send.InvalidateBagSnapshot then ns.Send:InvalidateBagSnapshot() end
+    if ns.Send and ns.Send.InvalidateBoundCache then ns.Send:InvalidateBoundCache() end
     local rawNum = type(GetInboxNumItems) == "function" and GetInboxNumItems() or 0
     if (tonumber(rawNum) or 0) > 0 then
       ns.inboxLoaded = true
@@ -1799,6 +1804,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 
   if event == "BAG_UPDATE_DELAYED" then
     if ns.Send and ns.Send.InvalidateBagSnapshot then ns.Send:InvalidateBagSnapshot() end
+    if ns.Send and ns.Send.InvalidateBoundCache then ns.Send:InvalidateBoundCache() end
     if ns.mailOpen then
       if ns.Engine and ns.Engine.RefreshBagSlots then ns.Engine:RefreshBagSlots() end
       if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end

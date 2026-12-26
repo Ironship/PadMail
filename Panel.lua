@@ -1199,6 +1199,10 @@ local function positionCursorBadge(badge)
   local cx, cy = GetCursorPosition()
   local scale = (UIParent and type(UIParent.GetEffectiveScale) == "function" and UIParent:GetEffectiveScale()) or 1
   if scale <= 0 then scale = 1 end
+  if badge._lastCx == cx and badge._lastCy == cy and badge._lastScale == scale then return end
+  badge._lastCx = cx
+  badge._lastCy = cy
+  badge._lastScale = scale
   badge:ClearAllPoints()
   badge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (cx / scale) + 14, (cy / scale) - 14)
 end
@@ -1251,15 +1255,27 @@ function Panel:SetActionCursor(iconPath, ownerSlot)
   end
   positionCursorBadge(badge)
   if not badge:IsShown() then
+    badge._padCheckAcc = 0
     badge:Show()
-    badge:SetScript("OnUpdate", function(selfB)
+    badge:SetScript("OnUpdate", function(selfB, elapsed)
       local slot = Panel._hoveredSlot
       if not Panel.frame or not Panel.frame:IsShown() or isCursorBusy()
-          or ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
+          or Panel._lastPadMode == true
           or (slot and (not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()))) then
         Panel._hoveredSlot = nil
         Panel:SetActionCursor(nil)
         return
+      end
+      local acc = (selfB._padCheckAcc or 0) + (tonumber(elapsed) or 0.016)
+      if acc >= 0.2 then
+        selfB._padCheckAcc = 0
+        if ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive() then
+          Panel._hoveredSlot = nil
+          Panel:SetActionCursor(nil)
+          return
+        end
+      else
+        selfB._padCheckAcc = acc
       end
       positionCursorBadge(selfB)
     end)

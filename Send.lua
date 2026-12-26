@@ -57,22 +57,33 @@ local function initBoundStrings()
   end
 end
 
-local function isBagItemBound(bag, slot, isBoundFlag, bindType)
+local boundCache = {}
+local boundCacheDirty = false
+
+function Send:InvalidateBoundCache()
+  boundCacheDirty = true
+end
+
+local function computeBagItemBound(bag, slot, isBoundFlag, bindType)
   if isBoundFlag == false then return false end
+  if bindType == 4 then return true end
+  if isBoundFlag == true and (bindType == 7 or bindType == 8) then return false end
 
   local loc = nil
-  if type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
+  local hasWuE = type(C_Item) == "table" and type(C_Item.IsBoundToAccountUntilEquip) == "function"
+  local needIsBound = (isBoundFlag == nil) and type(C_Item) == "table" and type(C_Item.IsBound) == "function"
+  if (hasWuE or needIsBound) and type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
     local okLoc, l = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
     if okLoc and l then loc = l end
   end
   -- Warbound-until-Equipped items are explicitly mailable to alts.
-  if loc and type(C_Item) == "table" and type(C_Item.IsBoundToAccountUntilEquip) == "function" then
+  if loc and hasWuE then
     local okW, isWuE = pcall(C_Item.IsBoundToAccountUntilEquip, loc)
     if okW and isWuE == true then return false end
   end
 
   if isBoundFlag == nil then
-    if loc and type(C_Item) == "table" and type(C_Item.IsBound) == "function" then
+    if loc and needIsBound then
       local okB, bound = pcall(C_Item.IsBound, loc)
       if okB and bound == false then return false end
     elseif bindType == 0 then
@@ -98,11 +109,39 @@ local function isBagItemBound(bag, slot, isBoundFlag, bindType)
   end
 
   if isBoundFlag == true then return true end
-  if loc and type(C_Item) == "table" and type(C_Item.IsBound) == "function" then
+  if loc and needIsBound then
     local okB, bound = pcall(C_Item.IsBound, loc)
     if okB and bound == true then return true end
   end
   return false
+end
+
+local function isBagItemBound(bag, slot, isBoundFlag, bindType, itemLink)
+  if isBoundFlag == false then return false end
+  if bindType == 4 then return true end
+  if isBoundFlag == true and (bindType == 7 or bindType == 8) then return false end
+
+  if boundCacheDirty then
+    for k in pairs(boundCache) do boundCache[k] = nil end
+    boundCacheDirty = false
+  end
+  local key = (tonumber(bag) or 0) * 256 + (tonumber(slot) or 0)
+  local cached = boundCache[key]
+  if cached and cached.link == itemLink and cached.isBound == isBoundFlag and cached.bindType == bindType then
+    return cached.bound
+  end
+  local res = computeBagItemBound(bag, slot, isBoundFlag, bindType)
+  if itemLink ~= nil then
+    if cached then
+      cached.link = itemLink
+      cached.isBound = isBoundFlag
+      cached.bindType = bindType
+      cached.bound = res
+    else
+      boundCache[key] = { link = itemLink, isBound = isBoundFlag, bindType = bindType, bound = res }
+    end
+  end
+  return res
 end
 
 function Send:GetAttachment(slot)
@@ -471,7 +510,7 @@ function Send:GetBagSnapshot()
         local ctx = buildItemContext(itemID, link, count, bagQuality)
         if ctx.classID == nil then
           incomplete = true
-        elseif not isBagItemBound(bag, slot, isBound, ctx.bindType) then
+        elseif not isBagItemBound(bag, slot, isBound, ctx.bindType, link) then
           ctx.bag = bag
           ctx.slot = slot
           snap[#snap + 1] = ctx
@@ -787,10 +826,10 @@ function Send:AttachBagSlot(bag, slot)
     return false
   end
   local bindType = nil
-  if isBound == nil and (link or itemID) and ns.Compat.GetItemInfo then
+  if (link or itemID) and ns.Compat.GetItemInfo then
     bindType = select(14, ns.Compat.GetItemInfo(link or itemID))
   end
-  if isBagItemBound(bag, slot, isBound, bindType) then
+  if isBagItemBound(bag, slot, isBound, bindType, link) then
     ns.Compat.PlaySound("warn")
     if _G.UIErrorsFrame and type(_G.UIErrorsFrame.AddMessage) == "function" and type(_G.ERR_MAIL_BOUND_ITEM) == "string" then
       pcall(_G.UIErrorsFrame.AddMessage, _G.UIErrorsFrame, _G.ERR_MAIL_BOUND_ITEM, 1.0, 0.1, 0.1)
@@ -933,6 +972,7 @@ function Send:OnMailClosed()
   if type(SetSendMailShowing) == "function" then
     pcall(SetSendMailShowing, false)
   end
+  self:InvalidateBoundCache()
   self:ResetState()
 end
 
