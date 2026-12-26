@@ -19,6 +19,16 @@ ns.LOCALE_LIST = {
 
 local TABLES = {}
 
+local function canRenderLocale(code)
+  return not (ns.Fonts and ns.Fonts.CanRenderLocale) or ns.Fonts:CanRenderLocale(code)
+end
+
+local function mergeLocaleExt(code, ext)
+  local dst = TABLES[code]
+  if not dst then return end
+  for k, v in pairs(ext) do dst[k] = v end
+end
+
 TABLES.enUS = {
   btnBags = "Bags",
   setAutoOpenBags = "Auto-open bags at mailbox",
@@ -2612,6 +2622,7 @@ TABLES.ruRU = {
   qaTooltipTabCycle = "LB / RB переключает вкладки.",
 }
 
+if canRenderLocale("koKR") then
 TABLES.koKR = {
   secAttachmentsMKB = "첨부 아이템 (클릭하여 제거)",
   secAttachmentsPad = "첨부 아이템 (%s 제거)",
@@ -2934,7 +2945,9 @@ TABLES.koKR = {
   qaToPlaceholder = "받는이 또는 부캐…",
   qaTooltipTabCycle = "LB / RB로 탭 전환.",
 }
+end
 
+if canRenderLocale("zhCN") then
 TABLES.zhCN = {
   secAttachmentsMKB = "附件（点击移除）",
   secAttachmentsPad = "附件（%s 移除）",
@@ -3257,7 +3270,9 @@ TABLES.zhCN = {
   qaToPlaceholder = "收件人或小号…",
   qaTooltipTabCycle = "LB / RB 切换侧边标签。",
 }
+end
 
+if canRenderLocale("zhTW") then
 TABLES.zhTW = {
   secAttachmentsMKB = "附件（點擊移除）",
   secAttachmentsPad = "附件（%s 移除）",
@@ -3580,6 +3595,7 @@ TABLES.zhTW = {
   qaToPlaceholder = "收件人或分身…",
   qaTooltipTabCycle = "LB / RB 切換側邊分頁。",
 }
+end
 
 local CROSS_SEARCH_LOCALES = {
   enUS = {
@@ -3686,7 +3702,12 @@ local CROSS_SEARCH_LOCALES = {
     hintMouseSearch = "Shift+Клик Ссылка",
     hintUnifiedSearch = "%s Обзор   %s/%s Вкладка   %s Закрыть",
   },
-  koKR = {
+}
+for code, ext in pairs(CROSS_SEARCH_LOCALES) do
+  mergeLocaleExt(code, ext)
+end
+if TABLES.koKR then
+  mergeLocaleExt("koKR", {
     tabSearch = "검색", titleSearch = "PadMail — 통합 검색",
     secGlobalSearchAll = "통합 검색", secRealmItems = "서버 아이템",
     chkUnifyChars = "모든 캐릭터 합산", chkSearchBags = "가방", chkSearchBanks = "은행", chkSearchMail = "우편",
@@ -3698,8 +3719,10 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchNone = "일치하는 아이템이 없습니다.",
     hintMouseSearch = "Shift+클릭 링크",
     hintUnifiedSearch = "%s 보기   %s/%s 탭   %s 닫기",
-  },
-  zhCN = {
+  })
+end
+if TABLES.zhCN then
+  mergeLocaleExt("zhCN", {
     tabSearch = "搜索", titleSearch = "PadMail — 全局搜索",
     secGlobalSearchAll = "全局搜索", secRealmItems = "服务器物品",
     chkUnifyChars = "合并所有角色", chkSearchBags = "背包", chkSearchBanks = "银行", chkSearchMail = "邮件",
@@ -3711,8 +3734,10 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchNone = "未找到匹配物品。",
     hintMouseSearch = "Shift+点击 链接",
     hintUnifiedSearch = "%s 查看   %s/%s 标签   %s 关闭",
-  },
-  zhTW = {
+  })
+end
+if TABLES.zhTW then
+  mergeLocaleExt("zhTW", {
     tabSearch = "搜尋", titleSearch = "PadMail — 全域搜尋",
     secGlobalSearchAll = "全域搜尋", secRealmItems = "伺服器物品",
     chkUnifyChars = "合併所有角色", chkSearchBags = "背包", chkSearchBanks = "銀行", chkSearchMail = "郵件",
@@ -3724,12 +3749,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchNone = "找不到符合的物品。",
     hintMouseSearch = "Shift+點擊 連結",
     hintUnifiedSearch = "%s 檢視   %s/%s 分頁   %s 關閉",
-  },
-}
-for code, ext in pairs(CROSS_SEARCH_LOCALES) do
-  if TABLES[code] then
-    for k, v in pairs(ext) do TABLES[code][k] = v end
-  end
+  })
 end
 
 local CONTACTS_LOCALES = {
@@ -4125,7 +4145,12 @@ local CONTACTS_LOCALES = {
     contactsTipMouse = "Клик: правка · Звезда: избранное · Колесо: страницы",
     contactsTipPad = "%s Правка   %s Отпр.   %s Избр.   %s/%s Вкладка   %s Закрыть",
   },
-  koKR = {
+}
+for code, ext in pairs(CONTACTS_LOCALES) do
+  mergeLocaleExt(code, ext)
+end
+if TABLES.koKR then
+  mergeLocaleExt("koKR", {
     tabContacts = "연락처",
     titleContacts = "PadMail — 연락처",
     secContacts = "연락처 (%d)",
@@ -4173,8 +4198,10 @@ local CONTACTS_LOCALES = {
     contactsDeletedMsg = "연락처 삭제됨: %s",
     contactsTipMouse = "클릭: 편집 · 별: 즐겨찾기 · 휠: 페이지",
     contactsTipPad = "%s 편집   %s 발송   %s 즐겨찾기   %s/%s 탭   %s 닫기",
-  },
-  zhCN = {
+  })
+end
+if TABLES.zhCN then
+  mergeLocaleExt("zhCN", {
     tabContacts = "联系人",
     titleContacts = "PadMail — 联系人",
     secContacts = "联系人 (%d)",
@@ -4222,8 +4249,10 @@ local CONTACTS_LOCALES = {
     contactsDeletedMsg = "已移除联系人：%s",
     contactsTipMouse = "点击：编辑 · 星标：收藏 · 滚轮：翻页",
     contactsTipPad = "%s 编辑   %s 发送   %s 收藏   %s/%s 标签   %s 关闭",
-  },
-  zhTW = {
+  })
+end
+if TABLES.zhTW then
+  mergeLocaleExt("zhTW", {
     tabContacts = "聯絡人",
     titleContacts = "PadMail — 聯絡人",
     secContacts = "聯絡人 (%d)",
@@ -4271,12 +4300,7 @@ local CONTACTS_LOCALES = {
     contactsDeletedMsg = "已移除聯絡人：%s",
     contactsTipMouse = "點擊：編輯 · 星號：最愛 · 滾輪：翻頁",
     contactsTipPad = "%s 編輯   %s 寄信   %s 最愛   %s/%s 分頁   %s 關閉",
-  },
-}
-for code, ext in pairs(CONTACTS_LOCALES) do
-  if TABLES[code] then
-    for k, v in pairs(ext) do TABLES[code][k] = v end
-  end
+  })
 end
 
 -- Regional client aliases (KISS & DRY)
