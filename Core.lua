@@ -1618,6 +1618,7 @@ local registeredEvents = {
   "MAIL_FAILED",
   "MAIL_SEND_SUCCESS",
   "MAIL_SEND_INFO_UPDATE",
+  "PLAYER_MONEY",
   "BAG_UPDATE_DELAYED",
   "UI_ERROR_MESSAGE",
   "PLAYER_REGEN_DISABLED",
@@ -1780,6 +1781,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 
   if event == "MAIL_SUCCESS" or event == "MAIL_FAILED" then
     if event == "MAIL_SUCCESS" and ns.mailOpen then queueInboxSnapshot() end
+    if event == "MAIL_FAILED" and ns.Send and ns.Send.OnSendFailed then ns.Send:OnSendFailed() end
     if ns.Engine and ns.Engine.OnMailResult then ns.Engine:OnMailResult(event == "MAIL_SUCCESS") end
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return
@@ -1797,8 +1799,12 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 
   if event == "MAIL_SEND_INFO_UPDATE" then
     if ns.Send and ns.Send.InvalidateBagSnapshot then ns.Send:InvalidateBagSnapshot() end
-    if ns.Send and ns.Send.ClampMoney then ns.Send:ClampMoney() end
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+    return
+  end
+
+  if event == "PLAYER_MONEY" then
+    if ns.mailOpen and ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return
   end
 

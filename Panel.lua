@@ -1126,6 +1126,7 @@ end
 
 function Panel:SubmitSendMail()
   if not self.sendUI then return end
+  if self.CommitMoneyInputs then self.CommitMoneyInputs() end
   local target = self.sendUI.toEdit:GetText()
   local subj = self.sendUI.subjEdit:GetText()
   local body = self.sendUI.bodyEdit:GetText()
@@ -1140,6 +1141,7 @@ function Panel:OnSendSuccess()
     self:SetSendSubject("", false)
     self.sendUI.bodyEdit:SetText("")
   end
+  if self.SyncMoneyInputs then self.SyncMoneyInputs(true) end
   self:SetSendFeedback(ns.L("sendSentOk"), false)
   self:Refresh()
 end
@@ -3016,6 +3018,13 @@ local function buildSendPanes(leftPane, rightPane)
   rightPane.goldHead = makeSection(rightPane, ns.L("sendGoldHeader"))
 
   -- Manual Gold / Silver / Copper numeric inputs (live-synced with ns.Send.moneyCopper)
+  local function updateCoinPlaceholder(ed)
+    if not ed or not ed.pmPlaceholder then return end
+    local txt = ed:GetText() or ""
+    local focused = type(ed.HasFocus) == "function" and ed:HasFocus()
+    ed.pmPlaceholder:SetShown(txt == "" and not focused)
+  end
+
   local function makeCoinEdit(maxChars, iconPath)
     local box, edit = makeEditBox(rightPane, 24, false)
     if type(edit.SetNumeric) == "function" then pcall(edit.SetNumeric, edit, true) end
@@ -3029,6 +3038,13 @@ local function buildSendPanes(leftPane, rightPane)
     ico:SetPoint("RIGHT", box, "RIGHT", -4, 0)
     ico:SetTexture(iconPath)
     box.coinIcon = ico
+    local ph = ns.Fonts:String(box, "OVERLAY", "HighlightSmall")
+    ph:SetPoint("RIGHT", ico, "LEFT", -3, 0)
+    ph:SetJustifyH("RIGHT")
+    ph:SetText("0")
+    ph:SetTextColor(0.55, 0.50, 0.42, 0.55)
+    box.placeholder = ph
+    edit.pmPlaceholder = ph
     return box, edit
   end
 
@@ -3039,70 +3055,138 @@ local function buildSendPanes(leftPane, rightPane)
   rightPane.silverBox, rightPane.silverEdit = sBox, sEdit
   rightPane.copperBox, rightPane.copperEdit = cBox, cEdit
 
+  local function parseCoinText(ed, maxVal)
+    local raw = (ed and ed:GetText() or ""):gsub("%D", "")
+    local n = tonumber(raw) or 0
+    if n < 0 then n = 0 end
+    if maxVal and n > maxVal then n = maxVal end
+    return math.floor(n)
+  end
+
   local function readCoinInputs()
-    local g = tonumber(gEdit:GetText()) or 0
-    local s = math.min(99, tonumber(sEdit:GetText()) or 0)
-    local c = math.min(99, tonumber(cEdit:GetText()) or 0)
+    local g = parseCoinText(gEdit, 9999999)
+    local s = parseCoinText(sEdit, 99)
+    local c = parseCoinText(cEdit, 99)
     return g * 10000 + s * 100 + c
+  end
+
+  function Panel:FormatSendMoneyDisplay()
+    local copper = ns.Send.moneyCopper or 0
+    local goldLbl = ns.Send.codMode and ns.L("sendCodLabel") or ns.L("sendGoldLabel")
+    local insufficient = false
+    if not ns.Send.codMode and copper > 0 then
+      local playerMoney = (type(GetMoney) == "function" and GetMoney()) or 0
+      insufficient = (copper + ns.Send:GetPostage()) > playerMoney
+    end
+    local lblColor = insufficient and "|cffff5555" or "|cffe2be68"
+    local valStr = ns.Compat.FormatMoney(copper)
+    if insufficient then
+      valStr = valStr:gsub("|cffffffff", "|cffff5555")
+    end
+    return lblColor .. goldLbl .. "|r " .. valStr
+  end
+
+  function Panel:UpdateSendSubmitText(showPad)
+    local ui = self.sendUI
+    if not (ui and ui.sendBtn) then return end
+    if showPad == nil then showPad = ns.Compat.ShouldShowGamepadHints() end
+    local sendPrefix = showPad and (ns.Compat.KeyGlyph("PAD3", 18) .. " ") or ""
+    if ns.Send:IsConfirmArmed() then
+      local confKey = ns.Send.codMode and "sendConfirmCod" or "sendConfirmGold"
+      ui.sendBtn:SetText(sendPrefix .. ns.L(confKey, ns.Compat.FormatMoneyCompact(ns.Send.moneyCopper)))
+    else
+      ui.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
+    end
   end
 
   local function syncCoinDisplayOnly()
     local ui = Panel.sendUI
     if not ui then return end
-    local goldLbl = ns.Send.codMode and ns.L("sendCodLabel") or ns.L("sendGoldLabel")
     if ui.goldDisplay then
-      ui.goldDisplay:SetText("|cffe2be68" .. goldLbl .. "|r " .. ns.Compat.FormatMoney(ns.Send.moneyCopper or 0))
+      ui.goldDisplay:SetText(Panel:FormatSendMoneyDisplay())
     end
-    if ui.sendBtn then
-      local showPad = ns.Compat.ShouldShowGamepadHints()
-      local sendPrefix = showPad and (ns.Compat.KeyGlyph("PAD3", 18) .. " ") or ""
-      ui.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
-    end
+    Panel:UpdateSendSubmitText()
     if Panel.UpdateSendButtonStates then Panel:UpdateSendButtonStates() end
   end
 
-  local function syncCoinBoxesFromModel(force)
+  local function syncCoinBoxesFromModel(force, targetEdit)
     if Panel._syncingMoneyInputs then return end
     local total = math.max(0, math.floor(tonumber(ns.Send.moneyCopper) or 0))
     local g = math.floor(total / 10000)
     local s = math.floor((total % 10000) / 100)
     local c = total % 100
     Panel._syncingMoneyInputs = true
-    if force or not gEdit:HasFocus() then gEdit:SetText(g > 0 and tostring(g) or "") end
-    if force or not sEdit:HasFocus() then sEdit:SetText((s > 0 or g > 0) and tostring(s) or "") end
-    if force or not cEdit:HasFocus() then cEdit:SetText((c > 0 or s > 0 or g > 0) and tostring(c) or "") end
+    if force or targetEdit == gEdit or not gEdit:HasFocus() then gEdit:SetText(g > 0 and tostring(g) or "") end
+    if force or targetEdit == sEdit or not sEdit:HasFocus() then sEdit:SetText(s > 0 and tostring(s) or "") end
+    if force or targetEdit == cEdit or not cEdit:HasFocus() then cEdit:SetText(c > 0 and tostring(c) or "") end
     Panel._syncingMoneyInputs = false
+    updateCoinPlaceholder(gEdit)
+    updateCoinPlaceholder(sEdit)
+    updateCoinPlaceholder(cEdit)
   end
   Panel.SyncMoneyInputs = syncCoinBoxesFromModel
 
-  local function onCoinChanged(_, isUser)
+  Panel.CommitMoneyInputs = function()
     if Panel._syncingMoneyInputs then return end
-    if isUser == false then return end
+    local amt = readCoinInputs()
+    if amt ~= (ns.Send.moneyCopper or 0) then
+      ns.Send:SetMoneyCopper(amt, true)
+      syncCoinBoxesFromModel(false)
+      syncCoinDisplayOnly()
+    end
+  end
+
+  local function onCoinChanged(selfEdit)
+    if Panel._syncingMoneyInputs then return end
+    updateCoinPlaceholder(selfEdit)
     ns.Send:SetMoneyCopper(readCoinInputs(), true)
+    syncCoinDisplayOnly()
+  end
+
+  local function commitCoinEdit(targetEdit)
+    if Panel._syncingMoneyInputs then return end
+    ns.Send:SetMoneyCopper(readCoinInputs(), true)
+    syncCoinBoxesFromModel(false, targetEdit)
     syncCoinDisplayOnly()
   end
 
   local function onCoinCommit(selfEdit)
-    ns.Send:SetMoneyCopper(readCoinInputs(), true)
-    syncCoinBoxesFromModel(true)
-    syncCoinDisplayOnly()
-    if selfEdit and type(selfEdit.ClearFocus) == "function" then selfEdit:ClearFocus() end
+    if selfEdit and type(selfEdit.HasFocus) == "function" and selfEdit:HasFocus() and type(selfEdit.ClearFocus) == "function" then
+      selfEdit:ClearFocus()
+    else
+      commitCoinEdit(selfEdit)
+    end
   end
 
   for _, ed in ipairs({ gEdit, sEdit, cEdit }) do
     ed:SetScript("OnTextChanged", onCoinChanged)
     ed:SetScript("OnEnterPressed", onCoinCommit)
-    ed:HookScript("OnEditFocusLost", function()
+    ed:HookScript("OnEditFocusGained", function(selfEdit)
+      updateCoinPlaceholder(selfEdit)
+      if type(selfEdit.HighlightText) == "function" then
+        selfEdit:HighlightText()
+      end
+    end)
+    ed:HookScript("OnEditFocusLost", function(selfEdit)
+      if type(selfEdit.HighlightText) == "function" then
+        selfEdit:HighlightText(0, 0)
+      end
       if not Panel._syncingMoneyInputs then
-        ns.Send:SetMoneyCopper(readCoinInputs(), true)
-        syncCoinBoxesFromModel(true)
-        syncCoinDisplayOnly()
+        commitCoinEdit(selfEdit)
+      else
+        updateCoinPlaceholder(selfEdit)
       end
     end)
   end
-  gEdit:SetScript("OnTabPressed", function() sEdit:SetFocus() end)
-  sEdit:SetScript("OnTabPressed", function() cEdit:SetFocus() end)
-  cEdit:SetScript("OnTabPressed", function() gEdit:SetFocus() end)
+  gEdit:SetScript("OnTabPressed", function()
+    if isShiftHeld() then cEdit:SetFocus() else sEdit:SetFocus() end
+  end)
+  sEdit:SetScript("OnTabPressed", function()
+    if isShiftHeld() then gEdit:SetFocus() else cEdit:SetFocus() end
+  end)
+  cEdit:SetScript("OnTabPressed", function()
+    if isShiftHeld() then sEdit:SetFocus() else gEdit:SetFocus() end
+  end)
 
   rightPane.goldBtns = {}
   local coinG = "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12:0:0|t"
@@ -5027,20 +5111,13 @@ function Panel:Refresh()
     end
   end
 
-  local goldLbl = ns.Send.codMode and ns.L("sendCodLabel") or ns.L("sendGoldLabel")
-  ui.goldDisplay:SetText("|cffe2be68" .. goldLbl .. "|r " .. ns.Compat.FormatMoney(ns.Send.moneyCopper or 0))
+  ui.goldDisplay:SetText(self:FormatSendMoneyDisplay())
   if self.SyncMoneyInputs then self.SyncMoneyInputs(false) end
   local modeIcon = ns.Send.codMode
     and ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_17", 14)
     or "|TInterface\\MoneyFrame\\UI-GoldIcon:13:13:0:0|t"
   ui.modeBtn:SetText(modeIcon .. " " .. (ns.Send.codMode and ns.L("sendModeCod") or ns.L("sendModeGold")))
-  local sendPrefix = showPad and (ns.Compat.KeyGlyph("PAD3", 18) .. " ") or ""
-  if ns.Send:IsConfirmArmed() then
-    local confKey = ns.Send.codMode and "sendConfirmCod" or "sendConfirmGold"
-    ui.sendBtn:SetText(sendPrefix .. ns.L(confKey, ns.Compat.FormatMoneyCompact(ns.Send.moneyCopper)))
-  else
-    ui.sendBtn:SetText(sendPrefix .. ns.L("sendSubmit"))
-  end
+  self:UpdateSendSubmitText(showPad)
 
   -- Send Mail Right: Dynamic Quick Attach rules + Send by Profession tiles/banner + Quick Gold
   local sr = self.sendRight

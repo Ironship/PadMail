@@ -180,10 +180,18 @@ function Send:FirstAttachmentName()
 end
 
 function Send:GetPostage()
+  local base = math.max(1, self:CountAttachments()) * 30
   if type(GetSendMailPrice) == "function" then
-    return tonumber(GetSendMailPrice()) or 30
+    local p = tonumber(GetSendMailPrice())
+    if p and p > 0 then
+      local staged = (type(GetSendMailMoney) == "function" and tonumber(GetSendMailMoney())) or 0
+      if staged > 0 and p >= staged + base then
+        p = p - staged
+      end
+      return p
+    end
   end
-  return 30
+  return base
 end
 
 local BLIZZ_SEND_EDITS = {
@@ -260,6 +268,11 @@ function Send:SyncHiddenSendFrame(active)
   end
 end
 
+function Send:ClearAPIMoney()
+  if type(SetSendMailMoney) == "function" then pcall(SetSendMailMoney, 0) end
+  if type(SetSendMailCOD) == "function" then pcall(SetSendMailCOD, 0) end
+end
+
 function Send:ApplyMoneyToAPI()
   local amt = math.max(0, math.floor(tonumber(self.moneyCopper) or 0))
   self.moneyCopper = amt
@@ -283,33 +296,28 @@ end
 
 function Send:ToggleCODMode()
   self.codMode = not self.codMode
-  self:SetMoneyCopper(self.moneyCopper or 0, true)
+  self:DisarmConfirm()
   ns.Compat.PlaySound("click")
 end
 
-function Send:SetMoneyCopper(copper, silent)
-  self:DisarmConfirm()
+-- Keeps moneyCopper purely in Lua state while editing (just like Blizzard's MailFrame,
+-- SetSendMailMoney/SetSendMailCOD are applied right before SendMail in Submit).
+-- Manual typing never clamps to current bag gold so switching to C.O.D. or editing across
+-- Gold/Silver/Copper fields never rewrites the player's typed digits.
+function Send:SetMoneyCopper(copper, silent, clampToBalance)
   local target = math.max(0, math.floor(tonumber(copper) or 0))
-  if not self.codMode then
+  if clampToBalance and not self.codMode then
     local playerMoney = (type(GetMoney) == "function" and GetMoney()) or 0
     local maxSend = math.max(0, playerMoney - self:GetPostage())
     target = math.min(maxSend, target)
   end
-  self.moneyCopper = math.max(0, target)
-  self:ApplyMoneyToAPI()
+  target = math.max(0, target)
+  if target ~= self.moneyCopper then
+    self:DisarmConfirm()
+  end
+  self.moneyCopper = target
   if not silent then ns.Compat.PlaySound("click") end
   return self.moneyCopper
-end
-
-function Send:ClampMoney()
-  if self.codMode or (self.moneyCopper or 0) <= 0 then return false end
-  local playerMoney = (type(GetMoney) == "function" and GetMoney()) or 0
-  local maxSend = math.max(0, playerMoney - self:GetPostage())
-  if self.moneyCopper > maxSend then
-    self:SetMoneyCopper(maxSend, true)
-    return true
-  end
-  return false
 end
 
 function Send:AddGold(goldDelta)
@@ -318,7 +326,8 @@ function Send:AddGold(goldDelta)
     return
   end
   local deltaCopper = goldDelta * 10000
-  self:SetMoneyCopper((self.moneyCopper or 0) + deltaCopper)
+  local nextAmt = math.max(0, (self.moneyCopper or 0) + deltaCopper)
+  self:SetMoneyCopper(nextAmt, false, goldDelta > 0)
 end
 
 function Send:ClickSlot(slot)
@@ -686,7 +695,6 @@ local function attachMatching(self, predicate, emptyMsg)
   end)
   if added > 0 then
     self:InvalidateBagSnapshot()
-    self:ClampMoney()
     ns.Compat.PlaySound("click")
     return added, ns.L("sendAttachedMsg", added)
   end
@@ -846,7 +854,6 @@ function Send:AttachBagSlot(bag, slot)
   if attached then
     self:InvalidateBagSnapshot()
     self:ResetSourceTracking()
-    self:ClampMoney()
     if ns.Panel and ns.Panel.sendUI and ns.Panel.sendUI.subjEdit and ns.Panel.sendUI.subjEdit:GetText() == "" then
       local first = self:FirstAttachmentName()
       if first then
@@ -915,6 +922,17 @@ function Send:Submit(recipient, subject, body)
     return false, ns.L("sendCodNeedItem")
   end
 
+  if not self.codMode and (self.moneyCopper or 0) > 0 then
+    local playerMoney = (type(GetMoney) == "function" and GetMoney()) or 0
+    if (self.moneyCopper + self:GetPostage()) > playerMoney then
+      self:DisarmConfirm()
+      ns.Compat.PlaySound("warn")
+      local err = (type(_G.ERR_NOT_ENOUGH_MONEY) == "string" and _G.ERR_NOT_ENOUGH_MONEY ~= "")
+        and _G.ERR_NOT_ENOUGH_MONEY or "Not enough money."
+      return false, err
+    end
+  end
+
   -- Double-press confirmation guard whenever sending money or setting C.O.D.
   if (self.moneyCopper or 0) > 0 then
     local now = GetTime()
@@ -934,13 +952,18 @@ function Send:Submit(recipient, subject, body)
   end
   self:DisarmConfirm()
 
-  self:ApplyMoneyToAPI()
   if type(SendMail) ~= "function" then return false, "SendMail API unavailable" end
+  self:ApplyMoneyToAPI()
   self.pendingRecipient = recipient
   self.pendingAttachments = self:CapturePendingAttachments()
   self._padMailSending = true
-  pcall(SendMail, recipient, subject, body)
+  local okCall, errCall = pcall(SendMail, recipient, subject, body)
   self._padMailSending = false
+  if not okCall then
+    self:OnSendFailed()
+    ns.Compat.PlaySound("warn")
+    return false, tostring(errCall or "SendMail failed")
+  end
   ns.Compat.PlaySound("click")
   return true, ns.L("sendSending", recipient)
 end
@@ -952,6 +975,7 @@ function Send:ResetState()
   self.codMode = false
   self.pendingRecipient = nil
   self.pendingAttachments = nil
+  self:ClearAPIMoney()
   self:ResetSourceTracking()
   self:InvalidateBagSnapshot()
   self:DisarmConfirm()
@@ -976,10 +1000,18 @@ function Send:OnMailClosed()
   self:ResetState()
 end
 
+function Send:OnSendFailed()
+  if not self.pendingRecipient then return end
+  self.pendingRecipient = nil
+  self.pendingAttachments = nil
+  self:ClearAPIMoney()
+end
+
 function Send:OnUIError(_, errMsg)
   if not self.pendingRecipient then return end
   self.pendingRecipient = nil
   self.pendingAttachments = nil
+  self:ClearAPIMoney()
   if type(errMsg) == "string" and errMsg ~= "" then
     ns.Compat.PlaySound("warn")
     if ns.Panel then

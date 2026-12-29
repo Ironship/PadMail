@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.18
+
+- **Send Mail Gold / Silver / Copper Input & Postage Fixes**:
+  - Kept `moneyCopper` in Lua state while editing (applying `SetSendMailMoney` / `SetSendMailCOD` right before `SendMail`, matching Blizzard's MailFrame) so manual typing never clamps mid-edit or double-counts staged money in postage calculations.
+  - Added subtle `0` placeholders to empty unfocused coin boxes, auto-select on focus, `Shift+Tab` reverse cycling across Gold/Silver/Copper, red insufficient-funds highlighting, live refresh on `PLAYER_MONEY`, and clear error validation on submit.
+  - Added `ClearAPIMoney()` cleanup on `MAIL_FAILED`, `UI_ERROR_MESSAGE`, `ResetState`, and `SendMail` pcall failures, and guarded `GetPostage()` against staged send-mail money.
+- **Performance & Locale Improvements**:
+  - Cached Send tab soulbound checks across bag scans, throttled gamepad checks and skipped unchanged frames in the cursor hover badge, unregistered `ADDON_LOADED` after init, and skipped unrenderable CJK locales on non-CJK clients.
+
 ## 0.6.17
 
 - **Split-Pane Inline Mail Reader**:
