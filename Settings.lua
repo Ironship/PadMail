@@ -1719,9 +1719,9 @@ function SettingsUI:BuildView(leftPane, rightPane, hostFrame)
     picker = nil,
   }
 
-  -- LEFT PANE: Collection & Safety (8 rows) + Interface & Language (6 rows) = 14 rows fitting cleanly in 351px (22px row pitch)
+  -- LEFT PANE: Collection & Safety (8 rows) + Interface & Language (8 rows) = 16 rows fitting cleanly in 390px (22px row pitch)
   local secCol = makeSection(leftPane, ns.L("setSecCollection"))
-  secCol:SetHeight(14)
+  secCol:SetHeight(13)
   secCol:SetPoint("TOPLEFT", 0, 0)
   secCol:SetPoint("TOPRIGHT", 0, 0)
   view.secCol = secCol
@@ -1768,24 +1768,24 @@ function SettingsUI:BuildView(leftPane, rightPane, hostFrame)
       set = function(v) ns.Set("skipUnreadClean", v) end },
   }
 
-  local y = -16
+  local y = -15
   for _, d in ipairs(leftDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(leftPane, 21, d.key, d.step, d.fmt, d.canStep, d.pillW)
-      or makeToggleRow(leftPane, 21, false, d.key, d.get, d.set)
+      and makeStepperRow(leftPane, 20, d.key, d.step, d.fmt, d.canStep, d.pillW)
+      or makeToggleRow(leftPane, 20, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 23
+    y = y - 22
     view.rows[#view.rows + 1] = r
   end
 
-  y = y - 5
+  y = y - 4
   local secUI = makeSection(leftPane, ns.L("setSecAppearance"))
-  secUI:SetHeight(14)
+  secUI:SetHeight(13)
   secUI:SetPoint("TOPLEFT", 0, y)
   secUI:SetPoint("TOPRIGHT", 0, y)
   view.secUI = secUI
-  y = y - 16
+  y = y - 15
 
   local uiDefs = {
     { kind = "step", key = "setLanguage",
@@ -1835,6 +1835,21 @@ function SettingsUI:BuildView(leftPane, rightPane, hostFrame)
       get  = function() return (ns.db and ns.db.panelAlpha) or 94 end,
       set  = function(v) ns.Set("panelAlpha", v) end,
       fmt  = function(v) return tostring(v) .. "%" end },
+    { kind = "step", key = "setUiAnimations", pillW = 92,
+      step = function(d)
+        local order = { "off", "subtle", "full" }
+        local cur = (ns.db and ns.db.uiAnimations) or "subtle"
+        local idx = 2
+        for i, name in ipairs(order) do if name == cur then idx = i break end end
+        idx = ((idx - 1 + d) % #order) + 1
+        ns.Set("uiAnimations", order[idx])
+      end,
+      fmt  = function()
+        local v = (ns.db and ns.db.uiAnimations) or "subtle"
+        if v == "off" then return ns.L("animOff")
+        elseif v == "full" then return ns.L("animFull")
+        else return ns.L("animSubtle") end
+      end },
     { kind = "toggle", key = "setAlwaysShowHints",
       get = function() return ns.db and ns.db.alwaysShowHints == true end,
       set = function(v) ns.Set("alwaysShowHints", v) end },
@@ -1846,15 +1861,15 @@ function SettingsUI:BuildView(leftPane, rightPane, hostFrame)
   for _, d in ipairs(uiDefs) do
     local r
     if d.kind == "slider" then
-      r = makeSliderRow(leftPane, 21, d.key, d.min, d.max, d.step, d.get, d.set, d.fmt)
+      r = makeSliderRow(leftPane, 20, d.key, d.min, d.max, d.step, d.get, d.set, d.fmt)
     elseif d.kind == "step" then
-      r = makeStepperRow(leftPane, 21, d.key, d.step, d.fmt, d.canStep, d.pillW)
+      r = makeStepperRow(leftPane, 20, d.key, d.step, d.fmt, d.canStep, d.pillW)
     else
-      r = makeToggleRow(leftPane, 21, false, d.key, d.get, d.set)
+      r = makeToggleRow(leftPane, 20, false, d.key, d.get, d.set)
     end
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 23
+    y = y - 22
     view.rows[#view.rows + 1] = r
   end
 

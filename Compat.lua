@@ -34,6 +34,10 @@ local UTF8_LOWER_MAP = {
   -- Polish Latin Extended-A: Ą Ć Ę Ł Ń Ś Ź Ż
   ["\196\132"]="\196\133", ["\196\134"]="\196\135", ["\196\152"]="\196\153", ["\197\129"]="\197\130",
   ["\197\131"]="\197\132", ["\197\154"]="\197\155", ["\197\185"]="\197\186", ["\197\187"]="\197\188",
+  -- Czech/Slovak/Hungarian/Turkish/French Latin Extended-A: Č Š Ž Ř Ě Ů Ő Ű Ğ Ş Œ Ÿ
+  ["\196\140"]="\196\141", ["\197\160"]="\197\161", ["\197\189"]="\197\190", ["\197\152"]="\197\153",
+  ["\196\154"]="\196\155", ["\197\174"]="\197\175", ["\197\144"]="\197\145", ["\197\176"]="\197\177",
+  ["\196\158"]="\196\159", ["\197\158"]="\197\159", ["\197\146"]="\197\147", ["\197\184"]="\195\191",
   -- Cyrillic: Ё (D0 81 -> D1 91), А-П (D0 90..9F -> D0 B0..BF), Р-Я (D0 A0..AF -> D1 80..8F)
   ["\208\129"]="\209\145",
   ["\208\144"]="\208\176", ["\208\145"]="\208\177", ["\208\146"]="\208\178", ["\208\147"]="\208\179",
@@ -306,6 +310,15 @@ function Compat.PickupBagItem(bag, slot)
   end
   if type(PickupContainerItem) == "function" then
     return PickupContainerItem(bag, slot)
+  end
+end
+
+function Compat.SplitBagItem(bag, slot, count)
+  if type(C_Container) == "table" and type(C_Container.SplitContainerItem) == "function" then
+    return C_Container.SplitContainerItem(bag, slot, count)
+  end
+  if type(SplitContainerItem) == "function" then
+    return SplitContainerItem(bag, slot, count)
   end
 end
 
@@ -2219,6 +2232,38 @@ local function getSourceRev(src, opts)
   return "none"
 end
 
+local function canonicalRealmItemKey(id, name, lowName, link)
+  if ns.Requests and type(ns.Requests.CanonicalItemKey) == "function" then
+    local ck = ns.Requests:CanonicalItemKey(id, name, link)
+    if type(ck) == "string" and ck ~= "" then return ck end
+  end
+  if type(link) == "string" then
+    local speciesID = link:match("|Hbattlepet:(%d+)")
+    if speciesID then return "pet:" .. speciesID end
+  end
+  local numID = tonumber(id)
+  if numID == 82800 then
+    return (lowName ~= "" and ("petn:" .. lowName)) or "82800"
+  end
+  if numID and numID > 0 then
+    if lowName ~= "" then
+      if type(link) == "string" then
+        local randProp = link:match("|Hitem:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:|]*)")
+        local n = randProp and tonumber(randProp)
+        if n and n ~= 0 then
+          return tostring(numID) .. ":" .. lowName
+        end
+      end
+      local baseName = Compat.GetItemInfo(numID)
+      if type(baseName) == "string" and baseName ~= "" and Compat.LowerUTF8(baseName:match("^%s*(.-)%s*$") or "") ~= lowName then
+        return tostring(numID) .. ":" .. lowName
+      end
+    end
+    return tostring(numID)
+  end
+  return lowName
+end
+
 function Compat.CollectRealmItems(opts)
   opts = opts or {}
   local lowerUTF8 = Compat.LowerUTF8
@@ -2256,7 +2301,7 @@ function Compat.CollectRealmItems(opts)
           local cnt = tonumber(it.count) or 1
           local qual = tonumber(it.quality) or 1
           if unify then
-            local k = it.id or lowName
+            local k = canonicalRealmItemKey(it.id, name, lowName, it.link)
             local agg = byItem[k]
             if not agg then
               agg = {
@@ -2309,7 +2354,7 @@ function Compat.CollectRealmItems(opts)
               sBucket = {}
               oBucket[itemSrc] = sBucket
             end
-            local k = it.id or lowName
+            local k = canonicalRealmItemKey(it.id, name, lowName, it.link)
             local agg = sBucket[k]
             if not agg then
               agg = {
@@ -2426,5 +2471,8 @@ function Compat.AddSourceTooltipLines(tooltip, entry)
     local src = entry.source or "bag"
     local left = string.format("|cff%s%s|r · %s", hex, tostring(entry.owner), srcTag(src))
     tooltip:AddDoubleLine(left, "x" .. tostring(entry.count or 1), 1, 1, 1, 1, 0.88, 0.35)
+  end
+  if ns.Requests and ns.Requests.AddTooltipLines then
+    ns.Requests:AddTooltipLines(tooltip, entry.id, entry.name, false, entry.link)
   end
 end

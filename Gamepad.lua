@@ -793,6 +793,7 @@ local function ensureMark()
 
   f:Hide()
   mark = f
+  Gamepad.mark = f
   return f
 end
 
@@ -807,18 +808,22 @@ local function positionMark(host, node)
   local m = ensureMark()
   local parentFrame = (type(host.pmPopup) == "table" and isVisible(host.pmPopup)) and host.pmPopup or host
   local targetRect = getHighlightTarget(node)
-  m:SetParent(parentFrame)
-  m:SetScale(1)
-  m:ClearAllPoints()
-  m:SetPoint("TOPLEFT", targetRect, "TOPLEFT", -2, 2)
-  m:SetPoint("BOTTOMRIGHT", targetRect, "BOTTOMRIGHT", 2, -2)
   local baseStrata = parentFrame:GetFrameStrata() or "MEDIUM"
   local baseLvl = math.max(targetRect:GetFrameLevel() or 1, parentFrame:GetFrameLevel() or 10) + 12
-  m:SetFrameStrata(baseStrata)
-  m:SetFrameLevel(baseLvl)
   local showArrow = (node.pmShowArrow == true) and ((targetRect:GetWidth() or 0) >= 120)
-  m.arrow:SetShown(showArrow)
-  m:Show()
+  if ns.Anim and ns.Anim.PositionGamepadMark then
+    ns.Anim:PositionGamepadMark(m, parentFrame, targetRect, baseStrata, baseLvl, showArrow)
+  else
+    m:SetParent(parentFrame)
+    m:SetScale(1)
+    m:ClearAllPoints()
+    m:SetPoint("TOPLEFT", targetRect, "TOPLEFT", -2, 2)
+    m:SetPoint("BOTTOMRIGHT", targetRect, "BOTTOMRIGHT", 2, -2)
+    m:SetFrameStrata(baseStrata)
+    m:SetFrameLevel(baseLvl)
+    m.arrow:SetShown(showArrow)
+    m:Show()
+  end
 end
 
 local function isSelectableNode(host, node)
@@ -844,7 +849,13 @@ function Gamepad:ClearSelection()
   end
   self.selectedNode = nil
   self.selectedHost = nil
-  if mark then mark:Hide() end
+  local m = self.mark or mark
+  if m then
+    if ns.Anim and ns.Anim.StopGamepadMark then
+      ns.Anim:StopGamepadMark(m)
+    end
+    m:Hide()
+  end
 end
 
 function Gamepad:SyncSelection()
@@ -892,12 +903,17 @@ local function scrollIntoView(node, host)
 end
 
 function Gamepad:SelectNode(host, node)
-  self:ClearSelection()
-  if not host or not node or not isVisible(node) then return end
+  if not host or not node or not isVisible(node) then
+    self:ClearSelection()
+    return
+  end
+  if self.selectedNode then
+    fireScript(self.selectedNode, "OnLeave")
+  end
   self.selectedHost = host
   self.selectedNode = node
-  positionMark(host, node)
   scrollIntoView(getHighlightTarget(node), host)
+  positionMark(host, node)
   fireScript(node, "OnEnter")
 end
 
@@ -1129,7 +1145,7 @@ function Gamepad:Navigate(host, key)
     else
       fireScript(node, "OnClick", "LeftButton")
     end
-    if not isVisible(node) then self:ClearSelection() end
+    if self.selectedNode == node and not isVisible(node) then self:ClearSelection() end
     return true
   end
   return false

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.19
+
+- **Cross-Alt Item Requests & Auto-Send Requested**:
+  - Request items for your current character from **Global Search** (with exact stack amounts) and manage all requests in the shared **Requests** popup synced live with PadBag and PadBank.
+  - Added **Send Requested** on both the **Inbox** and **Send Mail** tabs: automatically selects the requesting alt, splits exact stack sizes if needed (checking specialty/reagent bags and verifying enough free slots upfront), attaches the items, sends the mail, and removes fulfilled requests once delivery succeeds.
+  - Added a bank-stock indicator on Inbox when requested items are sitting in your bank rather than bags, plus a one-time login reminder in chat.
+- **Lightweight UI Animations (`Off / Subtle / Full`)**:
+  - Added a new **UI Animations** setting in Settings (defaults to **Subtle**, zero idle CPU): smooth tab reveals, soft slot hover fades, gliding gamepad selection cursor, smooth progress bar, gentle request badge pulse, animated request popups, and smooth compose scrolling.
+- **Send Mail Reliability & Gamepad Fixes**:
+  - Properly excludes quest items (`bindType == 4`), conjured items, and damaged BoE gear from send plans, keeps random-suffix gear and caged battle pets distinct, and safely detaches pre-staged items before running Send Requested.
+  - Hardened pending-send state with a 6 s timeout, localized mail-only `UI_ERROR_MESSAGE` filtering, attachment snapshotting on `MAIL_SEND_INFO_UPDATE`, same-realm name matching for optimistic alt mail, and gold-box blur before auto-send.
+  - Fixed Inbox gamepad default focus (preferring mail rows over the Send Requested pill), live scale/theme/language sync, and expanded UTF-8 search folding.
+
 ## 0.6.18
 
 - **Send Mail Gold / Silver / Copper Input & Postage Fixes**:

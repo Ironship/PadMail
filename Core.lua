@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.6.17"
+  or "0.6.19"
 
 local DEFAULTS = {
   enabled = true,
@@ -34,6 +34,7 @@ local DEFAULTS = {
   fontScale = 100,          -- 75..150 (%) text-only size, independent of panelScale
   theme = "classic",        -- "classic" | "modern" | "transparent" | "midnight"
   panelAlpha = 95,          -- 15..100 (%)
+  uiAnimations = "subtle",  -- "off" | "subtle" | "full"
 
   -- Persistent state (preserved on ResetDefaults)
   window = nil,             -- standalone settings window saved position
@@ -46,6 +47,7 @@ local DEFAULTS = {
   profOverrides = {},       -- [realmKey] = { [profKey] = "Recipient Name" }
   inboxCache = {},          -- [realmKey][charName] = { class, lastSeen, items = { ... } }
   sendRules = {},           -- [realmKey] = { lockboxes = { route, subject }, custom = { ... }, nextId }
+  itemRequests = { rev = 0, updatedAt = 0, realms = {} },
 }
 
 ns.DEFAULTS = DEFAULTS
@@ -59,6 +61,7 @@ local function copyTable(src)
 end
 
 local function ensureDB()
+  if ns.db and ns.db == PadMailDB then return end
   if type(PadMailDB) ~= "table" then PadMailDB = {} end
   for k, v in pairs(DEFAULTS) do
     if PadMailDB[k] == nil then
@@ -75,6 +78,14 @@ local function ensureDB()
   if type(PadMailDB.sendRules) ~= "table" then PadMailDB.sendRules = {} end
   PadMailDB._padDiag = nil
   ns.db = PadMailDB
+  if ns.Requests and ns.Requests.Register then
+    ns.Requests:Register(PadMailDB, function()
+      if ns.Panel then
+        if ns.Panel.reqUI and ns.Panel.reqUI.OnExternalChange then ns.Panel.reqUI:OnExternalChange() end
+        if ns.Panel.frame and ns.Panel.frame:IsShown() then ns.Panel:RequestRefresh() end
+      end
+    end)
+  end
 end
 
 function ns.Print(msg)
@@ -1305,11 +1316,21 @@ end
 
 function ns.Set(key, value)
   if not ns.db then return end
+  if key == "uiAnimations" then
+    if value ~= "off" and value ~= "subtle" and value ~= "full" then
+      value = "subtle"
+    end
+  end
   ns.db[key] = value
   if key == "language" then
     ns.UpdateLanguage()
     if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
     if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
+  elseif key == "uiAnimations" then
+    if ns.Anim then
+      ns.Anim:StopAll()
+      ns.Anim:SyncLoops()
+    end
   elseif key == "alwaysShowHints" then
     ns.UpdateInputHints()
   elseif key == "fontScale" then
@@ -1347,9 +1368,10 @@ function ns.ResetDefaults()
   local keepOvr = ns.db.profOverrides
   local keepInbox = ns.db.inboxCache
   local keepRules = ns.db.sendRules
+  local keepRequests = ns.db.itemRequests
   for k, v in pairs(DEFAULTS) do
     if k ~= "alts" and k ~= "recent" and k ~= "favorites" and k ~= "contacts" and k ~= "met"
-      and k ~= "profOverrides" and k ~= "inboxCache" and k ~= "sendRules" then
+      and k ~= "profOverrides" and k ~= "inboxCache" and k ~= "sendRules" and k ~= "itemRequests" then
       ns.db[k] = type(v) == "table" and copyTable(v) or v
     end
   end
@@ -1361,6 +1383,7 @@ function ns.ResetDefaults()
   ns.db.profOverrides = keepOvr
   ns.db.inboxCache = keepInbox
   ns.db.sendRules = type(keepRules) == "table" and keepRules or {}
+  ns.db.itemRequests = keepRequests
   -- Keep custom send rules across Reset Defaults, but restore built-in Lockboxes routing to defaults.
   for _, r in pairs(ns.db.sendRules) do
     if type(r) == "table" then
@@ -1371,6 +1394,7 @@ function ns.ResetDefaults()
   ns.UpdateLanguage()
   if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+  if ns.Anim then ns.Anim:StopAll(); ns.Anim:SyncLoops() end
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
@@ -1462,14 +1486,22 @@ function ns.RecordOptimisticAltMail(recipient, attachments)
   ensureDB()
   if type(recipient) ~= "string" or recipient == "" or type(attachments) ~= "table" or #attachments == 0 then return end
   local key = ns.RealmKey()
-  local targetLow = ns.Compat.LowerUTF8(recipient:match("^%s*(.-)%s*$") or "")
+  local cleanTarget = recipient:match("^%s*(.-)%s*$") or ""
+  local targetLow = ns.Compat.LowerUTF8(cleanTarget)
   if targetLow == "" then return end
+
+  local function altMatches(altName)
+    if ns.Requests and ns.Requests.NamesMatch then
+      return ns.Requests:NamesMatch(altName, cleanTarget)
+    end
+    return ns.Compat.LowerUTF8(altName) == targetLow
+  end
 
   local matchedName, matchedClass = nil, nil
   local altsBucket = ns.db.alts and ns.db.alts[key]
   if type(altsBucket) == "table" then
     for altName, info in pairs(altsBucket) do
-      if ns.Compat.LowerUTF8(altName) == targetLow then
+      if altMatches(altName) then
         matchedName = altName
         matchedClass = type(info) == "table" and info.class or nil
         break
@@ -1478,7 +1510,7 @@ function ns.RecordOptimisticAltMail(recipient, attachments)
   end
   if not matchedName and type(_G.PadBagDB) == "table" and type(_G.PadBagDB.chars) == "table" and type(_G.PadBagDB.chars[key]) == "table" then
     for altName, info in pairs(_G.PadBagDB.chars[key]) do
-      if ns.Compat.LowerUTF8(altName) == targetLow then
+      if altMatches(altName) then
         matchedName = altName
         matchedClass = type(info) == "table" and info.class or nil
         break
@@ -1487,7 +1519,7 @@ function ns.RecordOptimisticAltMail(recipient, attachments)
   end
   if not matchedName and type(_G.PadBankDB) == "table" and type(_G.PadBankDB.banks) == "table" and type(_G.PadBankDB.banks[key]) == "table" then
     for altName, info in pairs(_G.PadBankDB.banks[key]) do
-      if ns.Compat.LowerUTF8(altName) == targetLow then
+      if altMatches(altName) then
         matchedName = altName
         matchedClass = type(info) == "table" and info.class or nil
         break
@@ -1659,6 +1691,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
       ns.RecordCurrentCharacter()
     end
     if event == "PLAYER_ENTERING_WORLD" then
+      if ns.Requests and ns.Requests.ScheduleLoginNotice then
+        ns.Requests:ScheduleLoginNotice()
+      end
       scheduleGroupScan()
     end
     return
@@ -1715,6 +1750,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     ns._inboxDirty = false
     if ns.Send and ns.Send.InvalidateBagSnapshot then ns.Send:InvalidateBagSnapshot() end
     if ns.Send and ns.Send.InvalidateBoundCache then ns.Send:InvalidateBoundCache() end
+    if ns.Requests and ns.Requests.InvalidateCache then ns.Requests:InvalidateCache() end
     local rawNum = type(GetInboxNumItems) == "function" and GetInboxNumItems() or 0
     if (tonumber(rawNum) or 0) > 0 then
       ns.inboxLoaded = true
@@ -1798,7 +1834,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "MAIL_SEND_INFO_UPDATE" then
+    if ns.Send and ns.Send.OnSendInfoUpdate then ns.Send:OnSendInfoUpdate() end
     if ns.Send and ns.Send.InvalidateBagSnapshot then ns.Send:InvalidateBagSnapshot() end
+    if ns.Requests and ns.Requests.InvalidateCache then ns.Requests:InvalidateCache() end
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return
   end
@@ -1811,6 +1849,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "BAG_UPDATE_DELAYED" then
     if ns.Send and ns.Send.InvalidateBagSnapshot then ns.Send:InvalidateBagSnapshot() end
     if ns.Send and ns.Send.InvalidateBoundCache then ns.Send:InvalidateBoundCache() end
+    if ns.Requests and ns.Requests.InvalidateCache then ns.Requests:InvalidateCache() end
     if ns.mailOpen then
       if ns.Engine and ns.Engine.RefreshBagSlots then ns.Engine:RefreshBagSlots() end
       if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
@@ -1900,6 +1939,8 @@ SlashCmdList.PADMAIL = function(msg)
     ns.Engine:Start("clean")
   elseif cmd == "stop" then
     ns.Engine:Stop(true)
+    if ns.Send and ns.Send.CancelRequestedJob then ns.Send:CancelRequestedJob() end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then ns.Panel:Refresh() end
   elseif cmd == "pad" then
     if ns.Gamepad and ns.Gamepad.DebugPrint then ns.Gamepad:DebugPrint() end
   elseif cmd == "dbgdrop" then

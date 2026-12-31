@@ -6,6 +6,9 @@ local Send = {
   codMode = false, -- false = Send Money, true = C.O.D.
   moneyCopper = 0,
   pendingRecipient = nil,
+  pendingSentAt = 0,
+  _lastStagedAttachments = nil,
+  _lastStagedClearedAt = 0,
   lastProfKey = nil,
   lastSource = nil,
   lastSourceRecipient = nil,
@@ -16,8 +19,9 @@ local Send = {
 ns.Send = Send
 
 local ATTACH_MAX = ATTACHMENTS_MAX_SEND or 12
+local PENDING_SEND_TTL = 6.0
 
--- Hidden scanner tooltip for Classic/Forever soulbound vs Warbound/BoA detection (never touches GameTooltip).
+-- Hidden scanner tooltip for Classic/Forever soulbound vs Warbound/BoA/conjured detection (never touches GameTooltip).
 local scanTip
 local function ensureScanTip()
   if scanTip then return scanTip end
@@ -27,6 +31,7 @@ local function ensureScanTip()
 end
 
 local SOULBOUND_STRINGS = {}
+local UNSENDABLE_STRINGS = {}
 local WARBOUND_STRINGS = {}
 local boundStringsReady = false
 local function initBoundStrings()
@@ -36,10 +41,20 @@ local function initBoundStrings()
     "ITEM_SOULBOUND",
     "ITEM_BIND_ON_PICKUP",
     "ITEM_BIND_QUEST",
+    "ITEM_CONJURED",
   }) do
     local s = _G[g]
     if type(s) == "string" and s ~= "" then
       SOULBOUND_STRINGS[s] = true
+    end
+  end
+  for _, g in ipairs({
+    "ITEM_BIND_QUEST",
+    "ITEM_CONJURED",
+  }) do
+    local s = _G[g]
+    if type(s) == "string" and s ~= "" then
+      UNSENDABLE_STRINGS[s] = true
     end
   end
   for _, g in ipairs({
@@ -57,6 +72,17 @@ local function initBoundStrings()
   end
 end
 
+local function isBagItemDamaged(bag, slot)
+  local cur, mx
+  if type(C_Container) == "table" and type(C_Container.GetContainerItemDurability) == "function" then
+    cur, mx = C_Container.GetContainerItemDurability(bag, slot)
+  elseif type(GetContainerItemDurability) == "function" then
+    cur, mx = GetContainerItemDurability(bag, slot)
+  end
+  if not (ns.Compat.IsReadable(cur) and ns.Compat.IsReadable(mx)) then return false end
+  return type(mx) == "number" and mx > 0 and type(cur) == "number" and cur < mx
+end
+
 local boundCache = {}
 local boundCacheDirty = false
 
@@ -65,8 +91,29 @@ function Send:InvalidateBoundCache()
 end
 
 local function computeBagItemBound(bag, slot, isBoundFlag, bindType)
-  if isBoundFlag == false then return false end
   if bindType == 4 then return true end
+  if isBagItemDamaged(bag, slot) then return true end
+
+  initBoundStrings()
+  local tip = ensureScanTip()
+  tip:SetOwner(WorldFrame, "ANCHOR_NONE")
+  tip:ClearLines()
+  local okTip = pcall(tip.SetBagItem, tip, bag, slot)
+  local tipWarbound, tipSoulbound = false, false
+  if okTip then
+    local lines = tip:NumLines() or 0
+    for i = 2, math.min(lines, 8) do
+      local left = _G["PadMailScanTooltipTextLeft" .. i]
+      local text = left and left:GetText()
+      if ns.Compat.IsReadable(text) and type(text) == "string" then
+        if UNSENDABLE_STRINGS[text] then return true end
+        if WARBOUND_STRINGS[text] then tipWarbound = true end
+        if SOULBOUND_STRINGS[text] then tipSoulbound = true end
+      end
+    end
+  end
+
+  if isBoundFlag == false then return false end
   if isBoundFlag == true and (bindType == 7 or bindType == 8) then return false end
 
   local loc = nil
@@ -91,22 +138,8 @@ local function computeBagItemBound(bag, slot, isBoundFlag, bindType)
     end
   end
 
-  initBoundStrings()
-  local tip = ensureScanTip()
-  tip:SetOwner(WorldFrame, "ANCHOR_NONE")
-  tip:ClearLines()
-  local ok = pcall(tip.SetBagItem, tip, bag, slot)
-  if ok then
-    local lines = tip:NumLines() or 0
-    for i = 2, math.min(lines, 8) do
-      local left = _G["PadMailScanTooltipTextLeft" .. i]
-      local text = left and left:GetText()
-      if type(text) == "string" then
-        if WARBOUND_STRINGS[text] then return false end
-        if SOULBOUND_STRINGS[text] then return true end
-      end
-    end
-  end
+  if tipWarbound then return false end
+  if tipSoulbound then return true end
 
   if isBoundFlag == true then return true end
   if loc and needIsBound then
@@ -117,9 +150,8 @@ local function computeBagItemBound(bag, slot, isBoundFlag, bindType)
 end
 
 local function isBagItemBound(bag, slot, isBoundFlag, bindType, itemLink)
-  if isBoundFlag == false then return false end
   if bindType == 4 then return true end
-  if isBoundFlag == true and (bindType == 7 or bindType == 8) then return false end
+  if isBagItemDamaged(bag, slot) then return true end
 
   if boundCacheDirty then
     for k in pairs(boundCache) do boundCache[k] = nil end
@@ -142,6 +174,10 @@ local function isBagItemBound(bag, slot, isBoundFlag, bindType, itemLink)
     end
   end
   return res
+end
+
+function Send:IsBagItemBound(bag, slot, isBoundFlag, bindType, itemLink)
+  return isBagItemBound(bag, slot, isBoundFlag, bindType, itemLink)
 end
 
 function Send:GetAttachment(slot)
@@ -332,12 +368,17 @@ end
 
 function Send:ClickSlot(slot)
   if type(ClickSendMailItemButton) ~= "function" then return end
+  self:CancelRequestedJob()
   self:DisarmConfirm()
   local hasItem = self:GetAttachment(slot) ~= nil
   if hasItem and not (type(CursorHasItem) == "function" and CursorHasItem()) then
     pcall(ClickSendMailItemButton, slot, true)
   else
     pcall(ClickSendMailItemButton, slot)
+  end
+  if self:CountAttachments() == 0 then
+    self._lastStagedAttachments = nil
+    self._lastStagedClearedAt = 0
   end
   self:InvalidateBagSnapshot()
   ns.Compat.PlaySound("click")
@@ -357,6 +398,7 @@ end
 
 function Send:ClearAttachments()
   local cleared = 0
+  self:CancelRequestedJob()
   self:DisarmConfirm()
   self:ResetSourceTracking()
   if type(ClickSendMailItemButton) == "function" then
@@ -368,6 +410,8 @@ function Send:ClearAttachments()
     end
   end
   if type(ClearCursor) == "function" then pcall(ClearCursor) end
+  self._lastStagedAttachments = nil
+  self._lastStagedClearedAt = 0
   self:InvalidateBagSnapshot()
   ns.Compat.PlaySound("click")
   return cleared
@@ -442,18 +486,24 @@ function Send:IsLockboxItem(itemID, name, classID)
 end
 
 local function buildItemContext(itemID, link, stackCount, bagQuality)
-  local infoName, _, infoQuality, _, _, _, _, _, _, infoIcon, _, classID, subClassID, bindType = ns.Compat.GetItemInfo(link or itemID)
+  local isBattlePet = (type(link) == "string" and link:find("|Hbattlepet:", 1, true) ~= nil) or (itemID == 82800)
+  local infoName, _, infoQuality, _, _, _, _, _, _, infoIcon, _, classID, subClassID, bindType = ns.Compat.GetItemInfo(isBattlePet and itemID or (link or itemID))
   if classID == nil then
-    local _, _, _, _, _, instClassID, instSubClassID = ns.Compat.GetItemInfoInstant(link or itemID)
+    local _, _, _, _, instIcon, instClassID, instSubClassID = ns.Compat.GetItemInfoInstant(link or itemID)
+    if instClassID == nil and itemID then
+      _, _, _, _, instIcon, instClassID, instSubClassID = ns.Compat.GetItemInfoInstant(itemID)
+    end
     classID, subClassID = instClassID, instSubClassID
+    if not infoIcon then infoIcon = instIcon end
   end
-  local name = infoName
-  if (type(name) ~= "string" or name == "") and type(link) == "string" then
-    name = link:match("%[(.-)%]")
-  end
+  local linkName = type(link) == "string" and link:match("%[(.-)%]") or nil
+  local name = (isBattlePet and linkName and linkName ~= "" and linkName)
+    or ((type(infoName) == "string" and infoName ~= "") and infoName)
+    or linkName or ""
   if type(name) ~= "string" then name = "" end
   return {
     itemID = itemID,
+    link = link,
     name = name,
     lowName = ns.Compat.LowerUTF8(name),
     stackCount = tonumber(stackCount) or 1,
@@ -706,6 +756,7 @@ end
 -- Returns added, feedbackMessage, isWarn.
 function Send:RunSendRule(ruleOrId)
   if not ns.mailOpen then return 0, ns.L("chatNeedMailbox"), true end
+  self:CancelRequestedJob()
   local rule = type(ruleOrId) == "table" and ruleOrId or ns.FindSendRule(ruleOrId)
   if type(rule) ~= "table" then return 0, ns.L("sendNothingAttach"), true end
   local label = rule.label or ""
@@ -770,6 +821,7 @@ end
 -- Returns added, feedbackMessage, isWarn.
 function Send:RunProfessionTile(profKey)
   if not ns.mailOpen then return 0, ns.L("chatNeedMailbox"), true end
+  self:CancelRequestedJob()
   local prof = ns.PROFESSION_BY_KEY and ns.PROFESSION_BY_KEY[profKey]
   if not prof then return 0, ns.L("sendNothingAttach"), true end
   local pn = ns.L(prof.labelKey)
@@ -825,6 +877,7 @@ end
 
 function Send:AttachBagSlot(bag, slot)
   if not ns.mailOpen or ns.Compat.InCombat() then return false end
+  self:CancelRequestedJob()
   if self:CountAttachments() >= ATTACH_MAX then
     ns.Compat.PlaySound("warn")
     return false
@@ -881,6 +934,7 @@ function Send:CapturePendingAttachments()
       end
       list[#list + 1] = {
         id = id,
+        itemID = id,
         name = (type(att.name) == "string" and att.name ~= "" and att.name) or infoName or (type(link) == "string" and link:match("%[(.-)%]")) or ("Item #" .. tostring(id or 0)),
         icon = att.texture or infoTex or "Interface\\Icons\\INV_Misc_QuestionMark",
         link = link,
@@ -892,7 +946,79 @@ function Send:CapturePendingAttachments()
   return list
 end
 
+function Send:IsPendingSendActive()
+  if not self.pendingRecipient then return false end
+  local sentAt = tonumber(self.pendingSentAt) or 0
+  if sentAt > 0 and (GetTime() - sentAt) > PENDING_SEND_TTL then
+    self.pendingRecipient = nil
+    self.pendingAttachments = nil
+    self.pendingSentAt = 0
+    return false
+  end
+  return true
+end
+
+function Send:OnSendInfoUpdate()
+  local cap = self:CapturePendingAttachments()
+  if #cap > 0 then
+    self._lastStagedAttachments = cap
+    self._lastStagedClearedAt = 0
+  elseif self._lastStagedAttachments and (self._lastStagedClearedAt or 0) == 0 then
+    self._lastStagedClearedAt = GetTime()
+  end
+end
+
+local mailErrorExact = nil
+local mailErrorPatterns = nil
+
+local function ensureMailErrorMatchers()
+  if mailErrorExact then return end
+  mailErrorExact = {}
+  mailErrorPatterns = {}
+
+  local function addErr(s)
+    if type(s) ~= "string" or s == "" then return end
+    if s:find("%", 1, true) then
+      local pat = s:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+      pat = pat:gsub("%%%%[0-9]*%%?%$?s", ".+"):gsub("%%%%[0-9]*%%?%$?d", "%%d+")
+      mailErrorPatterns[#mailErrorPatterns + 1] = "^" .. pat .. "$"
+    else
+      mailErrorExact[s] = true
+    end
+  end
+
+  for k, v in pairs(_G) do
+    if type(k) == "string" and type(v) == "string" and k ~= "ERR_MAIL_SENT" and k:sub(1, 9) == "ERR_MAIL_" then
+      addErr(v)
+    end
+  end
+  for _, g in ipairs({
+    "ERR_NOT_ENOUGH_MONEY",
+    "ERR_PLAYER_NOT_FOUND",
+    "ERR_INTERNAL_BAG_ERROR",
+    "ERR_ITEM_NOT_FOUND",
+    "ERR_ITEM_LOCKED",
+    "ERR_CANT_SEND_WRAPPED_COD",
+    "ERR_TOO_MUCH_GOLD",
+    "ERR_RESTRICTED_ACCOUNT_TRIAL",
+    "ERR_CHAT_PLAYER_NOT_FOUND_S",
+  }) do
+    addErr(_G[g])
+  end
+end
+
+local function isMailSendError(msg)
+  if not ns.Compat.IsReadable(msg) or type(msg) ~= "string" or msg == "" then return false end
+  ensureMailErrorMatchers()
+  if mailErrorExact[msg] then return true end
+  for i = 1, #mailErrorPatterns do
+    if msg:match(mailErrorPatterns[i]) then return true end
+  end
+  return false
+end
+
 function Send:Submit(recipient, subject, body)
+  self:CancelRequestedJob()
   recipient = tostring(recipient or ""):match("^%s*(.-)%s*$"):gsub("%s+", " ")
   subject = tostring(subject or ""):match("^%s*(.-)%s*$")
   body = tostring(body or "")
@@ -955,6 +1081,7 @@ function Send:Submit(recipient, subject, body)
   if type(SendMail) ~= "function" then return false, "SendMail API unavailable" end
   self:ApplyMoneyToAPI()
   self.pendingRecipient = recipient
+  self.pendingSentAt = GetTime()
   self.pendingAttachments = self:CapturePendingAttachments()
   self._padMailSending = true
   local okCall, errCall = pcall(SendMail, recipient, subject, body)
@@ -975,6 +1102,9 @@ function Send:ResetState()
   self.codMode = false
   self.pendingRecipient = nil
   self.pendingAttachments = nil
+  self.pendingSentAt = 0
+  self._lastStagedAttachments = nil
+  self._lastStagedClearedAt = 0
   self:ClearAPIMoney()
   self:ResetSourceTracking()
   self:InvalidateBagSnapshot()
@@ -982,10 +1112,16 @@ function Send:ResetState()
 end
 
 function Send:OnSendSuccess()
+  self:CancelRequestedJob()
   if self.pendingRecipient then
     ns.RecordRecentRecipient(self.pendingRecipient)
-    if self.pendingAttachments and #self.pendingAttachments > 0 and ns.RecordOptimisticAltMail then
-      ns.RecordOptimisticAltMail(self.pendingRecipient, self.pendingAttachments)
+    if self.pendingAttachments and #self.pendingAttachments > 0 then
+      if ns.RecordOptimisticAltMail then
+        ns.RecordOptimisticAltMail(self.pendingRecipient, self.pendingAttachments)
+      end
+      if ns.Requests and ns.Requests.ConsumeSent then
+        ns.Requests:ConsumeSent(self.pendingRecipient, self.pendingAttachments)
+      end
     end
   end
   self:ResetState()
@@ -993,6 +1129,7 @@ function Send:OnSendSuccess()
 end
 
 function Send:OnMailClosed()
+  self:CancelRequestedJob()
   if type(SetSendMailShowing) == "function" then
     pcall(SetSendMailShowing, false)
   end
@@ -1004,21 +1141,26 @@ function Send:OnSendFailed()
   if not self.pendingRecipient then return end
   self.pendingRecipient = nil
   self.pendingAttachments = nil
+  self.pendingSentAt = 0
+  self._lastStagedAttachments = nil
+  self._lastStagedClearedAt = 0
   self:ClearAPIMoney()
 end
 
 function Send:OnUIError(_, errMsg)
-  if not self.pendingRecipient then return end
+  if not self:IsPendingSendActive() then return end
+  if not isMailSendError(errMsg) then return end
   self.pendingRecipient = nil
   self.pendingAttachments = nil
+  self.pendingSentAt = 0
+  self._lastStagedAttachments = nil
+  self._lastStagedClearedAt = 0
   self:ClearAPIMoney()
-  if type(errMsg) == "string" and errMsg ~= "" then
-    ns.Compat.PlaySound("warn")
-    if ns.Panel then
-      if ns.Panel.SetSendFeedback then ns.Panel:SetSendFeedback(ns.L("sendError", errMsg), true)
-      else ns.Panel.sendFeedback = ns.L("sendError", errMsg) end
-      if ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
-    end
+  ns.Compat.PlaySound("warn")
+  if ns.Panel then
+    if ns.Panel.SetSendFeedback then ns.Panel:SetSendFeedback(ns.L("sendError", errMsg), true)
+    else ns.Panel.sendFeedback = ns.L("sendError", errMsg) end
+    if ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
   end
 end
 
@@ -1029,8 +1171,588 @@ function Send:InstallHooks()
     hooksecurefunc("SendMail", function(target)
       if not Send._padMailSending and type(target) == "string" and target ~= "" then
         Send.pendingRecipient = target
-        Send.pendingAttachments = Send:CapturePendingAttachments()
+        Send.pendingSentAt = GetTime()
+        local cap = Send:CapturePendingAttachments()
+        if #cap == 0 and type(Send._lastStagedAttachments) == "table" and #Send._lastStagedAttachments > 0 then
+          local clearedAt = tonumber(Send._lastStagedClearedAt) or 0
+          if clearedAt == 0 or (GetTime() - clearedAt) <= 0.25 then
+            cap = Send._lastStagedAttachments
+          end
+        end
+        Send.pendingAttachments = cap
       end
     end)
   end
+end
+
+------------------------------------------------------------------------
+-- Cross-Alt Requested Items Auto-Attach, Stack Split & Auto-Send
+------------------------------------------------------------------------
+
+local reqTicker = CreateFrame("Frame")
+reqTicker:Hide()
+
+function Send:IsSendingRequested()
+  return self._reqJob ~= nil
+end
+
+function Send:CancelRequestedJob()
+  self._reqJob = nil
+  reqTicker:Hide()
+end
+
+local function canonicalKeyOf(itemID, name, link)
+  if ns.Requests and ns.Requests.CanonicalItemKey then
+    return ns.Requests:CanonicalItemKey(itemID, name, link)
+  end
+  local id = tonumber(itemID)
+  if id and id > 0 then return tostring(id) end
+  local low = ns.Compat.LowerUTF8(name or "")
+  return low ~= "" and ("n:" .. low) or ""
+end
+
+local function requestKeyOf(r)
+  if type(r) ~= "table" then return "" end
+  if type(r.itemKey) == "string" and r.itemKey ~= "" then return r.itemKey end
+  return canonicalKeyOf(r.itemID, r.name, r.link)
+end
+
+local function bagCtxMatchesRequest(ctx, r, rk, reqNameLow)
+  local ck = ctx.canonicalKey
+  if ck == nil then
+    ck = canonicalKeyOf(ctx.itemID, ctx.name, ctx.link)
+    ctx.canonicalKey = ck
+  end
+  if rk ~= "" and ck ~= "" then
+    if rk == ck then return true end
+    if rk:find(":", 1, true) or ck:find(":", 1, true) then
+      if (rk:sub(1, 4) == "pet:" or rk:sub(1, 5) == "petn:")
+          and (ck:sub(1, 4) == "pet:" or ck:sub(1, 5) == "petn:") then
+        return reqNameLow ~= "" and ctx.lowName == reqNameLow
+      end
+      if rk:sub(1, 2) == "n:" or ck:sub(1, 2) == "n:" then
+        return reqNameLow ~= "" and ctx.lowName == reqNameLow
+      end
+      return false
+    end
+  end
+  local rid = tonumber(r.itemID)
+  if rid and rid > 0 and rid ~= 82800 and ctx.itemID == rid then
+    return true
+  end
+  return reqNameLow ~= "" and ctx.lowName == reqNameLow
+end
+
+local function slotMatchesExpectedKey(itemID, link, expectedID, expectedKey)
+  if itemID ~= expectedID then return false end
+  if type(expectedKey) ~= "string" or expectedKey == "" or type(link) ~= "string" then return true end
+  local ck = canonicalKeyOf(itemID, nil, link)
+  return ck == "" or ck == expectedKey
+end
+
+local function findEmptySlotInBag(bag, excludeMap)
+  local free = ns.Compat.GetBagFreeSlots(bag)
+  if (tonumber(free) or 0) <= 0 then return nil, nil end
+  local n = ns.Compat.GetBagNumSlots(bag)
+  for slot = 1, n do
+    local key = bag .. ":" .. slot
+    if not (excludeMap and excludeMap[key]) then
+      local id = ns.Compat.GetBagItemInfo(bag, slot)
+      if not id then return bag, slot end
+    end
+  end
+  return nil, nil
+end
+
+-- Checks srcBag first (critical for Reagent/Herb/Specialty bags), then general-purpose bags (bagType == 0).
+local function findEmptySlotForSplit(srcBag, excludeMap)
+  if type(srcBag) == "number" then
+    local b, s = findEmptySlotInBag(srcBag, excludeMap)
+    if b then return b, s end
+  end
+  local maxBag = NUM_BAG_SLOTS or 4
+  for bag = 0, maxBag do
+    if bag ~= srcBag then
+      local free, bagType = ns.Compat.GetBagFreeSlots(bag)
+      if (tonumber(free) or 0) > 0 and (bagType == nil or bagType == 0) then
+        local n = ns.Compat.GetBagNumSlots(bag)
+        for slot = 1, n do
+          local key = bag .. ":" .. slot
+          if not (excludeMap and excludeMap[key]) then
+            local id = ns.Compat.GetBagItemInfo(bag, slot)
+            if not id then return bag, slot end
+          end
+        end
+      end
+    end
+  end
+  return nil, nil
+end
+
+local function anyBagSlotLocked()
+  local maxBag = ns.Compat.GetMaxSendBagIndex()
+  for bag = 0, maxBag do
+    local n = ns.Compat.GetBagNumSlots(bag)
+    for slot = 1, n do
+      local itemID, _, _, locked = ns.Compat.GetBagItemInfo(bag, slot)
+      if itemID and locked then return true end
+    end
+  end
+  return false
+end
+
+local function resetSendMoneyForRequested(self)
+  local sr = ns.Panel and ns.Panel.sendRight
+  if sr then
+    for _, ed in ipairs({ sr.goldEdit, sr.silverEdit, sr.copperEdit }) do
+      if ed and type(ed.HasFocus) == "function" and ed:HasFocus() and type(ed.ClearFocus) == "function" then
+        pcall(ed.ClearFocus, ed)
+      end
+    end
+  end
+  self.codMode = false
+  self:SetMoneyCopper(0, true, false)
+  if ns.Panel and ns.Panel.SyncMoneyInputs then
+    ns.Panel.SyncMoneyInputs(true)
+  end
+end
+
+-- Computes the exact next outgoing mail plan for requested items held in bags.
+-- Picks the first requester (oldest request first) that has mailable bag stock.
+function Send:BuildRequestedPlan(targetRequester)
+  if not (ns.Requests and ns.Requests.GetAll) then return nil end
+  local allReqs = ns.Requests:GetAll()
+  if #allReqs == 0 then return nil end
+
+  local snap = self:GetBagSnapshot()
+  if #snap == 0 then return nil end
+
+  local targetLow = type(targetRequester) == "string" and targetRequester ~= "" and ns.Compat.LowerUTF8(targetRequester) or nil
+  local order = {}
+  local byReq = {}
+  for _, r in ipairs(allReqs) do
+    if not ns.IsSelfName(r.requester) then
+      local rl = ns.Compat.LowerUTF8(r.requester or "")
+      local matchTarget = (not targetLow)
+        or (ns.Requests and ns.Requests.NamesMatch and ns.Requests:NamesMatch(r.requester, targetRequester))
+        or (rl == targetLow)
+      if matchTarget then
+        local g = byReq[rl]
+        if not g then
+          g = { requester = r.requester, class = r.requesterClass or "PRIEST", reqs = {} }
+          byReq[rl] = g
+          order[#order + 1] = g
+        end
+        g.reqs[#g.reqs + 1] = r
+      end
+    end
+  end
+
+  local readyGroups = {}
+  for _, g in ipairs(order) do
+    local hasAny = false
+    for _, r in ipairs(g.reqs) do
+      local rk = requestKeyOf(r)
+      local nl = ns.Compat.LowerUTF8(r.name or "")
+      for i = 1, #snap do
+        if bagCtxMatchesRequest(snap[i], r, rk, nl) then
+          hasAny = true
+          break
+        end
+      end
+      if hasAny then break end
+    end
+    if hasAny then readyGroups[#readyGroups + 1] = g end
+  end
+
+  if #readyGroups == 0 then return nil end
+
+  local chosen = readyGroups[1]
+  local usedSlots = {}
+  local wholeSlots = {}
+  local splits = {}
+  local itemsSummary = {}
+  local totalUnits = 0
+  local hasOverflow = false
+
+  for _, r in ipairs(chosen.reqs) do
+    local rid = tonumber(r.itemID)
+    local rk = requestKeyOf(r)
+    local nl = ns.Compat.LowerUTF8(r.name or "")
+    local need = math.max(1, math.floor(tonumber(r.qty) or 1))
+    local plannedForItem = 0
+
+    local cands = {}
+    for i = 1, #snap do
+      local ctx = snap[i]
+      local sk = ctx.bag .. ":" .. ctx.slot
+      if not usedSlots[sk] and bagCtxMatchesRequest(ctx, r, rk, nl) then
+        cands[#cands + 1] = ctx
+      end
+    end
+
+    while need > 0 and #cands > 0 do
+      if (#wholeSlots + #splits) >= ATTACH_MAX then
+        hasOverflow = true
+        break
+      end
+      -- 1. Exact stack match first (zero split)
+      local pickIdx = nil
+      for ci = 1, #cands do
+        if cands[ci].stackCount == need then pickIdx = ci; break end
+      end
+      if pickIdx then
+        local c = table.remove(cands, pickIdx)
+        usedSlots[c.bag .. ":" .. c.slot] = true
+        wholeSlots[#wholeSlots + 1] = {
+          bag = c.bag, slot = c.slot, itemID = c.itemID,
+          canonicalKey = c.canonicalKey, count = c.stackCount, name = c.name,
+        }
+        plannedForItem = plannedForItem + c.stackCount
+        need = 0
+      else
+        -- 2. Largest stack <= need (minimizes slots & splits)
+        local bestLeIdx, bestLeCnt = nil, -1
+        for ci = 1, #cands do
+          local sc = cands[ci].stackCount
+          if sc <= need and sc > bestLeCnt then
+            bestLeCnt = sc
+            bestLeIdx = ci
+          end
+        end
+        if bestLeIdx then
+          local c = table.remove(cands, bestLeIdx)
+          usedSlots[c.bag .. ":" .. c.slot] = true
+          wholeSlots[#wholeSlots + 1] = {
+            bag = c.bag, slot = c.slot, itemID = c.itemID,
+            canonicalKey = c.canonicalKey, count = c.stackCount, name = c.name,
+          }
+          plannedForItem = plannedForItem + c.stackCount
+          need = need - c.stackCount
+        else
+          -- 3. Smallest stack > need -> single split!
+          local bestGtIdx, bestGtCnt = nil, math.huge
+          for ci = 1, #cands do
+            local sc = cands[ci].stackCount
+            if sc > need and sc < bestGtCnt then
+              bestGtCnt = sc
+              bestGtIdx = ci
+            end
+          end
+          if bestGtIdx then
+            local c = table.remove(cands, bestGtIdx)
+            usedSlots[c.bag .. ":" .. c.slot] = true
+            splits[#splits + 1] = {
+              srcBag = c.bag, srcSlot = c.slot, itemID = c.itemID,
+              canonicalKey = c.canonicalKey,
+              splitCount = need, origCount = c.stackCount, name = c.name,
+            }
+            plannedForItem = plannedForItem + need
+            need = 0
+          else
+            break
+          end
+        end
+      end
+    end
+
+    if plannedForItem > 0 then
+      totalUnits = totalUnits + plannedForItem
+      itemsSummary[#itemsSummary + 1] = { name = r.name or "", qty = plannedForItem, requested = r.qty, itemID = rid }
+    end
+  end
+
+  if #wholeSlots == 0 and #splits == 0 then return nil end
+
+  return {
+    requester = chosen.requester,
+    class = chosen.class,
+    wholeSlots = wholeSlots,
+    splits = splits,
+    itemsSummary = itemsSummary,
+    totalUnits = totalUnits,
+    slotCount = #wholeSlots + #splits,
+    moreRequesters = math.max(0, #readyGroups - 1),
+    hasOverflow = hasOverflow,
+  }
+end
+
+local function abortRequestedJobWithFeedback(msg)
+  Send:CancelRequestedJob()
+  Send:InvalidateBagSnapshot()
+  ns.Compat.PlaySound("warn")
+  if ns.Panel then
+    ns.Panel:SetSendFeedback(msg, true)
+    ns.Panel:Refresh()
+  end
+end
+
+local function finishRequestedJob(job)
+  Send._reqJob = nil
+  reqTicker:Hide()
+  Send:InvalidateBagSnapshot()
+  local count = Send:CountAttachments()
+  if count <= 0 then
+    if ns.Panel then
+      ns.Panel:SetSendFeedback(ns.L("reqSendNone"), true)
+      ns.Panel:Refresh()
+    end
+    return
+  end
+  if job.expectedSlots and count < job.expectedSlots then
+    ns.Compat.PlaySound("warn")
+    if ns.Panel then
+      ns.Panel:SetSendFeedback(ns.L("reqSendStaged", job.requester), true)
+      ns.Panel:Refresh()
+    end
+    return
+  end
+  resetSendMoneyForRequested(Send)
+  local ok, msg = Send:Submit(job.requester, job.subject, "")
+  if ns.Panel then
+    ns.Panel:SetSendFeedback(msg or (ok and ns.L("sendSending", job.requester) or ns.L("reqSendStaged", job.requester)), not ok)
+    ns.Panel:Refresh()
+  end
+end
+
+function Send:ExecuteRequestedPlan(targetRequester)
+  self:InvalidateBagSnapshot()
+  local plan = self:BuildRequestedPlan(targetRequester)
+  if not plan then
+    local ful = ns.Requests and ns.Requests.GetCurrentCharFulfillment and ns.Requests:GetCurrentCharFulfillment(true) or nil
+    if ful and (ful.totalBankTypes or 0) > 0 then
+      ns.Compat.PlaySound("warn")
+      return false, ns.L("reqSendInBankOnly", ful.totalBankTypes), true
+    end
+    ns.Compat.PlaySound("warn")
+    return false, ns.L("reqSendNone"), true
+  end
+
+  local playerMoney = (type(GetMoney) == "function" and GetMoney()) or 0
+  if playerMoney < (math.max(1, plan.slotCount) * 30) then
+    ns.Compat.PlaySound("warn")
+    local err = (type(_G.ERR_NOT_ENOUGH_MONEY) == "string" and _G.ERR_NOT_ENOUGH_MONEY ~= "")
+      and _G.ERR_NOT_ENOUGH_MONEY or "Not enough money."
+    return false, err, true
+  end
+
+  -- Pre-check N distinct free slots for N splits (attaching a split keeps its temp slot locked until SendMail).
+  if #plan.splits > 0 then
+    local simulated = {}
+    for _, sp in ipairs(plan.splits) do
+      local eb, es = findEmptySlotForSplit(sp.srcBag, simulated)
+      if not eb then
+        ns.Compat.PlaySound("warn")
+        return false, ns.L("reqSplitNeedFreeSlot", #plan.splits), true
+      end
+      simulated[eb .. ":" .. es] = true
+    end
+  end
+
+  if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab ~= "send" then
+    ns.Panel:SelectTab("send")
+  else
+    self:SyncHiddenSendFrame(true)
+  end
+
+  resetSendMoneyForRequested(self)
+
+  local subject = (#plan.itemsSummary == 1 and plan.itemsSummary[1].name ~= "")
+    and plan.itemsSummary[1].name or ns.L("reqMailSubject")
+
+  if ns.Panel then
+    if ns.Panel.SetSendTo then ns.Panel:SetSendTo(plan.requester, true) end
+    if ns.Panel.SetSendSubject then ns.Panel:SetSendSubject(subject, true) end
+    if ns.Panel.sendUI and ns.Panel.sendUI.bodyEdit then ns.Panel.sendUI.bodyEdit:SetText("") end
+  end
+
+  if type(ClearCursor) == "function" then pcall(ClearCursor) end
+  local attached = 0
+  for _, ws in ipairs(plan.wholeSlots) do
+    local freeSlot = self:FindEmptySlot()
+    if not (freeSlot and tryAttachBagSlot(self, ws.bag, ws.slot, freeSlot)) then
+      self:InvalidateBagSnapshot()
+      ns.Compat.PlaySound("warn")
+      local msg = attached > 0 and ns.L("reqSendStaged", plan.requester) or ns.L("reqSendNone")
+      return false, msg, true
+    end
+    attached = attached + 1
+  end
+  self:InvalidateBagSnapshot()
+
+  if #plan.splits == 0 then
+    if attached <= 0 or attached < plan.slotCount then
+      ns.Compat.PlaySound("warn")
+      return false, attached > 0 and ns.L("reqSendStaged", plan.requester) or ns.L("reqSendNone"), true
+    end
+    local ok, msg = self:Submit(plan.requester, subject, "")
+    return ok, msg, not ok
+  end
+
+  -- Async split & attach runner (deferred first tick so synchronous UI feedback isn't clobbered), then auto-send!
+  self._reqJob = {
+    phase = "split",
+    requester = plan.requester,
+    subject = subject,
+    splits = plan.splits,
+    splitIdx = 1,
+    attached = attached,
+    expectedSlots = plan.slotCount,
+    reservedSlots = {},
+    waitingSplit = nil,
+    lockWaitSince = nil,
+    nextAt = GetTime() + 0.02,
+  }
+  reqTicker:Show()
+  return true, ns.L("reqSendSplitting", plan.requester), false
+end
+
+local function stepRequestedJob()
+  local job = Send._reqJob
+  if not job then reqTicker:Hide(); return end
+  if not ns.mailOpen or ns.Compat.InCombat() then
+    local wasCombat = ns.Compat.InCombat()
+    Send:CancelRequestedJob()
+    if wasCombat and ns.Panel then
+      ns.Panel:SetSendFeedback(ns.L("chatCombatBlocked"), true)
+      ns.Panel:Refresh()
+    end
+    return
+  end
+  local now = GetTime()
+  if now < (job.nextAt or 0) then return end
+
+  if job.phase == "clear_wait" then
+    local elapsed = now - (job.startedAt or now)
+    if Send:CountAttachments() > 0 then
+      if elapsed > 1.8 then
+        abortRequestedJobWithFeedback(ns.L("reqSendSplitTimeout"))
+        return
+      end
+      job.nextAt = now + 0.08
+      return
+    end
+    if anyBagSlotLocked() and elapsed < 0.8 then
+      job.nextAt = now + 0.06
+      return
+    end
+    Send._reqJob = nil
+    reqTicker:Hide()
+    local ok, msg, warn = Send:ExecuteRequestedPlan(job.targetRequester)
+    if ns.Panel then
+      ns.Panel:SetSendFeedback(msg, warn or (not ok))
+      ns.Panel:Refresh()
+    end
+    return
+  end
+
+  if job.waitingSplit then
+    local w = job.waitingSplit
+    local id, link, cnt, locked = ns.Compat.GetBagItemInfo(w.bag, w.slot)
+    if slotMatchesExpectedKey(id, link, w.itemID, w.canonicalKey) and cnt == w.count and not locked then
+      job.waitingSplit = nil
+      local attached = tryAttachBagSlot(Send, w.bag, w.slot, Send:FindEmptySlot())
+      if not attached then
+        abortRequestedJobWithFeedback(ns.L("reqSendStaged", job.requester))
+        return
+      end
+      job.attached = (job.attached or 0) + 1
+      job.nextAt = now + 0.08
+      return
+    elseif (now - w.at) > 1.8 then
+      job.waitingSplit = nil
+      abortRequestedJobWithFeedback(ns.L("reqSendSplitTimeout"))
+      return
+    end
+    job.nextAt = now + 0.08
+    return
+  end
+
+  if job.splitIdx <= #job.splits then
+    local sp = job.splits[job.splitIdx]
+    local id, link, cnt, locked = ns.Compat.GetBagItemInfo(sp.srcBag, sp.srcSlot)
+    if locked then
+      job.lockWaitSince = job.lockWaitSince or now
+      if (now - job.lockWaitSince) > 1.8 then
+        abortRequestedJobWithFeedback(ns.L("reqSendSplitTimeout"))
+        return
+      end
+      job.nextAt = now + 0.08
+      return
+    end
+    job.lockWaitSince = nil
+
+    local keyOk = slotMatchesExpectedKey(id, link, sp.itemID, sp.canonicalKey)
+    local curCnt = tonumber(cnt) or 0
+    if not id or not keyOk or curCnt < sp.splitCount then
+      abortRequestedJobWithFeedback(Send:CountAttachments() > 0 and ns.L("reqSendStaged", job.requester) or ns.L("reqSendNone"))
+      return
+    end
+    if curCnt == sp.splitCount then
+      if not tryAttachBagSlot(Send, sp.srcBag, sp.srcSlot, Send:FindEmptySlot()) then
+        abortRequestedJobWithFeedback(ns.L("reqSendStaged", job.requester))
+        return
+      end
+      job.attached = (job.attached or 0) + 1
+      job.splitIdx = job.splitIdx + 1
+      job.nextAt = now + 0.08
+      return
+    end
+
+    local eBag, eSlot = findEmptySlotForSplit(sp.srcBag, job.reservedSlots)
+    if not eBag then
+      abortRequestedJobWithFeedback(ns.L("reqSplitNeedFreeSlot", #job.splits))
+      return
+    end
+    job.reservedSlots[eBag .. ":" .. eSlot] = true
+    if type(ClearCursor) == "function" then pcall(ClearCursor) end
+    ns.Compat.SplitBagItem(sp.srcBag, sp.srcSlot, sp.splitCount)
+    if type(CursorHasItem) == "function" and not CursorHasItem() then
+      abortRequestedJobWithFeedback(ns.L("reqSendSplitTimeout"))
+      return
+    end
+    ns.Compat.PickupBagItem(eBag, eSlot)
+    if type(ClearCursor) == "function" then pcall(ClearCursor) end
+    job.waitingSplit = {
+      bag = eBag, slot = eSlot, itemID = sp.itemID,
+      canonicalKey = sp.canonicalKey, count = sp.splitCount, at = now,
+    }
+    job.splitIdx = job.splitIdx + 1
+    job.nextAt = now + 0.12
+    return
+  end
+
+  finishRequestedJob(job)
+end
+
+reqTicker:SetScript("OnUpdate", function()
+  if Send._reqJob then stepRequestedJob() else reqTicker:Hide() end
+end)
+
+function Send:RunSendRequested(targetRequester)
+  if not ns.mailOpen then return false, ns.L("chatNeedMailbox"), true end
+  if ns.Compat.InCombat() then return false, ns.L("chatCombatBlocked"), true end
+  if self._reqJob or self:IsPendingSendActive() then return false, ns.L("reqSendBusy"), true end
+
+  -- If items are already staged in Send slots, detach & wait for bag slots to unlock BEFORE building the plan!
+  if self:CountAttachments() > 0 then
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab ~= "send" then
+      ns.Panel:SelectTab("send")
+    else
+      self:SyncHiddenSendFrame(true)
+    end
+    resetSendMoneyForRequested(self)
+    self:ClearAttachments()
+    local now = GetTime()
+    self._reqJob = {
+      phase = "clear_wait",
+      targetRequester = targetRequester,
+      startedAt = now,
+      nextAt = now + 0.08,
+    }
+    reqTicker:Show()
+    return true, ns.L("reqSendBusy"), false
+  end
+
+  return self:ExecuteRequestedPlan(targetRequester)
 end

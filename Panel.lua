@@ -203,10 +203,36 @@ local function makeEditBox(parent, height, multiLine)
     scroll:SetScript("OnSizeChanged", function(_, w)
       if w and w > 40 then edit:SetWidth(w - 4) end
     end)
+    local scrollKey = "pmScroll_" .. tostring(scroll)
     scroll:SetScript("OnMouseWheel", function(s, delta)
-      local cur = s:GetVerticalScroll() or 0
       local mx = math.max(0, (edit:GetHeight() or 0) - (s:GetHeight() or 0))
-      s:SetVerticalScroll(math.max(0, math.min(mx, cur - (delta or 0) * 18)))
+      local base = (s._pmScrollTarget ~= nil) and s._pmScrollTarget or (s:GetVerticalScroll() or 0)
+      local target = math.max(0, math.min(mx, base - (delta or 0) * 18))
+      if ns.Anim and ns.Anim.IsEnabled and ns.Anim:IsEnabled() and ns.Anim.Register then
+        s._pmScrollTarget = target
+        ns.Anim:Register(scrollKey, function(dt)
+          if not s:IsVisible() then
+            s._pmScrollTarget = nil
+            return false
+          end
+          local cur = s:GetVerticalScroll() or 0
+          local nxt = ns.Anim:StepExp(cur, s._pmScrollTarget, 22, dt)
+          if math.abs(nxt - s._pmScrollTarget) < 0.35 then
+            s:SetVerticalScroll(s._pmScrollTarget)
+            s._pmScrollTarget = nil
+            return false
+          end
+          s:SetVerticalScroll(nxt)
+          return true
+        end)
+      else
+        s._pmScrollTarget = nil
+        s:SetVerticalScroll(target)
+      end
+    end)
+    scroll:HookScript("OnHide", function(s)
+      s._pmScrollTarget = nil
+      if ns.Anim and ns.Anim.Unregister then ns.Anim:Unregister(scrollKey) end
     end)
     edit:SetScript("OnCursorChanged", function(_, _, y, _, h)
       local viewH = scroll:GetHeight() or 60
@@ -214,8 +240,12 @@ local function makeEditBox(parent, height, multiLine)
       local cursorTop = -(y or 0)
       local cursorBot = cursorTop + (h or 14)
       if cursorTop < cur then
+        scroll._pmScrollTarget = nil
+        if ns.Anim and ns.Anim.Unregister then ns.Anim:Unregister(scrollKey) end
         scroll:SetVerticalScroll(math.max(0, cursorTop))
       elseif cursorBot > cur + viewH then
+        scroll._pmScrollTarget = nil
+        if ns.Anim and ns.Anim.Unregister then ns.Anim:Unregister(scrollKey) end
         scroll:SetVerticalScroll(math.max(0, cursorBot - viewH))
       end
     end)
@@ -499,10 +529,18 @@ local function attachSlotHover(btn, visualParent)
   right:SetPoint("TOPRIGHT", 0, -2)
   right:SetPoint("BOTTOMRIGHT", 0, 2)
 
+  hover.sheen = sheen
   hover:Hide()
-  btn:HookScript("OnEnter", function() hover:Show() end)
-  btn:HookScript("OnLeave", function() hover:Hide() end)
-  btn:HookScript("OnHide", function() hover:Hide() end)
+  if ns.Anim and ns.Anim.AttachHoverFade then
+    local showHover, hideHover = ns.Anim:AttachHoverFade(hover, hover.sheen or hover)
+    btn:HookScript("OnEnter", function() showHover() end)
+    btn:HookScript("OnLeave", function() hideHover(false) end)
+    btn:HookScript("OnHide", function() hideHover(true) end)
+  else
+    btn:HookScript("OnEnter", function() hover:Show() end)
+    btn:HookScript("OnLeave", function() hover:Hide() end)
+    btn:HookScript("OnHide", function() hover:Hide() end)
+  end
   return hover
 end
 
@@ -880,6 +918,7 @@ function Panel:SuppressBlizzardMail(suppress)
 end
 
 function Panel:SwitchToBlizzardUI()
+  if ns.Send and ns.Send.CancelRequestedJob then ns.Send:CancelRequestedJob() end
   self.showingBlizzard = true
   self:Hide()
   self:SuppressBlizzardMail(false)
@@ -933,8 +972,8 @@ function Panel:OnInputModeChanged()
     if isPad and ns.Gamepad then
       ns.Gamepad:SyncBridge()
       if not self.bagFocus and not ns.Compat.ConsolePortActive() then
-        local nodes = ns.Gamepad:CollectNodes(self.frame)
-        if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+        local target = self:GetDefaultFocusNode()
+        if target then ns.Gamepad:SelectNode(self.frame, target) end
       end
     end
   end
@@ -1178,6 +1217,10 @@ end
 local TAB_ORDER = { "inbox", "send", "contacts", "search", "settings" }
 
 function Panel:CloseActivePopup()
+  if self.reqUI and self.reqUI:IsShown() then
+    self.reqUI:Close()
+    return true
+  end
   if self.sendUI and self.sendUI.toMenu and self.sendUI.toMenu:IsShown() then
     self:ToggleToDropdown(false)
     return true
@@ -1187,6 +1230,74 @@ function Panel:CloseActivePopup()
     return true
   end
   return false
+end
+
+function Panel:GetDefaultFocusNode()
+  if not self.frame then return nil end
+  local nodes = ns.Gamepad:CollectNodes(self.frame)
+  if #nodes == 0 then return nil end
+  if self.activeTab == "inbox" and not (type(self.frame.pmPopup) == "table" and self.frame.pmPopup:IsShown()) then
+    if ns.Reader and ns.Reader:IsOpen() then
+      local pref = ns.Reader.GetPreferredFocusNode and ns.Reader:GetPreferredFocusNode()
+      if pref then return pref end
+    end
+    if self.inboxListBox and self.inboxListBox.rows then
+      for _, row in ipairs(self.inboxListBox.rows) do
+        if row and row.pmPadFocus and row:IsShown() and not row.pmEmpty then
+          return row
+        end
+      end
+    end
+    if self.topBar and self.topBar.tiles then
+      for _, t in ipairs(self.topBar.tiles) do
+        if t and t:IsShown() and not t.pmDisabled then return t end
+      end
+    end
+    local ib = self.inboxListBox and self.inboxListBox.sendReqBtn
+    for _, n in ipairs(nodes) do
+      if n ~= ib then return n end
+    end
+  end
+  return nodes[1]
+end
+
+function Panel:HandleSendRequestedClick()
+  if not ns.Send or not ns.Send.RunSendRequested then return end
+  local ok, msg, warn = ns.Send:RunSendRequested()
+  self:SetSendFeedback(msg, warn or (not ok))
+  if (not ok or warn) and self.activeTab ~= "send" and type(msg) == "string" and msg ~= "" then
+    ns.Print(msg)
+  end
+  self:Refresh()
+end
+
+function Panel:ShowSendRequestedTooltip(anchor, plan, ful)
+  if not GameTooltip then return end
+  GameTooltip:SetOwner(anchor, "ANCHOR_TOP")
+  GameTooltip:SetText(ns.L("reqSendBtnTitle"), 1, 0.85, 0.30)
+  if plan then
+    local hex = ns.Compat.ClassColorHex(plan.class)
+    GameTooltip:AddLine(ns.L("reqSendTipTo", "|cff" .. hex .. plan.requester .. "|r"), 0.45, 0.94, 0.50, true)
+    for i = 1, math.min(#plan.itemsSummary, 8) do
+      local it = plan.itemsSummary[i]
+      GameTooltip:AddDoubleLine("  " .. (it.name or ""), "x" .. tostring(it.qty), 0.96, 0.92, 0.84, 1.0, 0.88, 0.35)
+    end
+    if #plan.itemsSummary > 8 then
+      GameTooltip:AddLine("  +" .. tostring(#plan.itemsSummary - 8), 0.82, 0.78, 0.68)
+    end
+    if plan.hasOverflow then
+      GameTooltip:AddLine(ns.L("reqSendTipMoreSlots"), 1.0, 0.68, 0.18, true)
+    end
+    if (plan.moreRequesters or 0) > 0 then
+      GameTooltip:AddLine(ns.L("reqSendTipMoreAlts", plan.moreRequesters), 0.45, 0.92, 1.0, true)
+    end
+    GameTooltip:AddLine(ns.L("reqSendTipClick"), 0.72, 0.68, 0.60, true)
+  elseif ful and (ful.totalBankTypes or 0) > 0 then
+    GameTooltip:AddLine(ns.L("reqSendInBankOnly", ful.totalBankTypes), 0.45, 0.92, 1.0, true)
+  else
+    GameTooltip:AddLine(ns.L("reqSendNone"), 0.78, 0.74, 0.64, true)
+  end
+  GameTooltip:Show()
 end
 
 local function isCursorBusy()
@@ -1238,6 +1349,30 @@ local function hideActionCursorBadge(panel)
   end
 end
 
+local function actionCursorOnUpdate(selfB, elapsed)
+  local slot = Panel._hoveredSlot
+  if not Panel.frame or not Panel.frame:IsShown() or isCursorBusy()
+      or Panel._lastPadMode == true
+      or (Panel.reqUI and Panel.reqUI:IsShown())
+      or (slot and (not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()))) then
+    Panel._hoveredSlot = nil
+    Panel:SetActionCursor(nil)
+    return
+  end
+  local acc = (selfB._padCheckAcc or 0) + (tonumber(elapsed) or 0.016)
+  if acc >= 0.2 then
+    selfB._padCheckAcc = 0
+    if ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive() then
+      Panel._hoveredSlot = nil
+      Panel:SetActionCursor(nil)
+      return
+    end
+  else
+    selfB._padCheckAcc = acc
+  end
+  positionCursorBadge(selfB)
+end
+
 -- Borderless 26x26 transparent cutout icon beside the pointer in MKB mode
 -- (matches PadBag/PadBank's unified action-cutout style).
 function Panel:SetActionCursor(iconPath, ownerSlot)
@@ -1245,6 +1380,7 @@ function Panel:SetActionCursor(iconPath, ownerSlot)
   local padLike = ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
   local blocked = padLike or isCursorBusy()
     or (self.frame and not self.frame:IsShown())
+    or (self.reqUI and self.reqUI:IsShown())
   if type(iconPath) ~= "string" or iconPath == "" or blocked then
     hideActionCursorBadge(self)
     return
@@ -1259,36 +1395,19 @@ function Panel:SetActionCursor(iconPath, ownerSlot)
   if not badge:IsShown() then
     badge._padCheckAcc = 0
     badge:Show()
-    badge:SetScript("OnUpdate", function(selfB, elapsed)
-      local slot = Panel._hoveredSlot
-      if not Panel.frame or not Panel.frame:IsShown() or isCursorBusy()
-          or Panel._lastPadMode == true
-          or (slot and (not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()))) then
-        Panel._hoveredSlot = nil
-        Panel:SetActionCursor(nil)
-        return
-      end
-      local acc = (selfB._padCheckAcc or 0) + (tonumber(elapsed) or 0.016)
-      if acc >= 0.2 then
-        selfB._padCheckAcc = 0
-        if ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive() then
-          Panel._hoveredSlot = nil
-          Panel:SetActionCursor(nil)
-          return
-        end
-      else
-        selfB._padCheckAcc = acc
-      end
-      positionCursorBadge(selfB)
-    end)
+    badge:SetScript("OnUpdate", actionCursorOnUpdate)
   end
 end
 
 function Panel:SelectTab(tab)
   if tab ~= "inbox" and tab ~= "send" and tab ~= "contacts" and tab ~= "search" and tab ~= "settings" then tab = "inbox" end
+  local prevTab = self.activeTab
   self._hoveredSlot = nil
   self:SetActionCursor(nil)
   self:CloseActivePopup()
+  if tab ~= "send" and ns.Send and ns.Send.CancelRequestedJob then
+    ns.Send:CancelRequestedJob()
+  end
   self.activeTab = tab
   self.cleanArmedUntil = 0
   self.contactsDeleteArmedUntil = 0
@@ -1322,20 +1441,27 @@ function Panel:SelectTab(tab)
   if self._deferLayoutRefresh then return end
   self:LayoutPanes()
   self:Refresh()
+  if ns.Anim and ns.Anim.PlayPaneReveal and prevTab ~= tab and self.frame and self.frame:IsShown() then
+    if tab == "inbox" then
+      ns.Anim:PlayPaneReveal(self.inboxHero)
+    elseif tab == "send" then
+      ns.Anim:PlayPaneReveal(self.sendLeft)
+      ns.Anim:PlayPaneReveal(self.sendRight)
+    elseif tab == "contacts" then
+      ns.Anim:PlayPaneReveal(self.contactsLeft)
+      ns.Anim:PlayPaneReveal(self.contactsRight)
+    elseif tab == "search" then
+      ns.Anim:PlayPaneReveal(self.searchLeft)
+      ns.Anim:PlayPaneReveal(self.searchRight)
+    elseif tab == "settings" then
+      ns.Anim:PlayPaneReveal(self.settingsLeft)
+      ns.Anim:PlayPaneReveal(self.settingsRight)
+    end
+  end
   if self.frame then
     ns.Gamepad:ClearSelection()
     if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
-      local target = nil
-      if tab == "inbox" and self.inboxListBox and self.inboxListBox.rows then
-        local firstRow = self.inboxListBox.rows[1]
-        if firstRow and firstRow.pmPadFocus and firstRow:IsShown() then
-          target = firstRow
-        end
-      end
-      if not target then
-        local nodes = ns.Gamepad:CollectNodes(self.frame)
-        target = nodes[1]
-      end
+      local target = self:GetDefaultFocusNode()
       if target then ns.Gamepad:SelectNode(self.frame, target) end
     end
   end
@@ -1397,6 +1523,7 @@ function Panel:SetBagFocus(on, skipBagNotify)
   local padBagOpen = type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
   on = (on == true) and (not ns.Compat.InCombat())
   if on then
+    if self.reqUI and self.reqUI:IsShown() then self.reqUI:Close(true) end
     if not skipBagNotify and not ns.Compat.IsAnyBagOpen() then
       ns.Compat.OpenBags()
       padBagOpen = type(_G.PadBagAPI) == "table" and type(_G.PadBagAPI.IsShown) == "function" and _G.PadBagAPI.IsShown()
@@ -1437,8 +1564,8 @@ function Panel:SetBagFocus(on, skipBagNotify)
       self.frame.pmPadActive = true
       ns.Gamepad:SyncBridge()
       if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
-        local nodes = ns.Gamepad:CollectNodes(self.frame)
-        if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+        local target = self:GetDefaultFocusNode()
+        if target then ns.Gamepad:SelectNode(self.frame, target) end
       end
     end
   end
@@ -1449,8 +1576,8 @@ function Panel:SetBagFocus(on, skipBagNotify)
     local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
     local ok = ns.Gamepad:SyncSelection()
     if hadSel and not ok and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and not self.bagFocus then
-      local nodes = ns.Gamepad:CollectNodes(self.frame)
-      if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+      local target = self:GetDefaultFocusNode()
+      if target then ns.Gamepad:SelectNode(self.frame, target) end
     end
   end
 end
@@ -1478,6 +1605,12 @@ function Panel:HandleBagsClick()
 end
 
 function Panel:OnPadButton(key)
+  if self.reqUI and self.reqUI:IsShown() then
+    local handled = self.reqUI:HandlePadButton(key)
+    self:UpdatePromptBar()
+    if handled then return true end
+    return ns.Gamepad:Navigate(self.frame, key)
+  end
   if key == "PAD2" then
     if self:CloseActivePopup() then
       ns.Compat.PlaySound("click")
@@ -1677,6 +1810,14 @@ function Panel:OnPadButton(key)
         ns.Compat.PlaySound("click")
       end
       return true
+    elseif self.activeTab == "search" then
+      local sel = ns.Gamepad.selectedNode
+      if sel and sel.pmEntry and self.reqUI then
+        self:CloseActivePopup()
+        self.reqUI:OpenRealmItemMenu(sel.pmEntry, sel)
+        ns.Compat.PlaySound("click")
+      end
+      return true
     end
   end
   return ns.Gamepad:Navigate(self.frame, key)
@@ -1775,6 +1916,61 @@ local function buildInboxPanes(heroPane, topBar)
   listBox.head = makeSection(listBox, ns.L("secIncoming"))
   listBox.head:SetPoint("TOPLEFT", 0, 0)
   listBox.head:SetPoint("TOPRIGHT", 0, 0)
+
+  local okIR, inboxReqBtn = pcall(CreateFrame, "Button", nil, listBox, "BackdropTemplate")
+  if not okIR or type(inboxReqBtn) ~= "table" then inboxReqBtn = CreateFrame("Button", nil, listBox) end
+  inboxReqBtn:SetHeight(18)
+  inboxReqBtn:SetPoint("RIGHT", listBox.head, "RIGHT", 0, 0)
+  inboxReqBtn.pmBaseBg = { 0.09, 0.25, 0.12, 0.96 }
+  inboxReqBtn.pmBaseBd = COLOR.green
+  if type(inboxReqBtn.SetBackdrop) == "function" then
+    inboxReqBtn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    inboxReqBtn:SetBackdropColor(unpack(inboxReqBtn.pmBaseBg))
+    inboxReqBtn:SetBackdropBorderColor(unpack(inboxReqBtn.pmBaseBd))
+  end
+  inboxReqBtn.label = setShadow(ns.Fonts:String(inboxReqBtn, "OVERLAY", "DisableSmall"))
+  inboxReqBtn.label:SetPoint("LEFT", 6, 0)
+  inboxReqBtn.label:SetPoint("RIGHT", -6, 0)
+  inboxReqBtn.label:SetJustifyH("CENTER")
+  inboxReqBtn.label:SetWordWrap(false)
+  if type(inboxReqBtn.label.SetMaxLines) == "function" then inboxReqBtn.label:SetMaxLines(1) end
+  inboxReqBtn.label:SetTextColor(0.88, 1.0, 0.90)
+  inboxReqBtn:SetScript("OnClick", function(selfBtn)
+    if selfBtn.pmReqPlan then
+      Panel:HandleSendRequestedClick()
+    elseif Panel.reqUI and selfBtn.pmReqFul and (selfBtn.pmReqFul.totalBankTypes or 0) > 0 then
+      Panel:CloseActivePopup()
+      Panel.reqUI:OpenManager(selfBtn, "others")
+      ns.Compat.PlaySound("click")
+    end
+  end)
+  inboxReqBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  inboxReqBtn:SetScript("OnEnter", function(selfBtn)
+    if type(selfBtn.SetBackdropBorderColor) == "function" then
+      selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+    end
+    if selfBtn.pmHoverTip then
+      Panel.hoverTip = selfBtn.pmHoverTip
+      Panel:UpdateTrayText()
+    end
+    if GameTooltip and not ns.Compat.IsGamepadMode() then
+      Panel:ShowSendRequestedTooltip(selfBtn, selfBtn.pmReqPlan, selfBtn.pmReqFul)
+    end
+  end)
+  inboxReqBtn:SetScript("OnLeave", function(selfBtn)
+    if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pmBaseBd then
+      selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd))
+    end
+    if selfBtn.pmHoverTip and Panel.hoverTip == selfBtn.pmHoverTip then
+      Panel.hoverTip = nil
+      Panel:UpdateTrayText()
+    end
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  inboxReqBtn:Hide()
+  listBox.sendReqBtn = inboxReqBtn
 
   local okSum, sumPill = pcall(CreateFrame, "Frame", nil, listBox, "BackdropTemplate")
   if not okSum or type(sumPill) ~= "table" then sumPill = CreateFrame("Frame", nil, listBox) end
@@ -2782,6 +2978,10 @@ local function buildSendPanes(leftPane, rightPane)
       if GameTooltip and hasAtt then
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
         pcall(GameTooltip.SetSendMailItem, GameTooltip, selfBtn.pmSendSlot)
+        if ns.Requests and ns.Requests.AddTooltipLines then
+          local attLink = type(GetSendMailItemLink) == "function" and GetSendMailItemLink(selfBtn.pmSendSlot) or nil
+          ns.Requests:AddTooltipLines(GameTooltip, hasAtt.itemID, hasAtt.name, false, attLink)
+        end
         GameTooltip:Show()
       end
     end)
@@ -3014,6 +3214,68 @@ local function buildSendPanes(leftPane, rightPane)
   if type(banner.sub.SetMaxLines) == "function" then banner.sub:SetMaxLines(3) end
   banner.sub:SetTextColor(unpack(COLOR.muted))
   rightPane.profBanner = banner
+
+  local okSR, sendReqBtn = pcall(CreateFrame, "Button", nil, rightPane, "BackdropTemplate")
+  if not okSR or type(sendReqBtn) ~= "table" then sendReqBtn = CreateFrame("Button", nil, rightPane) end
+  sendReqBtn:SetHeight(32)
+  sendReqBtn.pmBaseBg = COLOR.rowBg
+  sendReqBtn.pmBaseBd = COLOR.rowBd
+  if type(sendReqBtn.SetBackdrop) == "function" then
+    sendReqBtn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    sendReqBtn:SetBackdropColor(unpack(COLOR.rowBg))
+    sendReqBtn:SetBackdropBorderColor(unpack(COLOR.rowBd))
+  end
+  sendReqBtn.ico = sendReqBtn:CreateTexture(nil, "ARTWORK")
+  sendReqBtn.ico:SetSize(18, 18)
+  sendReqBtn.ico:SetPoint("LEFT", 7, 0)
+  sendReqBtn.ico:SetTexture("Interface\\Icons\\INV_Letter_15")
+  sendReqBtn.ico:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  sendReqBtn.label = setShadow(ns.Fonts:String(sendReqBtn, "OVERLAY", "HighlightSmall"))
+  sendReqBtn.label:SetPoint("LEFT", sendReqBtn.ico, "RIGHT", 6, 0)
+  sendReqBtn.label:SetPoint("RIGHT", -7, 0)
+  sendReqBtn.label:SetJustifyH("LEFT")
+  sendReqBtn.label:SetMaxLines(1)
+  sendReqBtn.label:SetWordWrap(false)
+  sendReqBtn.pmShowArrow = true
+  sendReqBtn:SetScript("OnClick", function(selfBtn)
+    if ns.Send and ns.Send.IsSendingRequested and ns.Send:IsSendingRequested() then
+      return
+    end
+    if selfBtn.pmReqPlan then
+      Panel:HandleSendRequestedClick()
+    elseif Panel.reqUI and ((selfBtn.pmTotalReqs or 0) > 0) then
+      Panel:CloseActivePopup()
+      local preferTab = (selfBtn.pmReqFul and (selfBtn.pmReqFul.totalBankTypes or 0) > 0) and "others" or nil
+      Panel.reqUI:OpenManager(selfBtn, preferTab)
+      ns.Compat.PlaySound("click")
+    end
+  end)
+  sendReqBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  sendReqBtn:SetScript("OnEnter", function(selfBtn)
+    if not selfBtn.pmDisabled and type(selfBtn.SetBackdropBorderColor) == "function" then
+      selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+    end
+    if selfBtn.pmHoverTip then
+      Panel.hoverTip = selfBtn.pmHoverTip
+      Panel:UpdateTrayText()
+    end
+    if GameTooltip and not ns.Compat.IsGamepadMode() then
+      Panel:ShowSendRequestedTooltip(selfBtn, selfBtn.pmReqPlan, selfBtn.pmReqFul)
+    end
+  end)
+  sendReqBtn:SetScript("OnLeave", function(selfBtn)
+    if type(selfBtn.SetBackdropBorderColor) == "function" and selfBtn.pmBaseBd then
+      selfBtn:SetBackdropBorderColor(unpack(selfBtn.pmBaseBd))
+    end
+    if selfBtn.pmHoverTip and Panel.hoverTip == selfBtn.pmHoverTip then
+      Panel.hoverTip = nil
+      Panel:UpdateTrayText()
+    end
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  rightPane.sendReqBtn = sendReqBtn
 
   rightPane.goldHead = makeSection(rightPane, ns.L("sendGoldHeader"))
 
@@ -3787,10 +4049,23 @@ local function buildSearchPanes(leftPane, rightPane)
     s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
     s.count:SetPoint("BOTTOMRIGHT", -3, 2)
     ns.Compat.AttachSourceBadges(s)
-    s:SetScript("OnClick", function(selfBtn)
+    if ns.Requests and ns.Requests.AttachBadge then ns.Requests:AttachBadge(s, "realm") end
+    if type(s.RegisterForClicks) == "function" then s:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    s:SetScript("OnClick", function(selfBtn, mouseBtn)
+      if mouseBtn == "RightButton" or (ns.Compat.IsGamepadMode() and mouseBtn == "LeftButton") then
+        if selfBtn.pmEntry and Panel.reqUI then
+          Panel:CloseActivePopup()
+          Panel.reqUI:OpenRealmItemMenu(selfBtn.pmEntry, selfBtn)
+          ns.Compat.PlaySound("click")
+        end
+        return
+      end
       if selfBtn.pmLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
         pcall(ChatEdit_InsertLink, selfBtn.pmLink)
       end
+    end)
+    s:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
     end)
     s:SetScript("OnEnter", function(selfBtn)
       if GameTooltip and (selfBtn.pmLink or selfBtn.pmEntry) then
@@ -3839,12 +4114,22 @@ local function buildSearchPanes(leftPane, rightPane)
 
   rightPane.rows = {}
   for i = 1, SEARCH_RESULTS_PER_PAGE do
-    local r = makeSolidRow(rightPane, 38, 26, "Interface\\Icons\\INV_Misc_QuestionMark", nil, function(selfBtn)
+    local r = makeSolidRow(rightPane, 38, 26, "Interface\\Icons\\INV_Misc_QuestionMark", nil, function(selfBtn, mouseBtn)
+      if mouseBtn == "RightButton" or (ns.Compat.IsGamepadMode() and mouseBtn == "LeftButton") then
+        if selfBtn.pmEntry and Panel.reqUI then
+          Panel:CloseActivePopup()
+          Panel.reqUI:OpenRealmItemMenu(selfBtn.pmEntry, selfBtn)
+          ns.Compat.PlaySound("click")
+        end
+        return
+      end
       if selfBtn.pmLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
         pcall(ChatEdit_InsertLink, selfBtn.pmLink)
       end
     end)
+    if type(r.RegisterForClicks) == "function" then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
     ns.Compat.AttachSourceBadges(r.slot)
+    if ns.Requests and ns.Requests.AttachBadge then ns.Requests:AttachBadge(r.slot, "mini") end
     r:SetPoint("TOPLEFT", rightPane.head, "BOTTOMLEFT", 0, -(6 + (i - 1) * 42))
     r:SetPoint("TOPRIGHT", rightPane.head, "BOTTOMRIGHT", 0, -(6 + (i - 1) * 42))
     r:HookScript("OnEnter", function(selfBtn)
@@ -4043,6 +4328,12 @@ function Panel:LayoutPanes()
     sr.profBanner:ClearAllPoints()
     sr.profBanner:SetPoint("TOPLEFT", sr.profHead, "BOTTOMLEFT", 0, -(4 + pH * pRows + pGap * (pRows - 1) + 6))
     sr.profBanner:SetPoint("TOPRIGHT", sr.profHead, "BOTTOMRIGHT", 0, -(4 + pH * pRows + pGap * (pRows - 1) + 6))
+
+    if sr.sendReqBtn then
+      sr.sendReqBtn:ClearAllPoints()
+      sr.sendReqBtn:SetPoint("TOPLEFT", sr.profBanner, "BOTTOMLEFT", 0, -8)
+      sr.sendReqBtn:SetPoint("TOPRIGHT", sr.profBanner, "BOTTOMRIGHT", 0, -8)
+    end
 
     local gCount = #sr.goldBtns
     local gGap = 4
@@ -4304,6 +4595,24 @@ function Panel:Create()
   if ns.Settings and ns.Settings.BuildView then
     self.settingsView = ns.Settings:BuildView(settingsLeft, settingsRight, f)
   end
+  if ns.Requests and ns.Requests.CreatePopupController then
+    self.reqUI = ns.Requests:CreatePopupController({
+      host = f,
+      prefix = "pm",
+      color = COLOR,
+      onChanged = function() Panel:RequestRefresh() end,
+    })
+    if self.reqUI and self.reqUI.frame and type(self.reqUI.frame.HookScript) == "function" then
+      self.reqUI.frame:HookScript("OnShow", function()
+        Panel._hoveredSlot = nil
+        Panel:SetActionCursor(nil)
+        Panel:UpdatePromptBar()
+      end)
+      self.reqUI.frame:HookScript("OnHide", function()
+        Panel:UpdatePromptBar()
+      end)
+    end
+  end
 
   -- Unified Bottom Stats + Status + Progress Bar
   local okTray, tray = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
@@ -4330,6 +4639,42 @@ function Panel:Create()
     Panel:HandleBagsClick()
   end)
   tray.bagsBtn:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -4, 0)
+
+  tray.reqBtn = makeWoWButton(tray, 46, 22, "", function(selfBtn)
+    if Panel.reqUI then
+      Panel:CloseActivePopup()
+      Panel.reqUI:OpenManager(selfBtn)
+      ns.Compat.PlaySound("click")
+    end
+  end)
+  do
+    local rfs = tray.reqBtn.GetFontString and tray.reqBtn:GetFontString()
+    if rfs then
+      rfs:SetWordWrap(false)
+      if type(rfs.SetMaxLines) == "function" then rfs:SetMaxLines(1) end
+    end
+  end
+  tray.reqBtn:SetPoint("RIGHT", tray.bagsBtn, "LEFT", -4, 0)
+  tray.reqBtn:HookScript("OnEnter", function(selfBtn)
+    if selfBtn.pmTip then
+      Panel.hoverTip = selfBtn.pmTip
+      Panel:UpdateTrayText()
+    end
+    if GameTooltip and not ns.Compat.IsGamepadMode() and selfBtn.pmTip then
+      GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+      GameTooltip:SetText(ns.L("reqMgrTitle"), 1, 0.85, 0.30)
+      GameTooltip:AddLine(selfBtn.pmTip, 0.92, 0.90, 0.82, true)
+      GameTooltip:Show()
+    end
+  end)
+  tray.reqBtn:HookScript("OnLeave", function(selfBtn)
+    if Panel.hoverTip == selfBtn.pmTip then
+      Panel.hoverTip = nil
+      Panel:UpdateTrayText()
+    end
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  tray.reqBtn:Hide()
 
   tray.resetBtn = makeWoWButton(tray, 96, 22, ns.L("btnReset"), function()
     if ns.Settings and ns.Settings.HandleResetClick then
@@ -4540,6 +4885,7 @@ function Panel:ApplySettings()
   if not f or not ns.db then return end
   local scale = math.max(0.75, math.min(1.35, (tonumber(ns.db.panelScale) or 100) / 100))
   f:SetScale(scale)
+  if self.reqUI and self.reqUI.SyncScale then self.reqUI:SyncScale() end
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
 
   if ns.mailOpen and not self.showingBlizzard then
@@ -4632,6 +4978,12 @@ function Panel:UpdateTrayText()
   local eng = ns.Engine
   local running = eng:IsRunning()
   local isSet = self.activeTab == "settings"
+  local totalReqs = (ns.Requests and ns.Requests.GetTotalCount and ns.Requests:GetTotalCount()) or 0
+  local ful = (totalReqs > 0 and ns.Requests and ns.Requests.GetCurrentCharFulfillment) and ns.Requests:GetCurrentCharFulfillment() or nil
+  local holdBag = (ful and ful.totalBagTypes) or 0
+  local holdBank = (ful and ful.totalBankTypes) or 0
+  local showReqBtn = (not running) and (not isSet) and (totalReqs > 0)
+
   self.tray.bar:SetShown(running)
   self.tray.stopBtn:SetShown(running)
   if self.tray.statsLeft then self.tray.statsLeft:SetShown(not running) end
@@ -4640,10 +4992,28 @@ function Panel:UpdateTrayText()
   self.tray.blizzBtn:SetShown(not running)
   self.tray.bagsBtn:SetShown(not running)
   self.tray.resetBtn:SetShown((not running) and isSet)
+  if self.tray.reqBtn then
+    self.tray.reqBtn:ClearAllPoints()
+    self.tray.reqBtn:SetPoint("RIGHT", self.tray.bagsBtn, "LEFT", -4, 0)
+    self.tray.reqBtn:SetShown(showReqBtn)
+    if showReqBtn then
+      local cHex = (holdBag > 0 or holdBank > 0) and "6ef282" or "5ce1ff"
+      self.tray.reqBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 13) .. " |cff" .. cHex .. tostring(totalReqs) .. "|r")
+      local fScale = (ns.Fonts and tonumber(ns.Fonts.fontUserScale)) or 1
+      local baseW = (fScale > 1.0) and math.ceil(46 * math.min(1.35, fScale)) or 46
+      local rfs = self.tray.reqBtn.GetFontString and self.tray.reqBtn:GetFontString()
+      local tw = (rfs and type(rfs.GetStringWidth) == "function" and tonumber(rfs:GetStringWidth())) or 0
+      self.tray.reqBtn:SetWidth(math.max(baseW, math.min(76, math.ceil(tw) + 14)))
+      self.tray.reqBtn.pmTip = (holdBag > 0 or holdBank > 0)
+        and ns.L("reqTrayHoldTip", holdBag, holdBank)
+        or ns.L("reqTrayManageTip", totalReqs)
+    end
+  end
 
+  local rightAnchor = isSet and self.tray.resetBtn or (showReqBtn and self.tray.reqBtn or self.tray.bagsBtn)
   if self.tray.statsRight then
     self.tray.statsRight:ClearAllPoints()
-    self.tray.statsRight:SetPoint("RIGHT", isSet and self.tray.resetBtn or self.tray.bagsBtn, "LEFT", -10, 0)
+    self.tray.statsRight:SetPoint("RIGHT", rightAnchor, "LEFT", -10, 0)
   end
   self.tray.status:ClearAllPoints()
   if self.tray.statsLeft and self.tray.statsRight then
@@ -4651,15 +5021,22 @@ function Panel:UpdateTrayText()
     self.tray.status:SetPoint("RIGHT", self.tray.statsRight, "LEFT", -10, 0)
   else
     self.tray.status:SetPoint("LEFT", 10, 0)
-    self.tray.status:SetPoint("RIGHT", isSet and self.tray.resetBtn or self.tray.bagsBtn, "LEFT", -8, 0)
+    self.tray.status:SetPoint("RIGHT", rightAnchor, "LEFT", -8, 0)
   end
 
   if running then
     local pct = eng:GetProgress()
-    self.tray.bar:SetValue(pct)
+    if ns.Anim and ns.Anim.SetBarValue then
+      ns.Anim:SetBarValue(self.tray.bar, pct)
+    else
+      self.tray.bar:SetValue(pct)
+    end
     self.tray.bar.text:SetText(eng.statusText or "")
     self.tray.stopBtn:SetText(ns.L("actStop"))
     return
+  end
+  if ns.Anim and ns.Anim.SetBarValue and self.tray.bar._paCurVal and self.tray.bar._paCurVal > 0 then
+    ns.Anim:SetBarValue(self.tray.bar, 0, true)
   end
 
   local resetArmed = ns.Settings and ns.Settings.IsResetArmed and ns.Settings:IsResetArmed() or false
@@ -4694,7 +5071,7 @@ function Panel:UpdateTrayText()
       self.tray.status:SetTextColor(unpack(COLOR.muted))
     end
   elseif self.activeTab == "search" then
-    self.tray.status:SetText(ns.Compat.ShouldShowMouseHints() and ns.L("hintMouseSearch") or "")
+    self.tray.status:SetText(ns.Compat.ShouldShowMouseHints() and ns.L("hintMouseSearchReq") or "")
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   elseif eng.lastSummary then
     self.tray.status:SetText(ns.L("statusLastRun", eng.lastSummary))
@@ -4727,7 +5104,19 @@ function Panel:UpdatePromptBar()
   self.promptBar:Show()
   self:UpdateClampInsets()
   local G = ns.Compat.KeyGlyph
-  if self.bagFocus then
+  if self.reqUI and self.reqUI:IsShown() then
+    if self.reqUI.mode == "manager" then
+      if self.reqUI.mgrTab == "mine" then
+        self.promptBar.text:SetText(ns.L("reqMgrHintPad", G("PAD1", 24), G("PAD4", 24), G("PAD2", 24)))
+      else
+        self.promptBar.text:SetText(ns.L("reqMgrHintOthersPad", G("PAD4", 24), G("PAD2", 24)))
+      end
+    elseif self.reqUI.mode == "qty" then
+      self.promptBar.text:SetText(ns.L("reqHintQtyPad", G("PAD1", 24), G("PAD2", 24)))
+    else
+      self.promptBar.text:SetText(ns.L("hintMenu", G("PAD1", 24), G("PAD2", 24)))
+    end
+  elseif self.bagFocus then
     self.promptBar.text:SetText(ns.L("bagFocusBanner", G("PADLTRIGGER", 20), G("PADRTRIGGER", 20)))
   elseif self.activeTab == "inbox" and ns.Reader and ns.Reader:IsOpen() then
     self.promptBar.text:SetText(ns.L("hintUnifiedReader", G("PAD1", 24), G("PAD3", 24), G("PAD4", 24), G("PAD2", 24)))
@@ -4741,7 +5130,7 @@ function Panel:UpdatePromptBar()
   elseif self.activeTab == "contacts" then
     self.promptBar.text:SetText(ns.L("contactsTipPad", G("PAD1", 24), G("PAD3", 24), G("PAD4", 24), G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), G("PAD2", 24)))
   elseif self.activeTab == "search" then
-    self.promptBar.text:SetText(ns.L("hintUnifiedSearch", G("PAD1", 24), G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), G("PAD2", 24)))
+    self.promptBar.text:SetText(ns.L("hintUnifiedSearchReq", G("PAD1", 24), G("PAD4", 24), G("PADLSHOULDER", 24), G("PADRSHOULDER", 24), G("PAD2", 24)))
   elseif self.activeTab == "settings" then
     self.promptBar.text:SetText(string.format("%s %s    %s/%s %s    %s/%s %s    %s %s",
       G("PAD1", 24), ns.L("promptTogglePick"),
@@ -4913,6 +5302,56 @@ function Panel:Refresh()
 
   local readerOpen = (ns.Reader and ns.Reader:IsOpen()) == true
   self.inboxListBox.head.label:SetText(ns.L("secIncoming"))
+  if self.inboxListBox.sendReqBtn then
+    local reqPlan = ns.Send and ns.Send.BuildRequestedPlan and ns.Send:BuildRequestedPlan() or nil
+    local reqFul = ns.Requests and ns.Requests.GetCurrentCharFulfillment and ns.Requests:GetCurrentCharFulfillment() or nil
+    local ib = self.inboxListBox.sendReqBtn
+    ib.pmReqPlan = reqPlan
+    ib.pmReqFul = reqFul
+    local showBagPill = (reqPlan ~= nil) and (not readerOpen)
+    local showBankPill = (not showBagPill) and (not readerOpen) and reqFul and ((reqFul.totalBankTypes or 0) > 0)
+    if showBagPill or showBankPill then
+      local fScale = (ns.Fonts and tonumber(ns.Fonts.fontUserScale)) or 1
+      local pillH = math.max(18, math.min(23, math.ceil(18 * math.min(1.25, math.max(1.0, fScale)))))
+      ib:SetHeight(pillH)
+      local txt
+      if showBagPill then
+        txt = ns.Compat.IconMarkup("Interface\\Icons\\INV_Letter_15", 11) .. " " .. ns.L("reqSendInboxPill", reqPlan.requester, #reqPlan.itemsSummary)
+        ib.pmBaseBg = { 0.09, 0.25, 0.12, 0.96 }
+        ib.pmBaseBd = COLOR.green
+        ib.label:SetTextColor(0.88, 1.0, 0.90)
+        ib.pmHoverTip = ns.L("reqSendTipTo", reqPlan.requester)
+      else
+        txt = ns.Compat.IconMarkup("Interface\\Icons\\INV_Box_02", 11) .. " " .. ns.L("reqSendInBankShort", reqFul.totalBankTypes)
+        ib.pmBaseBg = { 0.06, 0.16, 0.24, 0.94 }
+        ib.pmBaseBd = { 0.36, 0.88, 1.00, 1.0 }
+        ib.label:SetTextColor(0.55, 0.92, 1.00)
+        ib.pmHoverTip = ns.L("reqSendInBankOnly", reqFul.totalBankTypes)
+      end
+      ib.label:SetText(txt)
+      local headW = posDim(self.inboxListBox.head and self.inboxListBox.head:GetWidth(), WIN_WIDTH - 34)
+      local secW = (self.inboxListBox.head and self.inboxListBox.head.label
+        and type(self.inboxListBox.head.label.GetStringWidth) == "function"
+        and tonumber(self.inboxListBox.head.label:GetStringWidth())) or 120
+      local maxPillW = math.max(100, math.min(280, math.floor(headW - secW - 18)))
+      local tw = (type(ib.label.GetStringWidth) == "function" and tonumber(ib.label:GetStringWidth())) or 140
+      ib:SetWidth(math.max(96, math.min(maxPillW, math.ceil(tw) + 16)))
+      if type(ib.SetBackdropColor) == "function" then
+        ib:SetBackdropColor(unpack(ib.pmBaseBg))
+        ib:SetBackdropBorderColor(unpack(ib.pmBaseBd))
+      end
+      if self.inboxListBox.head and self.inboxListBox.head.rule then
+        self.inboxListBox.head.rule:SetPoint("RIGHT", self.inboxListBox.head, "RIGHT", -(ib:GetWidth() + 6), 0)
+      end
+      ib:Show()
+    else
+      ib.pmHoverTip = nil
+      if self.inboxListBox.head and self.inboxListBox.head.rule then
+        self.inboxListBox.head.rule:SetPoint("RIGHT", self.inboxListBox.head, "RIGHT", 0, 0)
+      end
+      ib:Hide()
+    end
+  end
   if self.inboxListBox.summaryPill and self.inboxListBox.summaryPill.text then
     local total = s.totalItems or 0
     local mailStr
@@ -5184,6 +5623,65 @@ function Panel:Refresh()
     end
   end
   updateProfBanner(self.hoveredProf)
+  if sr.sendReqBtn then
+    local rb = sr.sendReqBtn
+    local isBusyReq = ns.Send and ns.Send.IsSendingRequested and ns.Send:IsSendingRequested()
+    local reqPlan = (not isBusyReq) and ns.Send and ns.Send.BuildRequestedPlan and ns.Send:BuildRequestedPlan() or nil
+    local reqFul = ns.Requests and ns.Requests.GetCurrentCharFulfillment and ns.Requests:GetCurrentCharFulfillment() or nil
+    local totalReqs = ns.Requests and ns.Requests.GetTotalCount and ns.Requests:GetTotalCount() or 0
+    rb.pmReqPlan = reqPlan
+    rb.pmReqFul = reqFul
+    rb.pmTotalReqs = totalReqs
+    if isBusyReq then
+      rb.label:SetText(ns.L("reqSendBusy"))
+      rb.label:SetTextColor(1.0, 0.88, 0.42)
+      rb.pmBaseBg = COLOR.hotBg
+      rb.pmBaseBd = COLOR.gold
+      rb.pmDisabled = true
+      rb.pmDimmed = true
+      rb.pmHoverTip = ns.L("reqSendBusy")
+      rb:SetAlpha(0.90)
+      if rb.ico and type(rb.ico.SetDesaturated) == "function" then rb.ico:SetDesaturated(false) end
+    elseif reqPlan then
+      local hex = ns.Compat.ClassColorHex(reqPlan.class)
+      local lbl = ns.L("reqSendBtnReady", "|cff" .. hex .. reqPlan.requester .. "|r", #reqPlan.itemsSummary)
+      if (reqPlan.moreRequesters or 0) > 0 then
+        lbl = lbl .. " |cff5ce1ff(+" .. tostring(reqPlan.moreRequesters) .. ")|r"
+      end
+      rb.label:SetText(lbl)
+      rb.label:SetTextColor(0.92, 1.0, 0.92)
+      rb.pmBaseBg = { 0.10, 0.26, 0.13, 0.96 }
+      rb.pmBaseBd = COLOR.green
+      rb.pmDisabled = false
+      rb.pmDimmed = false
+      rb.pmHoverTip = ns.L("reqSendTipTo", reqPlan.requester)
+      rb:SetAlpha(1.0)
+      if rb.ico and type(rb.ico.SetDesaturated) == "function" then rb.ico:SetDesaturated(false) end
+    elseif reqFul and (reqFul.totalBankTypes or 0) > 0 then
+      rb.label:SetText("|cff5ce1ff" .. ns.L("reqSendInBankShort", reqFul.totalBankTypes) .. "|r")
+      rb.pmBaseBg = { 0.06, 0.16, 0.24, 0.94 }
+      rb.pmBaseBd = { 0.36, 0.88, 1.00, 1.0 }
+      rb.pmDisabled = false
+      rb.pmDimmed = false
+      rb.pmHoverTip = ns.L("reqSendInBankOnly", reqFul.totalBankTypes)
+      rb:SetAlpha(0.95)
+      if rb.ico and type(rb.ico.SetDesaturated) == "function" then rb.ico:SetDesaturated(false) end
+    else
+      rb.label:SetText(ns.L("reqSendBtnEmpty"))
+      rb.label:SetTextColor(unpack(COLOR.muted))
+      rb.pmBaseBg = COLOR.rowBg
+      rb.pmBaseBd = COLOR.rowBd
+      rb.pmDisabled = (totalReqs <= 0)
+      rb.pmDimmed = (totalReqs <= 0)
+      rb.pmHoverTip = (totalReqs > 0) and ns.L("reqTrayManageTip", totalReqs) or ns.L("reqSendNone")
+      rb:SetAlpha(totalReqs > 0 and 0.72 or 0.45)
+      if rb.ico and type(rb.ico.SetDesaturated) == "function" then rb.ico:SetDesaturated(true) end
+    end
+    if type(rb.SetBackdropColor) == "function" then
+      rb:SetBackdropColor(unpack(rb.pmBaseBg))
+      rb:SetBackdropBorderColor(unpack(rb.pmBaseBd))
+    end
+  end
   self:UpdateSendButtonStates()
 
   if ui.toMenu and ui.toMenu:IsShown() then
@@ -5430,11 +5928,17 @@ function Panel:Refresh()
           s:SetBackdropBorderColor(qualityBorder(it.quality))
         end
         ns.Compat.ApplySourceBadges(s, it, true)
+        if ns.Requests and ns.Requests.UpdateBadge then
+          ns.Requests:UpdateBadge(s, it.id, it.name, "realm", false, it.link)
+        end
         s:Show()
       else
         s.pmLink = nil
         s.pmEntry = nil
         ns.Compat.ApplySourceBadges(s, nil)
+        if ns.Requests and ns.Requests.UpdateBadge then
+          ns.Requests:UpdateBadge(s, nil)
+        end
         s:Hide()
       end
     end
@@ -5463,18 +5967,30 @@ function Panel:Refresh()
         r.slot:Show()
         r.slot.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
         ns.Compat.ApplySourceBadges(r.slot, it, true)
+        if ns.Requests and ns.Requests.UpdateBadge then
+          ns.Requests:UpdateBadge(r.slot, it.id, it.name, "mini", false, it.link)
+        end
         r.title:SetText(it.name or "")
         r.title:SetTextColor(qr or 1, qg or 1, qb or 1)
         r.sub:SetText(formatRealmResultSub(it))
         r.topRight:SetText("x" .. tostring(it.count))
         r.topRight:SetTextColor(unpack(COLOR.gold))
-        r.botRight:SetText("")
+        local rSum = ns.Requests and ns.Requests.GetItemSummary and ns.Requests:GetItemSummary(it.id, it.name, it.link) or nil
+        if rSum and rSum.totalQty > 0 then
+          local cHex = (rSum.myQty > 0) and "5ce1ff" or "6ef282"
+          r.botRight:SetText("|cff" .. cHex .. ns.L("reqShortTag", rSum.myQty > 0 and rSum.myQty or rSum.othersQty) .. "|r")
+        else
+          r.botRight:SetText("")
+        end
         r:Show()
       else
         r.pmEmpty = true
         r.pmLink = nil
         r.pmEntry = nil
         ns.Compat.ApplySourceBadges(r.slot, nil)
+        if ns.Requests and ns.Requests.UpdateBadge then
+          ns.Requests:UpdateBadge(r.slot, nil)
+        end
         r:Hide()
       end
     end
@@ -5498,14 +6014,15 @@ function Panel:Refresh()
     local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
     local ok = ns.Gamepad:SyncSelection()
     if hadSel and not ok and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and not self.bagFocus then
-      local nodes = ns.Gamepad:CollectNodes(self.frame)
-      if nodes[1] then ns.Gamepad:SelectNode(self.frame, nodes[1]) end
+      local target = self:GetDefaultFocusNode()
+      if target then ns.Gamepad:SelectNode(self.frame, target) end
     end
   end
 end
 
 function Panel:Relocalize()
   if not self.frame then return end
+  if self.reqUI and self.reqUI.Relocalize then self.reqUI:Relocalize() end
   self:Refresh()
 end
 
@@ -5588,8 +6105,8 @@ function Panel:ShowForMailbox()
         end
         if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and not Panel.bagFocus then
           ns.Gamepad:SyncBridge()
-          local nodes = ns.Gamepad:CollectNodes(Panel.frame)
-          if nodes[1] then ns.Gamepad:SelectNode(Panel.frame, nodes[1]) end
+          local target = Panel:GetDefaultFocusNode()
+          if target then ns.Gamepad:SelectNode(Panel.frame, target) end
         end
       end
     end)
@@ -5629,6 +6146,12 @@ function Panel:OnCombatChanged(inCombat)
     if self.bagReturnCatcher and self.bagReturnCatcher:IsShown() then
       self.bagReturnCatcher:Hide()
     end
+    if ns.Send and ns.Send.IsSendingRequested and ns.Send:IsSendingRequested() then
+      ns.Send:CancelRequestedJob()
+      self:SetSendFeedback(ns.L("chatCombatBlocked"), true)
+    elseif ns.Send and ns.Send.CancelRequestedJob then
+      ns.Send:CancelRequestedJob()
+    end
     self:CloseActivePopup()
   end
   if self.frame and self.frame:IsShown() then
@@ -5642,6 +6165,7 @@ function Panel:Hide()
   self.contactsDeleteArmedUntil = 0
   self._hoveredSlot = nil
   if self.SetActionCursor then self:SetActionCursor(nil) end
+  if ns.Send and ns.Send.CancelRequestedJob then ns.Send:CancelRequestedJob() end
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
   if self.bagFocus then self:SetBagFocus(false) end
   self:CloseActivePopup()
